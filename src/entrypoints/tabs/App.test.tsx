@@ -809,9 +809,11 @@ describe('React Component Rendering & Regression Smoke Test Suite', () => {
     const clearAllBtn = await screen.findByRole('button', { name: /Clear All Saved Data/i });
     fireEvent.click(clearAllBtn);
 
-    // Confirmation dialog
-    expect(await screen.findByText('Are you absolutely sure?')).toBeDefined();
-    expect(screen.getByText(/This action will permanently delete/i)).toBeDefined();
+    // Confirmation dialog explains exactly what is removed and what is kept
+    expect(await screen.findByText('Clear all saved data?')).toBeDefined();
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.textContent).toMatch(/Preferences and themes are kept/i);
+    expect(dialog.textContent).toMatch(/A snapshot of your groups is saved to Rolling Backups first/i);
 
     // Cancel out
     const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
@@ -914,6 +916,116 @@ describe('React Component Rendering & Regression Smoke Test Suite', () => {
 
     // Restore innerWidth
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: originalInnerWidth });
+  });
+
+  // ===========================================================================
+  // Audit remediation regressions
+  // ===========================================================================
+  it('opens the Inspector with the full group even while a search filters the card', async () => {
+    render(<App />);
+    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
+
+    fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'Google' } });
+    await waitFor(() => expect(screen.queryByText('GitHub Repository')).toBeNull());
+
+    fireEvent.click(screen.getAllByTitle('Inspect & expand group')[0]);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Google Search')).toBeDefined();
+    expect(within(dialog).getByText('GitHub Repository')).toBeDefined();
+  });
+
+  it('asks for confirmation before a Replace import and snapshots the library first', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
+
+    fireEvent.click(await screen.findByText('Replace All'));
+    fireEvent.change(screen.getByPlaceholderText(/Paste OneTab text export here/i), {
+      target: { value: 'https://only.example.com | Only' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toMatch(/Replace your whole library/i);
+    // Nothing changes until confirmed
+    expect(mockStorageStore.tabGroups).toHaveLength(2);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Replace Library/i }));
+
+    await waitFor(() => {
+      expect(mockStorageStore.tabGroups).toHaveLength(1);
+      expect(mockStorageStore.tabGroups[0].tabs[0].url).toBe('https://only.example.com');
+    });
+    expect(mockStorageStore._backupSnapshots.length).toBe(1);
+    expect(mockStorageStore._backupSnapshots[0].data.tabGroups).toHaveLength(2);
+  });
+
+  it('rejects a JSON paste that is not a TwoTab backup without touching data', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
+
+    fireEvent.change(await screen.findByPlaceholderText(/Paste OneTab text export here/i), {
+      target: { value: '{"hello": "world"}' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/not a TwoTab backup/i);
+    expect(mockStorageStore.tabGroups).toHaveLength(2);
+  });
+
+  it('asks before clearing Recently Closed history', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Recently Closed/i }));
+    expect(await screen.findByText('Recently Closed Page')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /Clear History/i }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(mockStorageStore.recentlyClosed).toHaveLength(1);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /Clear History/i }));
+    await waitFor(() => expect(mockStorageStore.recentlyClosed).toHaveLength(0));
+  });
+
+  it('cancels an inline rename with Escape', async () => {
+    render(<App />);
+    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
+
+    fireEvent.click(screen.getAllByTitle('Rename group')[0]);
+    const input = screen.getByDisplayValue('Alpha Research Group');
+    fireEvent.change(input, { target: { value: 'Discarded name' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(screen.queryByDisplayValue('Discarded name')).toBeNull();
+    expect(screen.getByText('Alpha Research Group')).toBeDefined();
+    expect(mockStorageStore.tabGroups[0].name).toBe('Alpha Research Group');
+  });
+
+  it('exposes dormant restore settings', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
+    expect(await screen.findByText('Dormant Tab Restoration')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Always/ }));
+    await waitFor(() => expect(mockStorageStore[PREFERENCES_STORAGE_KEY].lazyLoadRestoration).toBe('always'));
+
+    fireEvent.click(screen.getByRole('button', { name: /Large Groups Only/i }));
+    fireEvent.click(await screen.findByRole('button', { name: '20' }));
+    await waitFor(() => expect(mockStorageStore[PREFERENCES_STORAGE_KEY].lazyLoadThreshold).toBe(20));
+  });
+
+  it('refreshes when archived groups change in another context', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /^Archive/i }));
+    expect(await screen.findByText('Old Archived Project')).toBeDefined();
+
+    mockStorageStore.archivedGroups = [
+      ...mockStorageStore.archivedGroups,
+      { id: 9, date: new Date().toISOString(), name: 'Archived Elsewhere', tabs: [{ title: 'X', url: 'https://x.com' }] },
+    ];
+    const listeners = mockChrome.storage.onChanged.addListener.mock.calls.map((c: any[]) => c[0]);
+    listeners.forEach((l: any) => l({ archivedGroups: { newValue: mockStorageStore.archivedGroups } }, 'local'));
+
+    expect(await screen.findByText('Archived Elsewhere')).toBeDefined();
   });
 
   it('mounts <PopupApp /> extension popup cleanly', () => {

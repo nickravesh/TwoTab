@@ -53,6 +53,25 @@ vi.mock('@/lib/storage', async (importOriginal) => {
       return Promise.resolve(null);
     }),
     restoreTabsAsChromeGroup: vi.fn(() => Promise.resolve({ count: 2 })),
+    restoreTabGroup: vi.fn(() => Promise.resolve({ count: 3, removed: false })),
+    reorderTabsInGroup: vi.fn((id: number, from: number, to: number) => {
+      const g = mockGroups.find((x) => x.id === id);
+      if (g) {
+        const [moved] = g.tabs.splice(from, 1);
+        g.tabs.splice(to, 0, moved);
+      }
+      return Promise.resolve();
+    }),
+    setGroupTabs: vi.fn((id: number, tabs: storage.Tab[]) => {
+      const g = mockGroups.find((x) => x.id === id);
+      if (g) g.tabs = [...tabs];
+      return Promise.resolve(!!g);
+    }),
+    deleteGroupFromAnyList: vi.fn((id: number) => {
+      const before = mockGroups.length;
+      mockGroups = mockGroups.filter((g) => g.id !== id);
+      return Promise.resolve(mockGroups.length !== before);
+    }),
     copyToClipboardSafe: vi.fn(() => Promise.resolve(true)),
   };
 });
@@ -332,7 +351,8 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
         'Frontend Frameworks',
         mockGroups[0].tabs,
         'blue',
-        'current_window'
+        'current_window',
+        undefined
       );
     });
   });
@@ -421,5 +441,116 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     setTimeout(() => {
       expect(mockOnClose).toHaveBeenCalled();
     }, 300);
+  });
+
+  // ===========================================================================
+  // Audit remediation regressions
+  // ===========================================================================
+  describe('audit remediation', () => {
+    const renderInspector = (extra: Partial<React.ComponentProps<typeof TabGroupInspectorModal>> = {}) =>
+      render(
+        <TabGroupInspectorModal
+          isOpen={true}
+          group={mockGroups[0]}
+          onClose={mockOnClose}
+          onGroupUpdated={mockOnGroupUpdated}
+          onDeleteGroup={mockOnDeleteGroup}
+          {...extra}
+        />
+      );
+
+    it('is an accessible modal dialog labelled by the group name', () => {
+      renderInspector();
+      const dialog = screen.getByRole('dialog');
+      expect(dialog.getAttribute('aria-modal')).toBe('true');
+      const labelId = dialog.getAttribute('aria-labelledby')!;
+      expect(document.getElementById(labelId)?.textContent).toBe('Frontend Frameworks');
+    });
+
+    it('undo after Extract restores the tabs and removes the extracted group', async () => {
+      renderInspector();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Extract/i }));
+
+      await waitFor(() => expect(storage.extractTabsToNewGroup).toHaveBeenCalled());
+      const extractedId = mockGroups[1].id;
+
+      fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
+
+      await waitFor(() => {
+        expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs);
+        expect(storage.deleteGroupFromAnyList).toHaveBeenCalledWith(extractedId);
+      });
+      expect(mockGroups).toHaveLength(1);
+      expect(mockGroups[0].tabs).toHaveLength(3);
+    });
+
+    it('keeps the remaining selection pointed at the same tabs after a single delete', async () => {
+      const { rerender } = renderInspector();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React GitHub Repo/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Delete React Documentation/i }));
+      await waitFor(() => expect(storage.deleteMultipleTabsFromGroup).toHaveBeenCalledWith(101, [0]));
+
+      rerender(
+        <TabGroupInspectorModal
+          isOpen={true}
+          group={{ ...mockGroups[0] }}
+          onClose={mockOnClose}
+          onGroupUpdated={mockOnGroupUpdated}
+          onDeleteGroup={mockOnDeleteGroup}
+        />
+      );
+      // The GitHub tab moved from index 2 to 1 and must still be the selected one
+      expect(screen.getByRole('checkbox', { name: /Select React GitHub Repo/i }).getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByRole('checkbox', { name: /Select Vue.js Official Guide/i }).getAttribute('aria-checked')).toBe('false');
+    });
+
+    it('restores with the user preferences and reports the result', async () => {
+      const onNotify = vi.fn();
+      const prefs = { ...storage.DEFAULT_USER_PREFERENCES, lazyLoadRestoration: 'always' as const };
+      renderInspector({ userPreferences: prefs, onNotify });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
+
+      await waitFor(() => {
+        expect(storage.restoreTabGroup).toHaveBeenCalledWith(mockGroups[0], prefs, { destination: 'current_window', behavior: 'keep' });
+        expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs');
+      });
+    });
+
+    it('Space on a focused button keeps its native action instead of toggling selection', () => {
+      renderInspector();
+      const addLink = screen.getByRole('button', { name: /Add Link/i });
+      addLink.focus();
+      fireEvent.keyDown(addLink, { key: ' ', code: 'Space' });
+      expect(screen.getAllByRole('checkbox').every((c) => c.getAttribute('aria-checked') === 'false')).toBe(true);
+    });
+
+    it('Escape closes the delete confirmation without closing the inspector', () => {
+      renderInspector();
+      fireEvent.click(screen.getByRole('button', { name: /Delete Group/i }));
+      expect(screen.getByRole('alertdialog')).toBeDefined();
+
+      fireEvent.keyDown(window, { key: 'Escape' });
+
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(mockOnClose).not.toHaveBeenCalled();
+    });
+
+    it('Alt+ArrowDown reorders the focused tab', async () => {
+      renderInspector();
+      fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true });
+      await waitFor(() => expect(storage.reorderTabsInGroup).toHaveBeenCalledWith(101, 0, 1));
+    });
+
+    it('rejects invalid URLs when adding a link', async () => {
+      renderInspector();
+      fireEvent.click(screen.getByRole('button', { name: /Add Link/i }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Link URL' }), { target: { value: 'not a url' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Add$/ }));
+
+      expect((await screen.findByRole('alert')).textContent).toMatch(/valid web address/i);
+      expect(storage.addTabToGroup).not.toHaveBeenCalled();
+    });
   });
 });

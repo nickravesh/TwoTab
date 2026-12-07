@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef, useMemo, useDeferredValue, useCallb
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { 
   getGroups, 
-  deleteGroup, 
+  deleteGroupFromAnyList, 
   deleteTabFromGroup, 
   getRelativeTime, 
   type Tab,
@@ -10,9 +10,7 @@ import {
   getArchivedGroups, 
   archiveGroup, 
   unarchiveGroup, 
-  deleteArchivedGroup, 
   renameGroup, 
-  exportData,
   exportAsJson,
   exportAsMarkdown,
   exportAsPlainText,
@@ -41,6 +39,7 @@ import {
   runHealthCheck,
   type HealthCheckResult,
   PREFERENCES_STORAGE_KEY,
+  MAX_BACKUP_SNAPSHOTS,
   SORT_OPTIONS,
   COLOR_FILTER_ITEMS,
   filterAndSortTabGroups,
@@ -150,6 +149,7 @@ import {
   PanelLeftClose,
 } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
+import { useCommandShortcuts, SHORTCUTS_SETTINGS_URL } from '@/hooks/useCommandShortcuts';
 import { THEME_PALETTES, type ThemePalette } from '@/lib/theme';
 import {
   ConsentDialog,
@@ -170,7 +170,7 @@ import {
 } from '@/lib/semantic';
 
 interface DeleteConfirmState {
-  type: 'group' | 'tab' | 'all';
+  type: 'group' | 'tab';
   id?: number;
   groupId?: number;
   url?: string;
@@ -469,7 +469,14 @@ function ListCardItem({
                 onChange={e => setEditingName(e.target.value)} 
                 className="h-7 text-xs bg-background border-input text-foreground focus-visible:ring-1 focus-visible:ring-primary"
                 autoFocus
-                onKeyDown={e => e.key === 'Enter' && handleSaveRename(group.id)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') handleSaveRename(group.id);
+                  else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setEditingGroupId(null);
+                  }
+                }}
+                aria-label="Group name"
               />
               <Button size="icon" variant="ghost" className="btn-spring h-7 w-7 text-primary hover:bg-primary/20 shrink-0" onClick={() => handleSaveRename(group.id)} title="Save name">
                 <Check className="w-3.5 h-3.5" />
@@ -710,7 +717,14 @@ function GridCardItem({
                 onChange={e => setEditingName(e.target.value)} 
                 className="h-7 text-xs bg-background border-input text-foreground focus-visible:ring-1 focus-visible:ring-primary"
                 autoFocus
-                onKeyDown={e => e.key === 'Enter' && handleSaveRename(group.id)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') handleSaveRename(group.id);
+                  else if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setEditingGroupId(null);
+                  }
+                }}
+                aria-label="Group name"
               />
               <Button size="icon" variant="ghost" className="btn-spring h-7 w-7 text-primary hover:bg-primary/20 shrink-0" onClick={() => handleSaveRename(group.id)} title="Save name">
                 <Check className="w-3.5 h-3.5" />
@@ -1171,10 +1185,24 @@ class ErrorBoundary extends React.Component<
 
 function AppContent() {
   const { themeMode, resolvedTheme, setThemeMode } = useTheme();
+  const shortcuts = useCommandShortcuts();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'archive' | 'closed' | 'tools' | 'settings' | 'help'>('dashboard');
-  const [groups, setGroups] = useState<TabGroup[]>([]);
   const [allDashboardGroups, setAllDashboardGroups] = useState<TabGroup[]>([]);
   const [archivedGroups, setArchivedGroups] = useState<TabGroup[]>([]);
+  // The unfiltered list for the current view (Dashboard → active, Archive → archive).
+  const groups = useMemo(
+    () => (activeTab === 'dashboard' ? allDashboardGroups : activeTab === 'archive' ? archivedGroups : []),
+    [activeTab, allDashboardGroups, archivedGroups]
+  );
+  /**
+   * Cards may render a search-filtered copy of a group (only matching tabs).
+   * Every action must use the full stored group, looked up by id.
+   */
+  const findStoredGroup = useCallback(
+    (id: number): TabGroup | undefined =>
+      allDashboardGroups.find((g) => g.id === id) ?? archivedGroups.find((g) => g.id === id),
+    [allDashboardGroups, archivedGroups]
+  );
   const [userPreferences, setUserPreferencesState] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [recentlyClosed, setRecentlyClosed] = useState<ClosedTabItem[]>([]);
   const [backupSnapshots, setBackupSnapshots] = useState<BackupSnapshot[]>([]);
@@ -1186,8 +1214,14 @@ function AppContent() {
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
   const [restoreAllConfirm, setRestoreAllConfirm] = useState(false);
+  const [clearAllConfirm, setClearAllConfirm] = useState(false);
+  const [clearHistoryConfirm, setClearHistoryConfirm] = useState(false);
+  const [pendingReplaceImport, setPendingReplaceImport] = useState<
+    { source: 'file' | 'text'; content: string; isJson: boolean; label: string } | null
+  >(null);
   const [showAdvancedAppearance, setShowAdvancedAppearance] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [inspectedGroup, setInspectedGroup] = useState<TabGroup | null>(null);
@@ -1216,7 +1250,7 @@ function AppContent() {
   const aiCancelledRef = useRef<boolean>(false);
 
   const handleOpenIntelligentGrouping = async (targetGroups?: TabGroup[], forceFresh = false) => {
-    const targets = targetGroups || groups;
+    const targets = targetGroups || allDashboardGroups;
     if (targets.length === 0) {
       showMessage('No saved tab groups to organize', 'error');
       return;
@@ -1380,21 +1414,26 @@ function AppContent() {
       const el = document.querySelector(`[data-group-id="${group.id}"]`) as HTMLElement | null;
       setSourceRect(el ? el.getBoundingClientRect() : null);
     }
-    setInspectedGroup(group);
+    // Always inspect the full stored group, never the search-filtered subset.
+    setInspectedGroup(findStoredGroup(group.id) ?? group);
   };
 
-  // Keep inspectedGroup synchronized with live storage state
+  const inspectedGroupIsArchived = useMemo(
+    () => !!inspectedGroup && archivedGroups.some((g) => g.id === inspectedGroup.id),
+    [inspectedGroup, archivedGroups]
+  );
+
+  // Keep inspectedGroup synchronized with live storage state (active or archive)
   useEffect(() => {
     if (inspectedGroup) {
-      const currentList = activeTab === 'archive' ? archivedGroups : groups;
-      const updated = currentList.find((g) => g.id === inspectedGroup.id);
+      const updated = findStoredGroup(inspectedGroup.id);
       if (updated) {
         setInspectedGroup(updated);
       } else {
         setInspectedGroup(null);
       }
     }
-  }, [groups, archivedGroups, activeTab]);
+  }, [findStoredGroup]);
 
   // Sync OLED true black & UI scaling with HTML root and localStorage
   useEffect(() => {
@@ -1415,9 +1454,14 @@ function AppContent() {
   }, [userPreferences.oledBlack, userPreferences.uiScale]);
 
   const showMessage = (text: string, type: 'success' | 'error' = 'success') => {
+    if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 3000);
+    messageTimerRef.current = setTimeout(() => setMessage(null), type === 'error' ? 5000 : 3000);
   };
+
+  useEffect(() => () => {
+    if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
+  }, []);
 
   const handleUpdatePreference = async <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => {
     try {
@@ -1480,9 +1524,10 @@ function AppContent() {
       if (isCmdOrCtrl && (e.key === 'b' || e.key === 'B' || e.key === '\\')) {
         e.preventDefault();
         handleToggleSidebar();
-      } else if (isCmdOrCtrl && (e.key === 'k' || e.key === 'K')) {
+      } else if (isCmdOrCtrl && (e.key === 'k' || e.key === 'K') && searchInputRef.current) {
+        // Only claim ⌘K where the search box exists (Dashboard, Archive, Recently Closed).
         e.preventDefault();
-        searchInputRef.current?.focus();
+        searchInputRef.current.focus();
       }
     };
 
@@ -1510,11 +1555,7 @@ function AppContent() {
       setArchivedGroups(sortedArchive);
       setRecentlyClosed(sortedClosed);
 
-      if (activeTab === 'dashboard') {
-        setGroups(sortedDashboard);
-      } else if (activeTab === 'archive') {
-        setGroups(sortedArchive);
-      } else if (activeTab === 'settings') {
+      if (activeTab === 'settings') {
         runHealthCheck().then(setHealthStatus).catch(console.error);
       }
     } catch (e) {
@@ -1565,14 +1606,15 @@ function AppContent() {
   useEffect(() => {
     const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
       if (areaName === 'local') {
-        if (changes.tabGroups || changes.archivedTabGroups || changes.recentlyClosed) {
+        if (changes.tabGroups || changes.archivedGroups || changes.recentlyClosed) {
           loadData();
         }
         if (changes._backupSnapshots) {
           getRollingBackupSnapshots().then(setBackupSnapshots);
         }
         if (changes[PREFERENCES_STORAGE_KEY]) {
-          setUserPreferencesState((changes[PREFERENCES_STORAGE_KEY]?.newValue as UserPreferences) || DEFAULT_USER_PREFERENCES);
+          const stored = changes[PREFERENCES_STORAGE_KEY]?.newValue as Partial<UserPreferences> | undefined;
+          setUserPreferencesState({ ...DEFAULT_USER_PREFERENCES, ...(stored || {}) });
         }
       }
     };
@@ -1679,12 +1721,13 @@ function AppContent() {
     }
   };
 
-  const handleCopyGroupUrls = async (group: TabGroup) => {
+  const handleCopyGroupUrls = async (shownGroup: TabGroup) => {
+    const group = findStoredGroup(shownGroup.id) ?? shownGroup;
     try {
       const urls = group.tabs.map((t) => t.url).filter(Boolean).join('\n');
       const success = await copyToClipboardSafe(urls);
       if (success) {
-        showMessage(`Copied ${group.tabs.length} URLs to clipboard`);
+        showMessage(`Copied ${group.tabs.length} ${group.tabs.length === 1 ? 'URL' : 'URLs'} to clipboard`);
       } else {
         showMessage('Failed to copy URLs to clipboard', 'error');
       }
@@ -1696,22 +1739,32 @@ function AppContent() {
   const handleConfirmDelete = async () => {
     if (!deleteConfirm) return;
 
-    if (deleteConfirm.type === 'group' && deleteConfirm.id) {
-      if (activeTab === 'archive') {
-        await deleteArchivedGroup(deleteConfirm.id);
-      } else {
-        await deleteGroup(deleteConfirm.id);
+    try {
+      if (deleteConfirm.type === 'group' && deleteConfirm.id) {
+        await deleteGroupFromAnyList(deleteConfirm.id);
+        showMessage('Group deleted');
+      } else if (deleteConfirm.type === 'tab' && deleteConfirm.groupId && deleteConfirm.url) {
+        await deleteTabFromGroup(deleteConfirm.groupId, deleteConfirm.url);
+        showMessage('Tab removed');
       }
-      showMessage('Group deleted');
-    } else if (deleteConfirm.type === 'tab' && deleteConfirm.groupId && deleteConfirm.url) {
-      await deleteTabFromGroup(deleteConfirm.groupId, deleteConfirm.url);
-      showMessage('Tab removed');
-    } else if (deleteConfirm.type === 'all') {
-      await clearAllData();
-      showMessage('All data cleared');
+    } catch (e: any) {
+      console.error('Error deleting:', e);
+      showMessage(`Could not delete: ${e?.message || 'unknown error'}`, 'error');
     }
 
     setDeleteConfirm(null);
+    loadData();
+  };
+
+  const handleConfirmClearAll = async () => {
+    setClearAllConfirm(false);
+    try {
+      await clearAllData();
+      showMessage('All saved tabs cleared. A snapshot was kept in Rolling Backups.');
+    } catch (e: any) {
+      console.error('Error clearing data:', e);
+      showMessage(`Could not clear data: ${e?.message || 'unknown error'}`, 'error');
+    }
     loadData();
   };
 
@@ -1727,14 +1780,17 @@ function AppContent() {
     loadData();
   };
 
-  const handleRestoreGroup = async (group: TabGroup) => {
+  const handleRestoreGroup = async (shownGroup: TabGroup) => {
+    // Restore the full stored group, even when the card shows search matches only.
+    const group = findStoredGroup(shownGroup.id) ?? shownGroup;
     try {
       const result = await restoreTabGroup(group, userPreferences);
+      const tabsLabel = `${result.count} ${result.count === 1 ? 'tab' : 'tabs'}`;
       if (result.removed) {
-        showMessage(`Restored ${result.count} tabs & removed collection`);
+        showMessage(`Restored ${tabsLabel} & removed the group`);
         loadData();
       } else {
-        showMessage(`Restored ${result.count} tabs`);
+        showMessage(`Restored ${tabsLabel}`);
       }
     } catch (e) {
       console.error('Error restoring group:', e);
@@ -1763,12 +1819,22 @@ function AppContent() {
   };
 
   const handleSaveRename = async (id: number) => {
-    if (editingName.trim()) {
-      await renameGroup(id, editingName.trim());
-      showMessage('Group renamed');
-    }
+    const next = editingName.trim();
+    const current = findStoredGroup(id)?.name || '';
     setEditingGroupId(null);
+    if (!next || next === current) return;
+    try {
+      await renameGroup(id, next);
+      showMessage('Group renamed');
+    } catch (e: any) {
+      showMessage(`Could not rename: ${e?.message || 'unknown error'}`, 'error');
+    }
     loadData();
+  };
+
+  const handleCancelRename = () => {
+    setEditingGroupId(null);
+    setEditingName('');
   };
 
   const handleRemoveClosedItem = async (id: string) => {
@@ -1778,17 +1844,22 @@ function AppContent() {
   };
 
   const handleClearClosedItems = async () => {
+    setClearHistoryConfirm(false);
     await clearRecentlyClosedItems();
     setRecentlyClosed([]);
     showMessage('Cleared recently closed history');
   };
 
-  const handleReopenClosedItem = (item: ClosedTabItem) => {
-    if (getSafeDomain(item.url)) {
-      chrome.tabs.create({ url: item.url, active: true });
-      removeRecentlyClosedItem(item.id);
-      loadData();
+  const handleReopenClosedItem = async (item: ClosedTabItem) => {
+    if (!getSafeDomain(item.url)) return;
+    try {
+      await chrome.tabs.create({ url: item.url, active: true });
+      await removeRecentlyClosedItem(item.id);
+    } catch (e) {
+      console.error('Error reopening closed tab:', e);
+      showMessage('Could not reopen the tab', 'error');
     }
+    loadData();
   };
 
   const [exportFormat, setExportFormat] = useState<'json' | 'markdown' | 'onetab' | 'html' | 'csv'>('json');
@@ -1856,57 +1927,84 @@ function AppContent() {
     }
   };
 
+  const IMPORT_FORMAT_LABELS: Record<string, string> = {
+    'html-bookmarks': 'HTML bookmarks',
+    csv: 'CSV',
+    markdown: 'Markdown',
+    plain: 'text',
+  };
+
+  /** Runs an import. JSON is tried first for .json files and pasted JSON. */
+  const runImport = async (content: string, isJson: boolean, mode: 'merge' | 'replace'): Promise<boolean> => {
+    const verb = mode === 'merge' ? 'Merged' : 'Replaced';
+    if (isJson) {
+      const success = await importData(content, mode);
+      if (success) {
+        showMessage(`JSON backup imported (${verb})!`);
+        loadData();
+        return true;
+      }
+    }
+    const res = await importOneTabOrPlainText(content, mode);
+    if (res.success) {
+      const groupsLabel = `${res.importedGroupsCount} ${res.importedGroupsCount === 1 ? 'group' : 'groups'}`;
+      const tabsLabel = `${res.importedTabsCount} ${res.importedTabsCount === 1 ? 'tab' : 'tabs'}`;
+      const fmt = res.format ? ` from ${IMPORT_FORMAT_LABELS[res.format] ?? 'text'}` : '';
+      showMessage(`Imported ${tabsLabel} in ${groupsLabel}${fmt} (${verb})!`);
+      loadData();
+      return true;
+    }
+    showMessage(
+      isJson
+        ? 'This JSON is not a TwoTab backup (no tabGroups or archivedGroups found). Nothing was changed.'
+        : 'No valid URLs found to import. Nothing was changed.',
+      'error'
+    );
+    return false;
+  };
+
+  /** Replace imports wipe the library, so they always ask first. */
+  const requestImport = async (source: 'file' | 'text', content: string, isJson: boolean, label: string) => {
+    if (importMode === 'replace') {
+      setPendingReplaceImport({ source, content, isJson, label });
+      return false;
+    }
+    return runImport(content, isJson, 'merge');
+  };
+
+  const handleConfirmReplaceImport = async () => {
+    const pending = pendingReplaceImport;
+    setPendingReplaceImport(null);
+    if (!pending) return;
+    const ok = await runImport(pending.content, pending.isJson, 'replace');
+    if (ok && pending.source === 'text') setImportText('');
+  };
+
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const isJson = file.name.toLowerCase().endsWith('.json');
     const reader = new FileReader();
     reader.onload = async (event) => {
-      const content = event.target?.result as string;
-      if (isJson) {
-        const success = await importData(content, importMode);
-        if (success) {
-          showMessage(`JSON backup imported (${importMode === 'merge' ? 'Merged' : 'Replaced'})!`);
-          loadData();
-        } else {
-          showMessage('Invalid JSON backup file format', 'error');
-        }
-      } else {
-        const res = await importOneTabOrPlainText(content, importMode);
-        if (res.success) {
-          showMessage(`Imported ${res.importedTabsCount} tabs across ${res.importedGroupsCount} groups (${importMode === 'merge' ? 'Merged' : 'Replaced'})!`);
-          loadData();
-        } else {
-          showMessage('Could not find valid URLs in imported file', 'error');
-        }
-      }
+      const content = (event.target?.result as string) || '';
+      await requestImport('file', content, isJson, file.name);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+    reader.onerror = () => {
+      showMessage('Could not read the selected file', 'error');
       if (fileInputRef.current) fileInputRef.current.value = '';
     };
     reader.readAsText(file);
   };
 
   const handleImportPastedText = async () => {
-    if (!importText.trim()) return;
+    const text = importText.trim();
+    if (!text) return;
     setIsImportingText(true);
     try {
-      if (importText.trim().startsWith('{') || importText.trim().startsWith('[')) {
-        const success = await importData(importText, importMode);
-        if (success) {
-          showMessage(`JSON imported (${importMode === 'merge' ? 'Merged' : 'Replaced'})!`);
-          setImportText('');
-          loadData();
-          setIsImportingText(false);
-          return;
-        }
-      }
-      const res = await importOneTabOrPlainText(importText, importMode);
-      if (res.success) {
-        showMessage(`Imported ${res.importedTabsCount} tabs across ${res.importedGroupsCount} groups (${importMode === 'merge' ? 'Merged' : 'Replaced'})!`);
-        setImportText('');
-        loadData();
-      } else {
-        showMessage('No valid URLs found to import', 'error');
-      }
+      const looksLikeJson = text.startsWith('{') || text.startsWith('[');
+      const ok = await requestImport('text', importText, looksLikeJson, 'pasted text');
+      if (ok) setImportText('');
     } finally {
       setIsImportingText(false);
     }
@@ -2038,7 +2136,10 @@ function AppContent() {
 
       {/* Toast Notification */}
       {message && (
-        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-2xl backdrop-blur-2xl border animate-toast flex items-center gap-2.5 ${message.type === 'success' ? 'bg-card/95 border-primary/40 text-foreground shadow-primary/10' : 'bg-card/95 border-destructive/40 text-destructive shadow-destructive/10'}`}>
+        <div
+          role={message.type === 'error' ? 'alert' : 'status'}
+          aria-live={message.type === 'error' ? 'assertive' : 'polite'}
+          className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-2xl backdrop-blur-2xl border animate-toast flex items-center gap-2.5 ${message.type === 'success' ? 'bg-card/95 border-primary/40 text-foreground shadow-primary/10' : 'bg-card/95 border-destructive/40 text-destructive shadow-destructive/10'}`}>
           <div className={`w-5 h-5 rounded-full flex items-center justify-center ${message.type === 'success' ? 'bg-primary/15 text-primary' : 'bg-destructive/15 text-destructive'}`}>
             {message.type === 'success' ? <Sparkles className="w-3 h-3" /> : <Info className="w-3 h-3" />}
           </div>
@@ -2062,9 +2163,6 @@ function AppContent() {
               )}
               {deleteConfirm?.type === 'tab' && (
                 <>Are you sure you want to remove <strong className="text-foreground font-medium">"{deleteConfirm.title}"</strong> from this group?</>
-              )}
-              {deleteConfirm?.type === 'all' && (
-                <>Are you sure you want to clear <strong className="text-destructive font-semibold">ALL saved data</strong>? This will permanently delete all saved tab groups and settings.</>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2103,6 +2201,54 @@ function AppContent() {
               className="btn-spring h-8 text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-medium shadow-sm"
             >
               Restore All
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Replace Import Confirmation */}
+      <AlertDialog open={!!pendingReplaceImport} onOpenChange={(open) => !open && setPendingReplaceImport(null)}>
+        <AlertDialogContent className="border-border bg-card shadow-apple-popover max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-foreground flex items-center gap-2 text-base font-semibold">
+              <ShieldAlert className="w-4 h-4 text-destructive" />
+              Replace your whole library?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
+              Importing <strong className="text-foreground font-medium">{pendingReplaceImport?.label}</strong> in Replace mode removes all{' '}
+              {allDashboardGroups.length} active and {archivedGroups.length} archived {allDashboardGroups.length + archivedGroups.length === 1 ? 'group' : 'groups'} and keeps only what is imported.
+              A snapshot of your current library is saved first, so you can undo this from Rolling Backups.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-0 pt-4">
+            <AlertDialogCancel className="btn-spring h-8 text-xs font-medium border-border text-foreground hover:bg-muted">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmReplaceImport} className="btn-spring h-8 text-xs bg-destructive text-destructive-foreground hover:bg-destructive/90 font-medium shadow-sm">
+              Replace Library
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Clear Recently Closed Confirmation */}
+      <AlertDialog open={clearHistoryConfirm} onOpenChange={setClearHistoryConfirm}>
+        <AlertDialogContent className="border-border bg-card shadow-apple-popover max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-foreground flex items-center gap-2 text-base font-semibold">
+              <Trash2 className="w-4 h-4 text-destructive" />
+              Clear Recently Closed history?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
+              This removes {recentlyClosed.length} {recentlyClosed.length === 1 ? 'entry' : 'entries'} from the history. Your saved groups are not affected. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-0 pt-4">
+            <AlertDialogCancel className="btn-spring h-8 text-xs font-medium border-border text-foreground hover:bg-muted">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={handleClearClosedItems} className="btn-spring h-8 text-xs bg-destructive text-destructive-foreground hover:bg-destructive/90 font-medium shadow-sm">
+              Clear History
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -2152,19 +2298,15 @@ function AppContent() {
         sourceRect={sourceRect}
         onGroupUpdated={loadData}
         onDeleteGroup={async (id) => {
-          if (activeTab === 'archive') {
-            const { deleteArchivedGroup } = await import('@/lib/storage');
-            await deleteArchivedGroup(id);
-          } else {
-            const { deleteGroup } = await import('@/lib/storage');
-            await deleteGroup(id);
-          }
+          await deleteGroupFromAnyList(id);
           showMessage('Group deleted');
           loadData();
         }}
-        onArchiveGroup={activeTab === 'dashboard' ? handleArchiveGroup : undefined}
-        onUnarchiveGroup={activeTab === 'archive' ? handleUnarchiveGroup : undefined}
-        isArchived={activeTab === 'archive'}
+        onArchiveGroup={inspectedGroupIsArchived ? undefined : handleArchiveGroup}
+        onUnarchiveGroup={inspectedGroupIsArchived ? handleUnarchiveGroup : undefined}
+        isArchived={inspectedGroupIsArchived}
+        userPreferences={userPreferences}
+        onNotify={showMessage}
         faviconStyle={userPreferences.faviconStyle}
       />
 
@@ -2310,7 +2452,7 @@ function AppContent() {
                 target="_blank"
                 rel="noreferrer noopener"
                 className="w-10 h-10 rounded-lg border border-border/70 bg-muted/30 dark:bg-muted/20 hover:bg-card/90 dark:hover:bg-card/60 flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-primary/40 shadow-2xs transition-colors"
-                title={`TwoTab v${getAppVersion()} - Open Source on GitHub`}
+                title={`TwoTab ${getAppVersion()} - Open Source on GitHub`}
                 aria-label="View TwoTab source code on GitHub"
               >
                 <svg className="w-4 h-4 fill-current text-foreground" viewBox="0 0 24 24">
@@ -2721,7 +2863,7 @@ function AppContent() {
                 variant="default"
                 group="splitLeft"
                 className="btn-spring h-9 px-3.5 text-xs font-semibold bg-gradient-to-b from-primary via-primary to-primary/95 text-primary-foreground rounded-l-lg shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28)] hover:opacity-95 transition-all"
-                title="Save all open tabs in current window (⌘S)"
+                title={`Save all open tabs in current window${shortcuts['save-window'] ? ` (${shortcuts['save-window']})` : ''}`}
               >
                 <Plus className="w-3.5 h-3.5 mr-1" /> {isSaving ? 'Saving...' : 'Save Window'}
               </Button>
@@ -2743,7 +2885,7 @@ function AppContent() {
                       <LayoutDashboard className="w-4 h-4 text-primary" />
                       <span className="text-xs font-medium">Save Current Window</span>
                     </div>
-                    <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">⌘S</kbd>
+                    {shortcuts['save-window'] && <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-window']}</kbd>}
                   </DropdownMenuItem>
 
                   <DropdownMenuItem onClick={handleSaveAllWindows} className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted">
@@ -2751,7 +2893,7 @@ function AppContent() {
                       <Layers className="w-4 h-4 text-primary" />
                       <span className="text-xs font-medium">Save All Windows</span>
                     </div>
-                    <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">⌘⇧S</kbd>
+                    {shortcuts['save-all-windows'] && <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-all-windows']}</kbd>}
                   </DropdownMenuItem>
 
                   <DropdownMenuItem onClick={handleSaveActiveTab} className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted">
@@ -2759,7 +2901,16 @@ function AppContent() {
                       <Bookmark className="w-4 h-4 text-primary" />
                       <span className="text-xs font-medium">Save Active Tab Only</span>
                     </div>
-                    <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">⌘⌥S</kbd>
+                    {shortcuts['save-active-tab'] && <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-active-tab']}</kbd>}
+                  </DropdownMenuItem>
+
+                  <div role="separator" className="my-1 h-px bg-border/60" />
+                  <DropdownMenuItem
+                    onClick={() => chrome.tabs.create({ url: SHORTCUTS_SETTINGS_URL })}
+                    className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center gap-2 hover:bg-muted focus:bg-muted text-muted-foreground"
+                  >
+                    <Keyboard className="w-4 h-4" />
+                    <span className="text-xs font-medium">Customize keyboard shortcuts…</span>
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -2842,7 +2993,7 @@ function AppContent() {
                     <Button 
                       variant="outline" 
                       size="sm" 
-                      onClick={handleClearClosedItems} 
+                      onClick={() => setClearHistoryConfirm(true)} 
                       className="btn-spring text-xs border-border hover:bg-destructive/10 hover:text-destructive transition-colors shadow-sm font-semibold"
                     >
                       <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Clear History
@@ -2897,7 +3048,7 @@ function AppContent() {
           {/* Tools View */}
           {activeTab === 'tools' && (
             <div className="flex-1 min-h-0 p-6 overflow-hidden">
-              <ToolsView tabGroups={groups} onDataMutated={loadData} />
+              <ToolsView tabGroups={allDashboardGroups} onDataMutated={loadData} />
             </div>
           )}
 
@@ -3459,6 +3610,73 @@ function AppContent() {
                       })}
                     </div>
                   </div>
+
+                  {/* 5. Dormant (lazy) restoration */}
+                  <div className="space-y-2.5" role="group" aria-labelledby="lazy-restore-heading">
+                    <div>
+                      <div id="lazy-restore-heading" className="text-sm font-semibold text-foreground flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-primary" />
+                        Dormant Tab Restoration
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Dormant tabs open as lightweight placeholders and load their page only when you switch to them, saving memory and bandwidth for large groups.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {([
+                        { id: 'threshold', label: 'Large Groups Only', desc: `More than ${userPreferences.lazyLoadThreshold ?? 10} tabs` },
+                        { id: 'always', label: 'Always', desc: 'Every restore' },
+                        { id: 'never', label: 'Never', desc: 'Load all tabs immediately' },
+                      ] as const).map((opt) => {
+                        const isSelected = (userPreferences.lazyLoadRestoration ?? 'threshold') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => handleUpdatePreference('lazyLoadRestoration', opt.id)}
+                            className={`btn-spring p-2.5 rounded-xl border text-left transition-all ${
+                              isSelected
+                                ? 'border-primary bg-primary/15 ring-2 ring-primary/30 text-foreground'
+                                : 'border-border bg-muted/20 hover:bg-muted/50 text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            <div className="text-xs font-semibold">{opt.label}</div>
+                            <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {(userPreferences.lazyLoadRestoration ?? 'threshold') === 'threshold' && (
+                      <div className="flex items-center justify-between gap-3">
+                        <label htmlFor="lazy-threshold" className="text-xs text-muted-foreground">
+                          Restore as dormant when a group has more than
+                        </label>
+                        <div className="flex items-center gap-1" role="group" aria-label="Dormant restore threshold">
+                          {[5, 10, 15, 20].map((n) => {
+                            const isSelected = (userPreferences.lazyLoadThreshold ?? 10) === n;
+                            return (
+                              <button
+                                key={n}
+                                id={n === 5 ? 'lazy-threshold' : undefined}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => handleUpdatePreference('lazyLoadThreshold', n)}
+                                className={`btn-spring h-7 min-w-9 px-2 rounded-lg border text-xs transition-all ${
+                                  isSelected
+                                    ? 'border-primary bg-primary/15 font-bold text-foreground'
+                                    : 'border-border bg-muted/20 hover:bg-muted/50 text-muted-foreground'
+                                }`}
+                              >
+                                {n}
+                              </button>
+                            );
+                          })}
+                          <span className="text-xs text-muted-foreground pl-1">tabs</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
 
@@ -3580,7 +3798,7 @@ function AppContent() {
                         </div>
                         <div>
                           <div className="text-xs font-semibold text-foreground">Upload Backup / OneTab File</div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">Supports .json, .txt, .md, .html</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">TwoTab JSON backups, HTML bookmarks, CSV, Markdown or OneTab .txt</p>
                         </div>
                         <input
                           type="file"
@@ -3638,7 +3856,7 @@ function AppContent() {
                           </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          Background scheduler captures automatic snapshots of all tab groups into local storage (keeping the 5 most recent).
+                          Snapshots of all groups are taken every 6 hours and before every bulk change (imports, tools, Intelligent Grouping, Clear All). The {MAX_BACKUP_SNAPSHOTS} most recent are kept.
                         </p>
                       </div>
                       <Button
@@ -3822,11 +4040,11 @@ function AppContent() {
                     <ShieldAlert className="w-5 h-5 text-destructive" /> Danger Zone
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
-                    Permanently delete all saved tab collections, archived groups, and user settings from local storage.
+                    Delete all saved groups, archived groups and Recently Closed history from this browser. Preferences and themes are kept.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-2">
-                  <AlertDialog>
+                  <AlertDialog open={clearAllConfirm} onOpenChange={setClearAllConfirm}>
                     <AlertDialogTrigger asChild>
                       <Button variant="destructive" className="btn-spring font-bold shadow-lg shadow-destructive/20">
                         <Trash2 className="w-4 h-4 mr-2" /> Clear All Saved Data
@@ -3836,20 +4054,17 @@ function AppContent() {
                       <AlertDialogHeader>
                         <AlertDialogTitle className="text-foreground flex items-center gap-2">
                           <ShieldAlert className="w-5 h-5 text-destructive" />
-                          Are you absolutely sure?
+                          Clear all saved data?
                         </AlertDialogTitle>
                         <AlertDialogDescription className="text-muted-foreground pt-2">
-                          This action will permanently delete <strong className="text-destructive font-semibold">ALL saved tab collections, archives, and extension preferences</strong> from this browser. This cannot be undone.
+                          This deletes <strong className="text-destructive font-semibold">all {allDashboardGroups.length} active and {archivedGroups.length} archived groups</strong>, your Recently Closed history and cached Link Health and Intelligent Grouping results.
+                          Preferences and themes are kept. A snapshot of your groups is saved to Rolling Backups first, so you can restore them later.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter className="pt-4">
                         <AlertDialogCancel className="btn-spring font-semibold">Cancel</AlertDialogCancel>
-                        <AlertDialogAction 
-                          onClick={async () => {
-                            await clearAllData();
-                            showMessage('All data cleared');
-                            loadData();
-                          }} 
+                        <AlertDialogAction
+                          onClick={handleConfirmClearAll}
                           className="btn-spring bg-destructive text-destructive-foreground hover:bg-destructive/90 font-bold shadow-md shadow-destructive/20"
                         >
                           Yes, Clear All Data

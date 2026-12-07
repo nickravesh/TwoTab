@@ -20,11 +20,17 @@ import {
   exportSingleGroupAsMarkdown,
   exportSingleGroupAsPlainText,
   restoreTabsAsChromeGroup,
+  restoreTabGroup,
+  renameGroup,
+  setGroupTabs,
+  deleteGroupFromAnyList,
   copyToClipboardSafe,
   getSafeDomain,
   formatDisplayUrl,
   getRelativeTime,
+  type UserPreferences,
 } from '@/lib/storage';
+import { normaliseImportedUrl } from '@/lib/importParsers';
 import {
   Search,
   X,
@@ -57,6 +63,43 @@ export interface TabGroupInspectorModalProps {
   onUnarchiveGroup?: (groupId: number) => void;
   isArchived?: boolean;
   faviconStyle?: 'color' | 'monochrome' | 'hidden';
+  /** Used for restores (lazy loading, threshold). Destination is chosen per action. */
+  userPreferences?: UserPreferences;
+  /** Shows feedback in the host page's toast. */
+  onNotify?: (text: string, type?: 'success' | 'error') => void;
+}
+
+/** Selection indices after removing the tab at `removed`. */
+function shiftSelectionAfterRemoval(selection: Set<number>, removed: number): Set<number> {
+  const next = new Set<number>();
+  selection.forEach((i) => {
+    if (i < removed) next.add(i);
+    else if (i > removed) next.add(i - 1);
+  });
+  return next;
+}
+
+/** Selection indices after moving the tab at `from` to `to`. */
+function shiftSelectionAfterMove(selection: Set<number>, from: number, to: number): Set<number> {
+  const next = new Set<number>();
+  selection.forEach((i) => {
+    if (i === from) next.add(to);
+    else if (from < to && i > from && i <= to) next.add(i - 1);
+    else if (from > to && i >= to && i < from) next.add(i + 1);
+    else next.add(i);
+  });
+  return next;
+}
+
+const INTERACTIVE_SELECTOR =
+  'button, a, input, textarea, select, [role="checkbox"], [role="button"], [role="menuitem"], [contenteditable="true"]';
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
 }
 
 const COLOR_PALETTE: { id: TabGroupColor; label: string; colorStyle: string; borderStyle: string }[] = [
@@ -82,7 +125,14 @@ export function TabGroupInspectorModal({
   onUnarchiveGroup,
   isArchived = false,
   faviconStyle = 'color',
+  userPreferences,
+  onNotify,
 }: TabGroupInspectorModalProps) {
+  const reducedMotion = useMemo(() => prefersReducedMotion(), []);
+  const titleId = useMemo(() => `inspector-title-${Math.random().toString(36).slice(2, 8)}`, []);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const [addTabError, setAddTabError] = useState<string | null>(null);
   // Spatial Morph Animation State
   const [animationState, setAnimationState] = useState<'idle' | 'expanding' | 'open' | 'collapsing'>('idle');
   const [currentOrigin, setCurrentOrigin] = useState<{ deltaX: number; deltaY: number; scaleX: number; scaleY: number }>({
@@ -114,8 +164,8 @@ export function TabGroupInspectorModal({
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
-  // Undo Toast State
-  const [undoSnapshot, setUndoSnapshot] = useState<{ tabs: Tab[]; description: string } | null>(null);
+  // Undo Toast State. `extractedGroupId` lets undo remove a group created by Extract.
+  const [undoSnapshot, setUndoSnapshot] = useState<{ tabs: Tab[]; description: string; extractedGroupId?: number } | null>(null);
   const undoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Copy Feedback State
@@ -149,6 +199,9 @@ export function TabGroupInspectorModal({
     if (isOpen && group) {
       setTitleDraft(group.name || '');
       setSelectedIndices(new Set());
+      setLastSelectedIndex(null);
+      setFocusedIndex(0);
+      setAddTabError(null);
       setSearchQuery('');
       setActiveDomainFilter(null);
       setIsAddingTab(false);
@@ -160,6 +213,9 @@ export function TabGroupInspectorModal({
       const initialDeltas = calculateDeltas(sourceRect);
       setCurrentOrigin(initialDeltas);
       setAnimationState('expanding');
+      if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        returnFocusRef.current = document.activeElement;
+      }
 
       // 2. Animate to Full Expansion on Next Frame
       const frame = requestAnimationFrame(() => {
@@ -186,8 +242,16 @@ export function TabGroupInspectorModal({
     setAnimationState('collapsing');
     setTimeout(() => {
       onClose();
-    }, 280);
-  }, [animationState, group, sourceRect, calculateDeltas, onClose]);
+      // Return focus to the card / control that opened the inspector.
+      const target = returnFocusRef.current;
+      if (target && typeof target.focus === 'function' && document.contains(target)) target.focus();
+    }, reducedMotion ? 0 : 280);
+  }, [animationState, group, sourceRect, calculateDeltas, onClose, reducedMotion]);
+
+  // Move focus into the dialog once it is open.
+  useEffect(() => {
+    if (animationState === 'open') modalContainerRef.current?.focus({ preventScroll: true });
+  }, [animationState]);
 
   // Compute Domain Statistics
   const domainStats = useMemo(() => {
@@ -249,12 +313,11 @@ export function TabGroupInspectorModal({
   const handleSaveTitle = async () => {
     if (!group) return;
     const trimmed = titleDraft.trim();
+    setIsEditingTitle(false);
     if (trimmed && trimmed !== group.name) {
-      const { renameGroup } = await import('@/lib/storage');
       await renameGroup(group.id, trimmed);
       onGroupUpdated();
     }
-    setIsEditingTitle(false);
   };
 
   // Handle Change Group Color
@@ -286,22 +349,32 @@ export function TabGroupInspectorModal({
   };
 
   // Trigger non-destructive undo
+  const showUndo = (snapshot: { tabs: Tab[]; description: string; extractedGroupId?: number }) => {
+    setUndoSnapshot(snapshot);
+    if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
+    undoTimeoutRef.current = setTimeout(() => setUndoSnapshot(null), 6000);
+  };
+
   const triggerUndoSnapshot = (description: string) => {
     if (!group) return;
-    setUndoSnapshot({ tabs: [...group.tabs], description });
-    if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
-    undoTimeoutRef.current = setTimeout(() => {
-      setUndoSnapshot(null);
-    }, 6000);
+    showUndo({ tabs: [...group.tabs], description });
   };
+
+  useEffect(() => () => {
+    if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
+  }, []);
 
   const handleRestoreUndo = async () => {
     if (!undoSnapshot || !group) return;
-    const { saveGroups, getGroups } = await import('@/lib/storage');
-    const groups = await getGroups();
-    const updated = groups.map((g) => (g.id === group.id ? { ...g, tabs: undoSnapshot.tabs } : g));
-    await saveGroups(updated);
+    const snapshot = undoSnapshot;
     setUndoSnapshot(null);
+    // Works for active and archived groups; also removes a group created by Extract.
+    const restored = await setGroupTabs(group.id, snapshot.tabs);
+    if (snapshot.extractedGroupId !== undefined) {
+      await deleteGroupFromAnyList(snapshot.extractedGroupId);
+    }
+    setSelectedIndices(new Set());
+    if (!restored) onNotify?.('This group no longer exists, so the change could not be undone.', 'error');
     onGroupUpdated();
   };
 
@@ -310,9 +383,7 @@ export function TabGroupInspectorModal({
     if (!group) return;
     triggerUndoSnapshot('Removed 1 tab');
     await deleteMultipleTabsFromGroup(group.id, [originalIndex]);
-    const nextSet = new Set(selectedIndices);
-    nextSet.delete(originalIndex);
-    setSelectedIndices(nextSet);
+    setSelectedIndices((prev) => shiftSelectionAfterRemoval(prev, originalIndex));
     onGroupUpdated();
   };
 
@@ -343,8 +414,13 @@ export function TabGroupInspectorModal({
   // Batch Extract to New Group
   const handleExtractToNewGroup = async () => {
     if (!group || selectedIndices.size === 0) return;
-    triggerUndoSnapshot(`Extracted ${selectedIndices.size} tabs`);
-    await extractTabsToNewGroup(group.id, Array.from(selectedIndices));
+    const count = selectedIndices.size;
+    const previousTabs = [...group.tabs];
+    const newGroupId = await extractTabsToNewGroup(group.id, Array.from(selectedIndices));
+    if (newGroupId !== null) {
+      // Undo restores the pre-extraction tabs and removes the new group.
+      showUndo({ tabs: previousTabs, description: `Extracted ${count} ${count === 1 ? 'tab' : 'tabs'}`, extractedGroupId: newGroupId });
+    }
     setSelectedIndices(new Set());
     onGroupUpdated();
   };
@@ -353,11 +429,12 @@ export function TabGroupInspectorModal({
   const handleAddTab = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!group) return;
-    let url = newTabUrl.trim();
-    if (!url) return;
-    if (!url.startsWith('http://') && !url.startsWith('https://') && !url.includes('://')) {
-      url = `https://${url}`;
+    const url = normaliseImportedUrl(newTabUrl);
+    if (!url) {
+      setAddTabError('Enter a valid web address, for example example.com/page');
+      return;
     }
+    setAddTabError(null);
     await addTabToGroup(group.id, {
       url,
       title: newTabTitle.trim() || url,
@@ -380,33 +457,41 @@ export function TabGroupInspectorModal({
     }
   };
 
-  const handleDrop = async (targetIndex: number) => {
-    if (!group || draggedIndex === null || draggedIndex === targetIndex) {
-      setDraggedIndex(null);
-      setDragOverIndex(null);
-      return;
-    }
-    await reorderTabsInGroup(group.id, draggedIndex, targetIndex);
-    setDraggedIndex(null);
-    setDragOverIndex(null);
+  const moveTab = async (from: number, to: number) => {
+    if (!group || from === to) return;
+    await reorderTabsInGroup(group.id, from, to);
+    setSelectedIndices((prev) => shiftSelectionAfterMove(prev, from, to));
     onGroupUpdated();
   };
 
+  const handleDrop = async (targetIndex: number) => {
+    const from = draggedIndex;
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+    if (from === null) return;
+    await moveTab(from, targetIndex);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
+
   // Copy helpers
+  const copyWithFeedback = async (text: string, successText: string) => {
+    const ok = await copyToClipboardSafe(text);
+    setCopyFeedback(ok ? successText : 'Copy failed');
+    setTimeout(() => setCopyFeedback(null), 2500);
+  };
+
   const handleCopyMarkdown = async () => {
     if (!group) return;
-    const md = exportSingleGroupAsMarkdown(group);
-    await copyToClipboardSafe(md);
-    setCopyFeedback('Copied as Markdown!');
-    setTimeout(() => setCopyFeedback(null), 2500);
+    await copyWithFeedback(exportSingleGroupAsMarkdown(group), 'Copied as Markdown!');
   };
 
   const handleCopyPlainText = async () => {
     if (!group) return;
-    const txt = exportSingleGroupAsPlainText(group);
-    await copyToClipboardSafe(txt);
-    setCopyFeedback('Copied URLs!');
-    setTimeout(() => setCopyFeedback(null), 2500);
+    await copyWithFeedback(exportSingleGroupAsPlainText(group), 'Copied as text list!');
   };
 
   const handleCopySelectedUrls = async () => {
@@ -414,91 +499,142 @@ export function TabGroupInspectorModal({
     const selectedTabs = Array.from(selectedIndices)
       .map((idx) => group.tabs[idx])
       .filter(Boolean);
-    const txt = selectedTabs.map((t) => t.url).join('\n');
-    await copyToClipboardSafe(txt);
-    setCopyFeedback(`Copied ${selectedTabs.length} URLs!`);
-    setTimeout(() => setCopyFeedback(null), 2500);
+    await copyWithFeedback(
+      selectedTabs.map((t) => t.url).join('\n'),
+      `Copied ${selectedTabs.length} ${selectedTabs.length === 1 ? 'URL' : 'URLs'}!`
+    );
   };
 
-  // Restore Handlers
-  const handleRestoreCurrent = async () => {
+  // Restore Handlers — honour the user's lazy-load preferences; the group is
+  // always kept (the destination is chosen explicitly by the action).
+  const runRestore = async (destination: 'current_window' | 'new_window') => {
     if (!group) return;
-    const { restoreTabGroup } = await import('@/lib/storage');
-    await restoreTabGroup(group, {
-      protectPinnedTabs: true,
-      restoreDestination: 'current_window',
-      restoreBehavior: 'keep',
-      recentlyClosedLimit: 50,
-    });
+    try {
+      const res = await restoreTabGroup(group, userPreferences, { destination, behavior: 'keep' });
+      onNotify?.(`Restored ${res.count} ${res.count === 1 ? 'tab' : 'tabs'}`);
+    } catch (e: any) {
+      onNotify?.(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
+    }
   };
 
-  const handleRestoreNewWindow = async () => {
-    if (!group) return;
-    const { restoreTabGroup } = await import('@/lib/storage');
-    await restoreTabGroup(group, {
-      protectPinnedTabs: true,
-      restoreDestination: 'new_window',
-      restoreBehavior: 'keep',
-      recentlyClosedLimit: 50,
-    });
-  };
+  const handleRestoreCurrent = () => runRestore('current_window');
+  const handleRestoreNewWindow = () => runRestore('new_window');
 
   const handleRestoreChromeTabGroup = async () => {
     if (!group) return;
-    await restoreTabsAsChromeGroup(group.name || 'TwoTab Group', group.tabs, group.color, 'current_window');
+    try {
+      const res = await restoreTabsAsChromeGroup(group.name || 'TwoTab Group', group.tabs, group.color, 'current_window', userPreferences);
+      onNotify?.(`Restored ${res.count} ${res.count === 1 ? 'tab' : 'tabs'} as a Chrome tab group`);
+    } catch (e: any) {
+      onNotify?.(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
+    }
   };
+
+  // Keep the keyboard-focused row visible.
+  useEffect(() => {
+    const entry = filteredIndexedTabs[focusedIndex];
+    if (!entry) return;
+    rowRefs.current.get(entry.originalIndex)?.scrollIntoView?.({ block: 'nearest' });
+  }, [focusedIndex, filteredIndexedTabs]);
 
   // Keyboard navigation & Shortcuts
   useEffect(() => {
     if (!isOpen || animationState === 'collapsing') return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
-        if (e.key === 'Escape') {
-          target.blur();
+      if (e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const container = modalContainerRef.current;
+
+      // Focus trap: keep Tab / Shift+Tab inside the dialog.
+      if (e.key === 'Tab' && container) {
+        const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+          (el) => el.offsetParent !== null || el === document.activeElement
+        );
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (e.shiftKey && (active === first || !container.contains(active))) {
+            e.preventDefault();
+            last.focus();
+          } else if (!e.shiftKey && (active === last || !container.contains(active))) {
+            e.preventDefault();
+            first.focus();
+          }
         }
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.key === 'F')) {
+      // An open dropdown menu handles its own keys (including Escape).
+      if (document.querySelector('[role="menu"]')) return;
+
+      // The nested delete confirmation takes over Escape and blocks shortcuts.
+      if (showDeleteConfirm) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowDeleteConfirm(false);
+        }
+        return;
+      }
+
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+        if (e.key === 'Escape') target.blur();
+        return;
+      }
+
+      const onInteractive = !!target?.closest?.(INTERACTIVE_SELECTOR);
+      const isCmd = e.metaKey || e.ctrlKey;
+      const focused = filteredIndexedTabs[focusedIndex];
+
+      if (isCmd && (e.key === 'f' || e.key === 'F')) {
         e.preventDefault();
         searchInputRef.current?.focus();
+      } else if (isCmd && (e.key === 'z' || e.key === 'Z')) {
+        if (undoSnapshot) {
+          e.preventDefault();
+          handleRestoreUndo();
+        }
       } else if (e.key === 'Escape') {
+        e.preventDefault();
         handleClose();
+      } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && focused) {
+        // Keyboard reordering: move the focused tab past its visible neighbour.
+        e.preventDefault();
+        const neighbour = filteredIndexedTabs[focusedIndex + (e.key === 'ArrowUp' ? -1 : 1)];
+        if (neighbour) {
+          moveTab(focused.originalIndex, neighbour.originalIndex);
+          setFocusedIndex((prev) => prev + (e.key === 'ArrowUp' ? -1 : 1));
+        }
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         setFocusedIndex((prev) => Math.min(prev + 1, filteredIndexedTabs.length - 1));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setFocusedIndex((prev) => Math.max(prev - 1, 0));
-      } else if (e.key === ' ' || e.code === 'Space') {
+      } else if (onInteractive) {
+        // Space / Enter / Delete on a focused button must keep their native meaning.
+        return;
+      } else if ((e.key === ' ' || e.code === 'Space') && focused) {
         e.preventDefault();
-        if (filteredIndexedTabs[focusedIndex]) {
-          handleToggleSelect(filteredIndexedTabs[focusedIndex].originalIndex);
-        }
-      } else if (e.key === 'Enter') {
+        handleToggleSelect(focused.originalIndex);
+      } else if (e.key === 'Enter' && focused) {
         e.preventDefault();
-        if (filteredIndexedTabs[focusedIndex]) {
-          window.open(filteredIndexedTabs[focusedIndex].tab.url, '_blank');
-        }
-      } else if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z')) {
-        e.preventDefault();
-        handleRestoreUndo();
+        window.open(focused.tab.url, '_blank');
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedIndices.size > 0) {
           e.preventDefault();
           handleDeleteSelected();
-        } else if (filteredIndexedTabs[focusedIndex]) {
+        } else if (focused) {
           e.preventDefault();
-          handleDeleteTab(filteredIndexedTabs[focusedIndex].originalIndex);
+          handleDeleteTab(focused.originalIndex);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, animationState, focusedIndex, filteredIndexedTabs, selectedIndices, undoSnapshot, handleClose]);
+  }, [isOpen, animationState, focusedIndex, filteredIndexedTabs, selectedIndices, undoSnapshot, handleClose, showDeleteConfirm]);
 
   if (!isOpen && animationState === 'idle') return null;
   if (!group) return null;
@@ -520,6 +656,10 @@ export function TabGroupInspectorModal({
       {/* Spatial Expanding & Collapsing Modal Deck */}
       <div
         ref={modalContainerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         style={{
           transform: isExpandedOpen
             ? 'translate3d(-50%, -50%, 0) scale(1, 1)'
@@ -527,14 +667,16 @@ export function TabGroupInspectorModal({
           opacity: isExpandedOpen ? 1 : 0,
           borderRadius: isExpandedOpen ? '20px' : '16px',
           transformOrigin: 'center center',
-          transition: isExpandedOpen
+          transition: reducedMotion
+            ? 'none'
+            : isExpandedOpen
             ? 'transform 420ms cubic-bezier(0.16, 1, 0.3, 1), opacity 300ms cubic-bezier(0.16, 1, 0.3, 1), border-radius 420ms cubic-bezier(0.16, 1, 0.3, 1)'
             : 'transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease-in, border-radius 280ms ease-in',
           boxShadow: isExpandedOpen
             ? '0 30px 90px -20px rgba(0, 0, 0, 0.45), 0 0 0 1px hsl(var(--border) / 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.25)'
             : 'none',
         }}
-        className="fixed left-1/2 top-1/2 z-50 flex flex-col max-w-3xl w-[92vw] h-[82vh] max-h-[700px] min-h-[440px] p-0 overflow-hidden bg-card/90 dark:bg-card/95 backdrop-blur-2xl text-card-foreground border border-white/25 dark:border-white/10 select-none will-change-transform"
+        className="fixed left-1/2 top-1/2 z-50 flex flex-col max-w-3xl w-[92vw] h-[82vh] max-h-[700px] min-h-[440px] p-0 overflow-hidden bg-card/90 dark:bg-card/95 backdrop-blur-2xl text-card-foreground border border-white/25 dark:border-white/10 select-none will-change-transform focus:outline-none"
       >
         {/* Specular Ambient Top Rim Light */}
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent pointer-events-none z-30" />
@@ -544,6 +686,7 @@ export function TabGroupInspectorModal({
           onClick={handleClose}
           className="absolute right-3.5 top-3.5 z-40 w-7 h-7 rounded-full bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors border border-border/50 cursor-pointer shadow-xs"
           title="Close (Esc)"
+          aria-label="Close inspector"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -588,8 +731,13 @@ export function TabGroupInspectorModal({
                     onChange={(e) => setTitleDraft(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleSaveTitle();
-                      if (e.key === 'Escape') setIsEditingTitle(false);
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setTitleDraft(group.name || '');
+                        setIsEditingTitle(false);
+                      }
                     }}
+                    aria-label="Group name"
                     className="h-8 text-sm font-semibold bg-background border-input text-foreground focus-visible:ring-1 focus-visible:ring-primary"
                     autoFocus
                   />
@@ -602,11 +750,20 @@ export function TabGroupInspectorModal({
                 </div>
               ) : (
                 <div
-                  className="flex items-center gap-2 group/title min-w-0 cursor-pointer flex-1"
+                  role="button"
+                  tabIndex={0}
+                  className="flex items-center gap-2 group/title min-w-0 cursor-pointer flex-1 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => setIsEditingTitle(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setIsEditingTitle(true);
+                    }
+                  }}
                   title="Click to rename group"
+                  aria-label={`Rename group ${group.name || 'Saved Group'}`}
                 >
-                  <h2 className="text-base font-bold tracking-tight text-foreground truncate group-hover/title:text-primary transition-colors">
+                  <h2 id={titleId} className="text-base font-bold tracking-tight text-foreground truncate group-hover/title:text-primary transition-colors">
                     {group.name || 'Saved Group'}
                   </h2>
                   <Edit2 className="w-3.5 h-3.5 opacity-0 group-hover/title:opacity-70 transition-opacity text-muted-foreground shrink-0" />
@@ -631,6 +788,7 @@ export function TabGroupInspectorModal({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter tabs in this group... (⌘F)"
+                aria-label="Filter tabs in this group"
                 className="h-8 pl-8 pr-7 text-xs bg-background/80 border-input text-foreground focus-visible:ring-1 focus-visible:ring-primary rounded-lg w-full"
               />
               {searchQuery && (
@@ -661,8 +819,14 @@ export function TabGroupInspectorModal({
             <form onSubmit={handleAddTab} className="flex items-center gap-2 p-2.5 rounded-xl bg-muted/40 border border-border/80 animate-in fade-in-50 slide-in-from-top-1 w-full">
               <Input
                 value={newTabUrl}
-                onChange={(e) => setNewTabUrl(e.target.value)}
+                onChange={(e) => {
+                  setNewTabUrl(e.target.value);
+                  if (addTabError) setAddTabError(null);
+                }}
                 placeholder="https://example.com"
+                aria-label="Link URL"
+                aria-invalid={!!addTabError}
+                aria-describedby={addTabError ? 'inspector-add-error' : undefined}
                 className="h-7 text-xs bg-background flex-1 min-w-0"
                 autoFocus
               />
@@ -670,15 +834,21 @@ export function TabGroupInspectorModal({
                 value={newTabTitle}
                 onChange={(e) => setNewTabTitle(e.target.value)}
                 placeholder="Title (optional)"
+                aria-label="Link title (optional)"
                 className="h-7 text-xs bg-background flex-1 min-w-0"
               />
               <Button type="submit" size="sm" className="h-7 px-3 text-xs bg-primary text-primary-foreground shrink-0">
                 Add
               </Button>
-              <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground shrink-0" onClick={() => setIsAddingTab(false)}>
+              <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground shrink-0" onClick={() => { setIsAddingTab(false); setAddTabError(null); }} aria-label="Cancel adding link">
                 <X className="w-3.5 h-3.5" />
               </Button>
             </form>
+          )}
+          {isAddingTab && addTabError && (
+            <p id="inspector-add-error" role="alert" className="text-[11px] text-destructive px-1">
+              {addTabError}
+            </p>
           )}
 
           {/* Line 3: Full-Width Domain Filter Pills with Edge Fade Mask */}
@@ -766,10 +936,16 @@ export function TabGroupInspectorModal({
               return (
                 <div
                   key={originalIndex}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(originalIndex, el);
+                    else rowRefs.current.delete(originalIndex);
+                  }}
                   draggable
                   onDragStart={() => handleDragStart(originalIndex)}
                   onDragOver={(e) => handleDragOver(e, originalIndex)}
                   onDrop={() => handleDrop(originalIndex)}
+                  onDragEnd={handleDragEnd}
+                  aria-current={isFocused ? 'true' : undefined}
                   onClick={(e) => handleToggleSelect(originalIndex, e)}
                   className={`group/row relative flex items-center justify-between px-3 py-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer select-none shadow-xs ${
                     isDragging ? 'opacity-30 border-dashed border-primary' : ''
@@ -787,7 +963,8 @@ export function TabGroupInspectorModal({
                     <div
                       className="cursor-grab active:cursor-grabbing text-muted-foreground/35 group-hover/row:text-muted-foreground transition-colors shrink-0"
                       onClick={(e) => e.stopPropagation()}
-                      title="Drag to reorder"
+                      title="Drag to reorder (or focus the row and press Alt+↑ / Alt+↓)"
+                      aria-hidden="true"
                     >
                       <GripVertical className="w-3.5 h-3.5" />
                     </div>
@@ -796,6 +973,7 @@ export function TabGroupInspectorModal({
                     <div
                       role="checkbox"
                       aria-checked={isSelected}
+                      aria-label={`Select ${tab.title || tab.url}`}
                       tabIndex={0}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -861,6 +1039,7 @@ export function TabGroupInspectorModal({
                       className="h-6 w-6 text-muted-foreground hover:text-primary hover:bg-primary/20 rounded-md"
                       onClick={() => window.open(tab.url, '_blank')}
                       title="Open tab"
+                      aria-label={`Open ${tab.title || tab.url}`}
                     >
                       <ExternalLink className="w-3 h-3" />
                     </Button>
@@ -868,12 +1047,9 @@ export function TabGroupInspectorModal({
                       variant="ghost"
                       size="icon"
                       className="h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md"
-                      onClick={async () => {
-                        await copyToClipboardSafe(tab.url);
-                        setCopyFeedback('URL Copied!');
-                        setTimeout(() => setCopyFeedback(null), 2000);
-                      }}
+                      onClick={() => copyWithFeedback(tab.url, 'URL Copied!')}
                       title="Copy URL"
+                      aria-label={`Copy URL of ${tab.title || tab.url}`}
                     >
                       <Copy className="w-3 h-3" />
                     </Button>
@@ -883,6 +1059,7 @@ export function TabGroupInspectorModal({
                       className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/20 rounded-md"
                       onClick={() => handleDeleteTab(originalIndex)}
                       title="Delete tab"
+                      aria-label={`Delete ${tab.title || tab.url}`}
                     >
                       <X className="w-3 h-3" />
                     </Button>
@@ -895,54 +1072,54 @@ export function TabGroupInspectorModal({
           <div className="h-8 shrink-0 pointer-events-none" />
         </div>
 
-        {/* Floating Batch Action Bar (Pinned Bottom Glass Pill) */}
-        {selectedIndices.size > 0 && (
-          <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-card/95 backdrop-blur-xl border border-primary/40 shadow-2xl flex items-center gap-2 animate-in fade-in-50 zoom-in-95">
-            <span className="text-xs font-semibold text-primary px-1">
-              {selectedIndices.size} {selectedIndices.size === 1 ? 'tab' : 'tabs'} selected
-            </span>
-            <div className="h-4 w-px bg-border" />
-            <Button size="sm" variant="secondary" className="h-7 text-xs gap-1 rounded-full" onClick={handleOpenSelected}>
-              <ExternalLink className="w-3 h-3" />
-              <span>Open</span>
-            </Button>
-            <Button size="sm" variant="secondary" className="h-7 text-xs gap-1 rounded-full" onClick={handleExtractToNewGroup}>
-              <FolderPlus className="w-3 h-3" />
-              <span>Extract</span>
-            </Button>
-            <Button size="sm" variant="secondary" className="h-7 text-xs gap-1 rounded-full" onClick={handleCopySelectedUrls}>
-              <Copy className="w-3 h-3" />
-              <span>Copy</span>
-            </Button>
-            <Button size="sm" variant="destructive" className="h-7 text-xs gap-1 rounded-full" onClick={handleDeleteSelected}>
-              <Trash2 className="w-3 h-3" />
-              <span>Delete</span>
-            </Button>
-            <Button size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-foreground rounded-full" onClick={() => setSelectedIndices(new Set())}>
-              <X className="w-3 h-3" />
-            </Button>
-          </div>
-        )}
+        {/* Floating notices: stacked so batch bar, undo and copy feedback never overlap */}
+        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 flex flex-col-reverse items-center gap-2 pointer-events-none">
+          {selectedIndices.size > 0 && (
+            <div className="pointer-events-auto px-3 py-1.5 rounded-full bg-card/95 backdrop-blur-xl border border-primary/40 shadow-2xl flex items-center gap-2 animate-in fade-in-50 zoom-in-95" role="toolbar" aria-label="Selected tabs actions">
+              <span className="text-xs font-semibold text-primary px-1" aria-live="polite">
+                {selectedIndices.size} {selectedIndices.size === 1 ? 'tab' : 'tabs'} selected
+              </span>
+              <div className="h-4 w-px bg-border" />
+              <Button size="sm" variant="secondary" className="h-7 text-xs gap-1 rounded-full" onClick={handleOpenSelected}>
+                <ExternalLink className="w-3 h-3" />
+                <span>Open</span>
+              </Button>
+              <Button size="sm" variant="secondary" className="h-7 text-xs gap-1 rounded-full" onClick={handleExtractToNewGroup}>
+                <FolderPlus className="w-3 h-3" />
+                <span>Extract</span>
+              </Button>
+              <Button size="sm" variant="secondary" className="h-7 text-xs gap-1 rounded-full" onClick={handleCopySelectedUrls}>
+                <Copy className="w-3 h-3" />
+                <span>Copy</span>
+              </Button>
+              <Button size="sm" variant="destructive" className="h-7 text-xs gap-1 rounded-full" onClick={handleDeleteSelected}>
+                <Trash2 className="w-3 h-3" />
+                <span>Delete</span>
+              </Button>
+              <Button size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-foreground rounded-full" onClick={() => setSelectedIndices(new Set())} aria-label="Clear selection">
+                <X className="w-3 h-3" />
+              </Button>
+            </div>
+          )}
 
-        {/* Non-Destructive Undo Toast Banner */}
-        {undoSnapshot && (
-          <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full bg-foreground text-background text-xs flex items-center gap-3 shadow-2xl animate-in fade-in-50 zoom-in-95">
-            <span>{undoSnapshot.description}</span>
-            <button
-              onClick={handleRestoreUndo}
-              className="flex items-center gap-1 font-bold text-primary-foreground bg-primary px-2.5 py-0.5 rounded-full hover:opacity-90 transition-opacity cursor-pointer"
-            >
-              <Undo2 className="w-3 h-3" /> Undo (⌘Z)
-            </button>
-          </div>
-        )}
+          {undoSnapshot && (
+            <div role="status" className="pointer-events-auto px-4 py-2 rounded-full bg-foreground text-background text-xs flex items-center gap-3 shadow-2xl animate-in fade-in-50 zoom-in-95">
+              <span>{undoSnapshot.description}</span>
+              <button
+                onClick={handleRestoreUndo}
+                className="flex items-center gap-1 font-bold text-primary-foreground bg-primary px-2.5 py-0.5 rounded-full hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <Undo2 className="w-3 h-3" /> Undo (⌘Z)
+              </button>
+            </div>
+          )}
 
-        {/* Copy Feedback Notification */}
-        {copyFeedback && (
-          <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-2xl animate-in fade-in-50 zoom-in-95">
-            {copyFeedback}
-          </div>
-        )}
+          {copyFeedback && (
+            <div role="status" className="px-4 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-2xl animate-in fade-in-50 zoom-in-95">
+              {copyFeedback}
+            </div>
+          )}
+        </div>
 
         {/* Tier 3: Fixed Modal Footer */}
         <div className="shrink-0 p-3.5 border-t border-border/60 bg-card/90 flex items-center justify-between relative z-10">
@@ -974,7 +1151,7 @@ export function TabGroupInspectorModal({
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={handleCopyPlainText} className="text-xs cursor-pointer gap-2">
                   <Copy className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span>Copy as Plain URLs</span>
+                  <span>Copy as Text (URL | Title)</span>
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -1015,9 +1192,10 @@ export function TabGroupInspectorModal({
               type="button"
               className="h-8 px-3.5 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
               onClick={handleRestoreCurrent}
+              title="Open this group's tabs in the current window"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Restore All</span>
+              <span>Restore</span>
             </button>
             <div className="w-px h-4 bg-primary-foreground/25 shrink-0" />
             <DropdownMenu>
@@ -1026,6 +1204,7 @@ export function TabGroupInspectorModal({
                   type="button"
                   className="h-8 px-2 bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center transition-colors cursor-pointer focus:outline-none"
                   title="More restore options"
+                  aria-label="More restore options"
                 >
                   <ChevronDown className="w-3.5 h-3.5 opacity-80" />
                 </button>
@@ -1052,9 +1231,14 @@ export function TabGroupInspectorModal({
         {/* In-Modal Delete Confirmation Nested Dialog */}
         {showDeleteConfirm && (
           <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in-50 duration-200">
-            <div className="max-w-sm w-full p-5 rounded-2xl border border-border bg-card shadow-2xl text-card-foreground space-y-4 animate-in zoom-in-95 duration-200">
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="inspector-delete-title"
+              className="max-w-sm w-full p-5 rounded-2xl border border-border bg-card shadow-2xl text-card-foreground space-y-4 animate-in zoom-in-95 duration-200"
+            >
               <div className="space-y-2 text-left">
-                <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+                <h3 id="inspector-delete-title" className="text-base font-semibold text-foreground flex items-center gap-2">
                   <Trash2 className="w-4 h-4 text-destructive" />
                   Delete Tab Group?
                 </h3>
@@ -1068,6 +1252,7 @@ export function TabGroupInspectorModal({
                   size="sm"
                   className="h-8 text-xs font-medium"
                   onClick={() => setShowDeleteConfirm(false)}
+                  autoFocus
                 >
                   Cancel
                 </Button>
