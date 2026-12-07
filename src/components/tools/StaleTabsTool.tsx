@@ -390,9 +390,9 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                   </h2>
                   <Badge
                     variant="outline"
-                    className="text-[10px] px-2 py-0.5 h-4.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10 flex items-center gap-1 font-medium"
+                    className="text-[10px] px-2 py-0.5 h-4.5 text-success border-success/30 bg-success/10 flex items-center gap-1 font-medium"
                   >
-                    <ShieldCheck className="w-3 h-3 text-emerald-500" />
+                    <ShieldCheck className="w-3 h-3 text-success" />
                     <span>Snapshot before every change</span>
                   </Badge>
                 </div>
@@ -503,7 +503,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               <p className="text-[11px] text-muted-foreground leading-relaxed">
                 Moving them to Archive will reduce your active dashboard from{' '}
                 <strong className="text-foreground">{impactSummary.totalActiveGroups} collections</strong> down to{' '}
-                <strong className="text-foreground font-semibold text-emerald-600 dark:text-emerald-400">
+                <strong className="text-foreground font-semibold text-success">
                   {impactSummary.remainingActiveGroups} active collections
                 </strong>
                 . All {impactSummary.matchingInactiveTabs} tabs remain safely preserved in the Archive tab.
@@ -518,8 +518,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               </div>
               <span className="text-muted-foreground font-light text-sm">→</span>
               <div className="text-center px-1">
-                <div className="text-[10px] text-emerald-600 dark:text-emerald-400 uppercase font-medium">After Clean</div>
-                <div className="font-bold text-emerald-600 dark:text-emerald-400">
+                <div className="text-[10px] text-success uppercase font-medium">After Clean</div>
+                <div className="font-bold text-success">
                   {impactSummary.remainingActiveGroups} groups
                 </div>
               </div>
@@ -683,7 +683,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
         {displayedGroups.length === 0 ? (
           <Card className="rounded-xl border border-dashed border-border/80 bg-muted/15 p-8 text-center">
             <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2.5">
-              <div className="w-10 h-10 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 shadow-xs">
+              <div className="w-10 h-10 rounded-full bg-success/15 border border-success/30 flex items-center justify-center text-success shadow-xs">
                 <Check className="w-5 h-5" />
               </div>
               <h3 className="text-sm font-semibold text-foreground">Your Workspace is Up to Date!</h3>
@@ -884,7 +884,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                                 title="Copy URL"
                               >
                                 {isCopied ? (
-                                  <Check className="w-3 h-3 text-emerald-500" />
+                                  <Check className="w-3 h-3 text-success" />
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
@@ -946,7 +946,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
           <div className="py-2 space-y-2.5 text-xs text-muted-foreground">
             <div className="rounded-lg bg-muted/40 border border-border/80 p-3 space-y-2">
               <div className="flex items-center gap-1.5 font-medium text-foreground text-xs">
-                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                <ShieldCheck className="w-4 h-4 text-success" />
                 <span>What will happen:</span>
               </div>
               <ul className="space-y-1.5 text-[11px] text-muted-foreground pl-5 list-disc">

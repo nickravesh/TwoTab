@@ -335,10 +335,10 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   {cachedTimestamp && (
                     <Badge
                       variant="outline"
-                      className="h-5 px-2 text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 gap-1 rounded-full shrink-0"
+                      className="h-5 px-2 text-[10px] font-medium bg-success/10 text-success border-success/20 gap-1 rounded-full shrink-0"
                       title={`Scanned ${new Date(cachedTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
                     >
-                      <Clock className="w-2.5 h-2.5 text-emerald-500" />
+                      <Clock className="w-2.5 h-2.5 text-success" />
                       <span>Cached scan · {formatRelativeTime(cachedTimestamp)}</span>
                     </Badge>
                   )}
@@ -422,8 +422,8 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 
           {/* Granularity Reset Confirmation Banner if Dirty */}
           {pendingGranularity !== null && (
-            <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
-              <span className="text-amber-800 dark:text-amber-200 font-medium text-xs">
+            <div className="mt-3 p-3 rounded-xl bg-warning/10 border border-warning/20 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
+              <span className="text-warning font-medium text-xs">
                 You have custom edits. Re-clustering will recalculate groups from scratch. Proceed?
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -438,7 +438,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 <Button
                   size="sm"
                   onClick={() => applyGranularity(pendingGranularity)}
-                  className="h-6 text-[11px] px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium"
+                  className="h-6 text-[11px] px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
                 >
                   Re-cluster
                 </Button>
@@ -448,8 +448,8 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 
           {/* Re-scan Confirmation Banner if Dirty */}
           {confirmRescan && (
-            <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
-              <span className="text-amber-800 dark:text-amber-200 font-medium text-xs">
+            <div className="mt-3 p-3 rounded-xl bg-warning/10 border border-warning/20 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
+              <span className="text-warning font-medium text-xs">
                 You have custom edits. Running a fresh scan will recalculate all groups from scratch. Proceed?
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -467,7 +467,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     setConfirmRescan(false);
                     onRescan?.();
                   }}
-                  className="h-6 text-[11px] px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium"
+                  className="h-6 text-[11px] px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
                 >
                   Re-scan
                 </Button>
@@ -872,7 +872,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
         {/* Tier 3: Fixed Footer */}
         <DialogFooter className="shrink-0 bg-card border-t border-border px-6 py-4 relative z-10 flex sm:justify-between items-center">
           <p className="text-[11px] text-muted-foreground hidden sm:flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-success shrink-0" />
             <span>A safety snapshot is automatically created before applying.</span>
           </p>
           <div className="flex items-center gap-2.5">

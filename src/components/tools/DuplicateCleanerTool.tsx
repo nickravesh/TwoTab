@@ -462,7 +462,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
         {/* Zero Duplicates State */}
         {summary.totalDuplicateTabs === 0 && activeMode === 'duplicates' && (
           <div className="h-72 flex flex-col items-center justify-center text-center p-6 bg-card/40 rounded-2xl border border-dashed border-border/80 space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shadow-inner">
+            <div className="w-12 h-12 rounded-2xl bg-success/10 text-success flex items-center justify-center shadow-inner">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div className="space-y-1">
@@ -683,14 +683,14 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                           key={instIdx}
                           className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg border transition-colors ${
                             isRecommendedKeep
-                              ? 'bg-emerald-500/5 border-emerald-500/30 ring-1 ring-emerald-500/20'
+                              ? 'bg-success/5 border-success/30 ring-1 ring-success/20'
                               : 'bg-card border-border/80 hover:border-border'
                           }`}
                         >
                           <div className="flex items-start gap-2.5 min-w-0">
                             <div className="pt-0.5 shrink-0">
                               {isRecommendedKeep ? (
-                                <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-1.5 py-0.5 gap-1">
+                                <Badge className="bg-success/15 text-success border border-success/30 text-[10px] font-bold px-1.5 py-0.5 gap-1">
                                   <Check className="w-3 h-3" />
                                   KEEP
                                 </Badge>
@@ -717,7 +717,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                                   ({groupTabCount} {groupTabCount === 1 ? 'tab' : 'tabs'})
                                 </span>
                                 {instance.isOldest && (
-                                  <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 font-medium">
+                                  <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-success/40 text-success font-medium">
                                     First Saved (Original)
                                   </Badge>
                                 )}
@@ -755,14 +755,14 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                                   e.stopPropagation();
                                   handleKeepInstanceOnly(cluster, instance);
                                 }}
-                                className="h-6 text-[11px] font-medium px-2 border-border/80 hover:bg-emerald-500/10 hover:text-emerald-600 hover:border-emerald-500/30 gap-1 cursor-pointer"
+                                className="h-6 text-[11px] font-medium px-2 border-border/80 hover:bg-success/10 hover:text-success hover:border-success/30 gap-1 cursor-pointer"
                                 title="Keep this copy and remove all other duplicate copies"
                               >
-                                <Check className="w-3 h-3 text-emerald-500" />
+                                <Check className="w-3 h-3 text-success" />
                                 Keep this instead
                               </Button>
                             ) : (
-                              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold px-2">
+                              <span className="text-[11px] text-success font-semibold px-2">
                                 Selected to Keep
                               </span>
                             )}

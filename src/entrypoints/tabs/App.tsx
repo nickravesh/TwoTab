@@ -2535,7 +2535,7 @@ function AppContent() {
                   <div className="bg-card/90 dark:bg-card/60 border border-border/70 rounded-lg p-2 flex flex-col shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-foreground">{estRamSaved}</span>
-                      <Zap className="w-3 h-3 text-amber-500/90 dark:text-amber-400" />
+                      <Zap className="w-3 h-3 text-warning/90 dark:text-warning" />
                     </div>
                     <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Est. RAM Saved</span>
                   </div>
@@ -3911,8 +3911,8 @@ function AppContent() {
                         <div className="flex items-center gap-2">
                           <RefreshCw className="w-4 h-4 text-primary" />
                           <span className="text-sm font-semibold text-foreground">Automated Rolling Backups</span>
-                          <Badge variant="outline" className="text-[10px] font-semibold text-emerald-500 border-emerald-500/30 bg-emerald-500/10 flex items-center gap-1.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 ring-2 ring-emerald-500/25 inline-block shrink-0" /> Active (Every 6h)
+                          <Badge variant="outline" className="text-[10px] font-semibold text-success border-success/30 bg-success/10 flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-success ring-2 ring-success/25 inline-block shrink-0" /> Active (Every 6h)
                           </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
@@ -4049,7 +4049,7 @@ function AppContent() {
                         Data Integrity
                       </div>
                       <div className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                        <ShieldCheck className="w-4 h-4 text-success" />
                         <span>{healthStatus?.valid !== false ? '100% Verified' : 'Attention Needed'}</span>
                       </div>
                       <div className="text-[10px] text-muted-foreground mt-0.5">Schema v1 synchronized</div>

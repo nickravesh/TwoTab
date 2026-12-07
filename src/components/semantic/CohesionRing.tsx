@@ -30,17 +30,17 @@ export const CohesionRing: React.FC<CohesionRingProps> = ({
   // Dynamic semantic color based on cohesion tier
   const strokeColor =
     clampedScore >= 0.82
-      ? 'text-emerald-500 stroke-emerald-500'
+      ? 'text-success stroke-emerald-500'
       : clampedScore >= 0.70
       ? 'text-primary stroke-primary'
-      : 'text-amber-500 stroke-amber-500';
+      : 'text-warning stroke-amber-500';
 
   const badgeBg =
     clampedScore >= 0.82
-      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+      ? 'bg-success/10 text-success border-success/20'
       : clampedScore >= 0.70
       ? 'bg-primary/10 text-primary border-primary/20'
-      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
+      : 'bg-warning/10 text-warning border-warning/20';
 
   return (
     <div

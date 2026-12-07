@@ -381,16 +381,16 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             onClick={() => setActiveFilter('scattered')}
             className={`flex items-center justify-between p-2 rounded-lg border transition-all cursor-pointer ${
               activeFilter === 'scattered'
-                ? 'bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold'
+                ? 'bg-warning/15 border-warning/30 text-warning font-semibold'
                 : 'bg-muted/20 border-border/60 hover:bg-muted/40 text-muted-foreground'
             }`}
             title="Click to filter to websites saved across 2 or more different groups"
           >
             <span className="flex items-center gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+              <AlertCircle className="w-3.5 h-3.5 text-warning" />
               <span>Scattered Domains</span>
             </span>
-            <strong className={summary.scatteredDomainsCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'}>
+            <strong className={summary.scatteredDomainsCount > 0 ? 'text-warning' : 'text-foreground'}>
               {summary.scatteredDomainsCount}
             </strong>
           </button>
@@ -400,16 +400,16 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             onClick={() => setActiveFilter('organized')}
             className={`flex items-center justify-between p-2 rounded-lg border transition-all cursor-pointer ${
               activeFilter === 'organized'
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-semibold'
+                ? 'bg-success/15 border-success/30 text-success font-semibold'
                 : 'bg-muted/20 border-border/60 hover:bg-muted/40 text-muted-foreground'
             }`}
             title="Click to filter to domains already organized in a single collection"
           >
             <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-success" />
               <span>Already Organized</span>
             </span>
-            <strong className="text-emerald-600 dark:text-emerald-400">{organizedCount}</strong>
+            <strong className="text-success">{organizedCount}</strong>
           </button>
 
           <div className="flex items-center justify-between p-2 rounded-lg border border-border/60 bg-muted/20 text-muted-foreground">
@@ -440,13 +440,13 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             onClick={() => setActiveFilter('scattered')}
             className={`px-3 py-1 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
               activeFilter === 'scattered'
-                ? 'bg-amber-600 text-white font-semibold shadow-2xs'
+                ? 'bg-warning text-warning-foreground font-semibold shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
             title="Domains scattered across 2 or more groups"
           >
             {summary.scatteredDomainsCount > 0 && (
-              <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'scattered' ? 'bg-white' : 'bg-amber-500'}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'scattered' ? 'bg-warning-foreground' : 'bg-warning'}`} />
             )}
             <span>Scattered Across Groups ({summary.scatteredDomainsCount})</span>
           </button>
@@ -454,12 +454,12 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             onClick={() => setActiveFilter('organized')}
             className={`px-3 py-1 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
               activeFilter === 'organized'
-                ? 'bg-emerald-600 text-white font-semibold shadow-2xs'
+                ? 'bg-success text-success-foreground font-semibold shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
             title="Domains already consolidated into a single dedicated group"
           >
-            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+            <CheckCircle2 className="w-3 h-3 text-success" />
             <span>Already Organized ({organizedCount})</span>
           </button>
           <button
@@ -544,8 +544,8 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
         {/* Specific Empty State: Scattered domains all organized */}
         {summary.totalDomains > 0 && activeFilter === 'scattered' && filteredClusters.length === 0 && (
-          <div className="h-64 flex flex-col items-center justify-center text-center p-6 bg-card/40 rounded-2xl border border-dashed border-emerald-500/40 space-y-3 animate-in fade-in duration-200">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+          <div className="h-64 flex flex-col items-center justify-center text-center p-6 bg-card/40 rounded-2xl border border-dashed border-success/40 space-y-3 animate-in fade-in duration-200">
+            <div className="w-12 h-12 rounded-2xl bg-success/10 text-success flex items-center justify-center">
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <div className="space-y-1">
@@ -632,7 +632,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
               key={cluster.id}
               className={`flex flex-col overflow-hidden rounded-xl border bg-card shadow-xs transition-all duration-300 hover:shadow-md ${
                 isJustConsolidated
-                  ? 'border-emerald-500/60 ring-2 ring-emerald-500/30 bg-emerald-500/5'
+                  ? 'border-success/60 ring-2 ring-success/30 bg-success/5'
                   : 'border-border'
               }`}
             >
@@ -675,17 +675,17 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         {cluster.rootDomain}
                       </span>
                       {cluster.groupsCount >= 2 ? (
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-amber-500/40 text-amber-600 dark:text-amber-400 bg-amber-500/10 font-medium shrink-0">
+                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-warning/40 text-warning bg-warning/10 font-medium shrink-0">
                           Scattered in {cluster.groupsCount} groups
                         </Badge>
                       ) : isJustConsolidated ? (
-                        <Badge variant="outline" className="text-[9px] px-2 py-0 h-4 border-emerald-500/60 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 font-bold gap-1 animate-pulse shrink-0">
-                          <Sparkles className="w-2.5 h-2.5 text-emerald-500" />
+                        <Badge variant="outline" className="text-[9px] px-2 py-0 h-4 border-success/60 text-success bg-success/10 font-bold gap-1 animate-pulse shrink-0">
+                          <Sparkles className="w-2.5 h-2.5 text-success" />
                           Just Consolidated!
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 font-medium gap-1 shrink-0">
-                          <Check className="w-2.5 h-2.5 text-emerald-500" />
+                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-success/40 text-success bg-success/10 font-medium gap-1 shrink-0">
+                          <Check className="w-2.5 h-2.5 text-success" />
                           Organized (1 group)
                         </Badge>
                       )}
@@ -821,7 +821,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                               title="Copy URL"
                             >
                               {copiedTabUrl === instance.url ? (
-                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                <Check className="w-3.5 h-3.5 text-success" />
                               ) : (
                                 <Copy className="w-3.5 h-3.5" />
                               )}
@@ -1007,7 +1007,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
                     <div className="p-2.5 bg-muted/40 rounded-xl border border-border/70 space-y-1">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                        <ShieldCheck className="w-3.5 h-3.5 text-success" />
                         Rolling Backup Protection
                       </div>
                       <p className="text-[10px] text-muted-foreground">
@@ -1150,7 +1150,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 )}
                 <div className="p-2.5 bg-muted/40 rounded-xl border border-border/70 space-y-1">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     Automatic Rolling Backup
                   </div>
                   <p className="text-[10px] text-muted-foreground">

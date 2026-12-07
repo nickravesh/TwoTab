@@ -59,7 +59,7 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
           </div>
 
           <div className="flex items-start gap-3 p-3 rounded-xl bg-muted/40 border border-border/60">
-            <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+            <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">100% Local &amp; Private</span>
               <p className="text-muted-foreground text-[11px] leading-normal">

@@ -18,8 +18,8 @@ interface VectorSpectrumProps {
 const BAR_COLOR_CLASSES: Record<TabGroupColor, string> = {
   blue: 'bg-blue-500/70 dark:bg-blue-400/80 group-hover:bg-blue-500',
   cyan: 'bg-cyan-500/70 dark:bg-cyan-400/80 group-hover:bg-cyan-500',
-  green: 'bg-emerald-500/70 dark:bg-emerald-400/80 group-hover:bg-emerald-500',
-  yellow: 'bg-amber-500/70 dark:bg-amber-400/80 group-hover:bg-amber-500',
+  green: 'bg-success/70 dark:bg-success/80 group-hover:bg-success',
+  yellow: 'bg-warning/70 dark:bg-warning/80 group-hover:bg-warning',
   orange: 'bg-orange-500/70 dark:bg-orange-400/80 group-hover:bg-orange-500',
   red: 'bg-red-500/70 dark:bg-red-400/80 group-hover:bg-red-500',
   pink: 'bg-pink-500/70 dark:bg-pink-400/80 group-hover:bg-pink-500',

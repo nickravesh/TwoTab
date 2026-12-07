@@ -467,16 +467,16 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
           {/* Offline Warning Banner if Pre-flight fails */}
           {offlineAlert && (
-            <div className="p-3 bg-amber-500/15 border border-amber-500/30 rounded-xl text-xs text-amber-300 flex items-center justify-between">
+            <div className="p-3 bg-warning/15 border border-warning/30 rounded-xl text-xs text-warning flex items-center justify-between">
               <span className="flex items-center gap-2 font-medium">
-                <WifiOff className="w-4 h-4 text-amber-400 shrink-0" />
+                <WifiOff className="w-4 h-4 text-warning shrink-0" />
                 {offlineAlert}
               </span>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => handleStartScan(false)}
-                className="h-6 text-[11px] border-amber-500/40 text-amber-300 hover:bg-amber-500/20"
+                className="h-6 text-[11px] border-warning/40 text-warning hover:bg-warning/20"
               >
                 Retry Connection
               </Button>
@@ -488,12 +488,12 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 font-medium">
                 {progress.isWaitingForNetwork ? (
-                  <span className="flex items-center gap-1.5 text-amber-400 font-semibold animate-pulse">
+                  <span className="flex items-center gap-1.5 text-warning font-semibold animate-pulse">
                     <WifiOff className="w-3.5 h-3.5" />
                     Network interrupted. Waiting for internet connection to auto-resume...
                   </span>
                 ) : progress.isPaused ? (
-                  <span className="flex items-center gap-1.5 text-amber-400 font-semibold">
+                  <span className="flex items-center gap-1.5 text-warning font-semibold">
                     <Pause className="w-3.5 h-3.5 fill-amber-400" />
                     Scan paused at {progress.checked} of {progress.total} {progress.total === 1 ? 'link' : 'links'} ({percentComplete}%)
                   </span>
@@ -503,7 +503,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                     Background scanning {progress.checked} of {progress.total} {progress.total === 1 ? 'link' : 'links'} ({percentComplete}%)
                   </span>
                 ) : progress.checked > 0 && progress.checked >= progress.total ? (
-                  <span className="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                  <span className="flex items-center gap-1.5 text-success font-semibold">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     All {progress.checked} {progress.checked === 1 ? 'link' : 'links'} evaluated & verified
                   </span>
@@ -514,7 +514,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                   </span>
                 ) : (
                   <span className="flex items-center gap-1.5 text-muted-foreground">
-                    <Zap className="w-3.5 h-3.5 text-amber-400" />
+                    <Zap className="w-3.5 h-3.5 text-warning" />
                     Ready to scan {allLibraryTabs.length} unique {allLibraryTabs.length === 1 ? 'tab' : 'tabs'} in the background
                   </span>
                 )}
@@ -537,11 +537,11 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                   >
                     {progress.isPaused ? (
                       <>
-                        <Play className="w-3 h-3 text-emerald-400 fill-emerald-400" /> Resume
+                        <Play className="w-3 h-3 text-success fill-emerald-400" /> Resume
                       </>
                     ) : (
                       <>
-                        <Pause className="w-3 h-3 text-amber-400 fill-amber-400" /> Pause
+                        <Pause className="w-3 h-3 text-warning fill-amber-400" /> Pause
                       </>
                     )}
                   </Button>
@@ -561,7 +561,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             <div className="w-full bg-muted/60 rounded-full h-2 overflow-hidden border border-border/30">
               <div
                 className={`h-full transition-all duration-300 ease-out ${
-                  progress.isWaitingForNetwork ? 'bg-amber-400 animate-pulse' : 'bg-primary'
+                  progress.isWaitingForNetwork ? 'bg-warning animate-pulse' : 'bg-primary'
                 }`}
                 style={{ width: `${percentComplete}%` }}
               />
@@ -575,15 +575,15 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               onClick={() => setActiveFilter(activeFilter === 'healthy' ? 'all' : 'healthy')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'healthy'
-                  ? 'border-emerald-500/50 bg-emerald-500/15 shadow-sm ring-1 ring-emerald-500/30'
+                  ? 'border-success/50 bg-success/15 shadow-sm ring-1 ring-success/30'
                   : 'border-border/60 bg-muted/20 hover:bg-muted/40'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Healthy
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success" /> Healthy
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-emerald-500/30 text-emerald-400 bg-emerald-500/10 font-bold">
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-success/30 text-success bg-success/10 font-bold">
                   {healthyItems.length}
                 </Badge>
               </div>
@@ -615,15 +615,15 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               onClick={() => setActiveFilter(activeFilter === 'protected' ? 'all' : 'protected')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'protected'
-                  ? 'border-amber-500/50 bg-amber-500/15 shadow-sm ring-1 ring-amber-500/30'
+                  ? 'border-warning/50 bg-warning/15 shadow-sm ring-1 ring-warning/30'
                   : 'border-border/60 bg-muted/20 hover:bg-muted/40'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-amber-400" /> Protected
+                  <ShieldCheck className="w-3.5 h-3.5 text-warning" /> Protected
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-amber-500/30 text-amber-400 bg-amber-500/10 font-bold">
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-warning/30 text-warning bg-warning/10 font-bold">
                   {protectedItems.length}
                 </Badge>
               </div>
@@ -635,15 +635,15 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               onClick={() => setActiveFilter(activeFilter === 'broken' ? 'all' : 'broken')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'broken'
-                  ? 'border-rose-500/50 bg-rose-500/15 shadow-sm ring-1 ring-rose-500/30'
+                  ? 'border-destructive/50 bg-destructive/15 shadow-sm ring-1 ring-destructive/30'
                   : 'border-border/60 bg-muted/20 hover:bg-muted/40'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                  <XCircle className="w-3.5 h-3.5 text-rose-400" /> Broken 404
+                  <XCircle className="w-3.5 h-3.5 text-destructive" /> Broken 404
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-rose-500/30 text-rose-400 bg-rose-500/10 font-bold">
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-destructive/30 text-destructive bg-destructive/10 font-bold">
                   {brokenItems.length}
                 </Badge>
               </div>
@@ -706,7 +706,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 size="sm"
                 variant="outline"
                 onClick={() => setConfirmAction('quarantine_broken')}
-                className="h-8 text-xs gap-1.5 border-rose-500/30 text-rose-400 hover:bg-rose-500/15 font-medium"
+                className="h-8 text-xs gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/15 font-medium"
               >
                 <Archive className="w-3.5 h-3.5" />
                 Quarantine {brokenItems.length} Dead
@@ -797,16 +797,16 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                     {/* Status Badge Icon */}
                     <div className="mt-0.5 shrink-0">
                       {item.status === 'healthy' && (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        <CheckCircle2 className="w-4 h-4 text-success" />
                       )}
                       {item.status === 'redirected' && (
                         <ArrowRight className="w-4 h-4 text-blue-400" />
                       )}
                       {item.status === 'protected' && (
-                        <ShieldCheck className="w-4 h-4 text-amber-400" />
+                        <ShieldCheck className="w-4 h-4 text-warning" />
                       )}
                       {item.status === 'broken' && (
-                        <XCircle className="w-4 h-4 text-rose-400" />
+                        <XCircle className="w-4 h-4 text-destructive" />
                       )}
                       {item.status === 'unreachable' && (
                         <AlertTriangle className="w-4 h-4 text-purple-400" />
@@ -868,12 +868,12 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         variant="outline"
                         className={`text-[10px] px-1.5 py-0 font-mono ${
                           item.status === 'healthy'
-                            ? 'border-emerald-500/30 text-emerald-400 bg-emerald-500/10'
+                            ? 'border-success/30 text-success bg-success/10'
                             : item.status === 'redirected'
                             ? 'border-blue-500/30 text-blue-400 bg-blue-500/10'
                             : item.status === 'protected'
-                            ? 'border-amber-500/30 text-amber-400 bg-amber-500/10'
-                            : 'border-rose-500/30 text-rose-400 bg-rose-500/10'
+                            ? 'border-warning/30 text-warning bg-warning/10'
+                            : 'border-destructive/30 text-destructive bg-destructive/10'
                         }`}
                       >
                         {item.statusCode}
@@ -933,7 +933,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
               {confirmAction === 'update_redirects' && <ArrowRight className="w-5 h-5 text-blue-400" />}
-              {confirmAction === 'quarantine_broken' && <Archive className="w-5 h-5 text-rose-400" />}
+              {confirmAction === 'quarantine_broken' && <Archive className="w-5 h-5 text-destructive" />}
               {confirmAction === 'purge_broken' && <Trash2 className="w-5 h-5 text-destructive" />}
               {confirmAction === 'update_redirects' && 'Update Redirected URLs?'}
               {confirmAction === 'quarantine_broken' && 'Quarantine Dead Links?'}
@@ -950,7 +950,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
           </DialogHeader>
 
           <div className="p-3 bg-muted/40 rounded-xl border border-border/80 text-xs text-muted-foreground flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-success shrink-0" />
             <span>An automatic rolling backup snapshot will be recorded before this action.</span>
           </div>
 
@@ -980,7 +980,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 size="sm"
                 onClick={executeQuarantineBroken}
                 disabled={isPerformingAction}
-                className="text-xs bg-rose-600 hover:bg-rose-500 text-white gap-1.5"
+                className="text-xs bg-destructive hover:bg-destructive text-white gap-1.5"
               >
                 {isPerformingAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Quarantine ({brokenItems.length})
