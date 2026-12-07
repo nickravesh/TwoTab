@@ -7,6 +7,7 @@ import {
   cleanAllDuplicates,
   removeSpecificInstances,
   mergeGroups,
+  pickInstanceToKeep,
   type DuplicateCluster,
   type DuplicateGroupPair,
   type DeduplicationStrategy,
@@ -38,6 +39,7 @@ import {
   Clock,
   Check,
   ArrowRight,
+  ArrowUpDown,
 } from 'lucide-react';
 
 interface DuplicateCleanerToolProps {
@@ -47,6 +49,12 @@ interface DuplicateCleanerToolProps {
 
 type ActiveMode = 'duplicates' | 'similar-groups';
 type FilterTab = 'all' | 'exact' | 'canonical' | 'fuzzy_title';
+
+const STRATEGY_LABELS: Record<DeduplicationStrategy, string> = {
+  keep_oldest: 'Keep First Saved',
+  keep_newest: 'Keep Most Recent',
+  keep_largest: 'Keep in Largest Group',
+};
 
 const GROUP_COLOR_MAP: Record<string, string> = {
   grey: 'hsl(220 10% 55%)',
@@ -70,7 +78,8 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
   const [expandedGroupPairs, setExpandedGroupPairs] = useState<Record<number, boolean>>({});
   const [confirmCleanAllModalOpen, setConfirmCleanAllModalOpen] = useState(false);
   const [confirmMergePair, setConfirmMergePair] = useState<DuplicateGroupPair | null>(null);
-  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const [mergeSwapped, setMergeSwapped] = useState(false);
 
   // Run duplicate analysis
   const clusters = useMemo(() => {
@@ -118,6 +127,34 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
     });
   }, [clusters, activeFilter, searchQuery]);
 
+  /**
+   * What "Clean" acts on: the clusters currently shown (filter + search).
+   * Same-title matches are different URLs, so they are only cleaned when the
+   * user explicitly picks the "Similar Titles" filter.
+   */
+  const cleanableClusters = useMemo(
+    () => (activeFilter === 'fuzzy_title' ? filteredClusters : filteredClusters.filter((c) => c.matchType !== 'fuzzy_title')),
+    [filteredClusters, activeFilter]
+  );
+  const cleanableTabCount = useMemo(
+    () => cleanableClusters.reduce((acc, c) => acc + (c.totalCopies - 1), 0),
+    [cleanableClusters]
+  );
+  const affectedGroupsCount = useMemo(() => {
+    const ids = new Set<number>();
+    for (const c of clusters) {
+      if (c.matchType === 'fuzzy_title') continue;
+      c.instances.forEach((inst) => ids.add(inst.groupId));
+    }
+    return ids.size;
+  }, [clusters]);
+  const hiddenFuzzyCount = activeFilter === 'fuzzy_title' ? 0 : filteredClusters.length - cleanableClusters.length;
+
+  const flashStatus = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
+    setStatusMessage({ text, type });
+    setTimeout(() => setStatusMessage(null), type === 'error' ? 6000 : 4000);
+  };
+
   const toggleClusterExpanded = (id: string) => {
     setExpandedClusters((prev) => {
       const isCurrentlyExpanded = prev[id] !== false; // default true: open
@@ -151,19 +188,20 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
     setConfirmCleanAllModalOpen(false);
     setIsCleaning(true);
     try {
-      const result = await cleanAllDuplicates(strategy, clusters, tabGroups);
-      setStatusMessage({
-        text: `Cleaned ${result.removedCount} duplicate ${result.removedCount === 1 ? 'tab' : 'tabs'}${
-          result.cleanedGroupsCount > 0 ? ` (pruned ${result.cleanedGroupsCount} empty groups)` : ''
-        }`,
-        type: 'success',
-      });
+      const result = await cleanAllDuplicates(strategy, cleanableClusters);
+      flashStatus(
+        `Cleaned ${result.removedCount} duplicate ${result.removedCount === 1 ? 'tab' : 'tabs'}${
+          result.cleanedGroupsCount > 0
+            ? ` (removed ${result.cleanedGroupsCount} empty ${result.cleanedGroupsCount === 1 ? 'group' : 'groups'})`
+            : ''
+        }`
+      );
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to clean duplicates:', err);
+      flashStatus(`Could not clean duplicates: ${err?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsCleaning(false);
-      setTimeout(() => setStatusMessage(null), 4000);
     }
   };
 
@@ -173,63 +211,56 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
       .map((inst) => ({ groupId: inst.groupId, tabIndex: inst.tabIndex, url: inst.originalUrl }));
 
     try {
-      await removeSpecificInstances(toRemove, tabGroups);
-      setStatusMessage({
-        text: `Kept 1 copy in "${instanceToKeep.groupName}", removed ${toRemove.length} others`,
-        type: 'success',
-      });
+      const { removedCount } = await removeSpecificInstances(toRemove);
+      flashStatus(`Kept 1 copy in "${instanceToKeep.groupName}", removed ${removedCount} ${removedCount === 1 ? 'other' : 'others'}`);
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to keep specific instance:', err);
-    } finally {
-      setTimeout(() => setStatusMessage(null), 4000);
+      flashStatus(`Could not remove copies: ${err?.message || 'unknown error'}`, 'error');
     }
   };
 
   const handleRemoveSingleInstance = async (instance: any) => {
     try {
-      await removeSpecificInstances([{ groupId: instance.groupId, tabIndex: instance.tabIndex, url: instance.originalUrl }], tabGroups);
-      setStatusMessage({
-        text: `Removed 1 copy from "${instance.groupName}"`,
-        type: 'success',
-      });
+      await removeSpecificInstances([{ groupId: instance.groupId, tabIndex: instance.tabIndex, url: instance.originalUrl }]);
+      flashStatus(`Removed 1 copy from "${instance.groupName}"`);
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to remove instance:', err);
-    } finally {
-      setTimeout(() => setStatusMessage(null), 4000);
+      flashStatus(`Could not remove the copy: ${err?.message || 'unknown error'}`, 'error');
     }
   };
 
   const handleMergeGroupPair = async () => {
     if (!confirmMergePair) return;
     const pair = confirmMergePair;
+    const [source, target] = mergeSwapped ? [pair.groupB, pair.groupA] : [pair.groupA, pair.groupB];
     setConfirmMergePair(null);
+    setMergeSwapped(false);
     try {
-      await mergeGroups(pair.groupA.id, pair.groupB.id, tabGroups);
-      setStatusMessage({
-        text: `Merged "${pair.groupA.name}" into "${pair.groupB.name}" seamlessly`,
-        type: 'success',
-      });
+      const res = await mergeGroups(source.id, target.id);
+      if (!res) {
+        flashStatus('One of these groups no longer exists. Nothing was merged.', 'error');
+      } else {
+        flashStatus(`Merged "${source.name}" into "${target.name}" (${res.mergedCount} new ${res.mergedCount === 1 ? 'tab' : 'tabs'})`);
+      }
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to merge groups:', err);
-    } finally {
-      setTimeout(() => setStatusMessage(null), 4000);
+      flashStatus(`Could not merge groups: ${err?.message || 'unknown error'}`, 'error');
     }
-  };
-
-  const formatBytes = (bytes: number): string => {
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-    if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
   };
 
   return (
     <div className="flex flex-col h-full space-y-4">
       {/* Toast Notification */}
       {statusMessage && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-2xl bg-card border border-primary/40 text-foreground flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div
+          role={statusMessage.type === 'error' ? 'alert' : 'status'}
+          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-2xl bg-card border text-foreground flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 duration-200 ${
+            statusMessage.type === 'error' ? 'border-destructive/40 text-destructive' : 'border-primary/40'
+          }`}
+        >
           <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center">
             <Sparkles className="w-3 h-3" />
           </div>
@@ -255,7 +286,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
               </div>
             </div>
 
-            {summary.totalDuplicateTabs > 0 && (
+            {activeMode === 'duplicates' && cleanableTabCount > 0 && (
               <div className="flex flex-col sm:items-end gap-1 shrink-0">
                 <Button
                   variant="default"
@@ -265,11 +296,11 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                   className="h-8 gap-1.5 text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  Clean All {summary.totalDuplicateTabs} {summary.totalDuplicateTabs === 1 ? 'Duplicate' : 'Duplicates'}
+                  {activeFilter === 'all' && !searchQuery.trim() ? 'Clean All' : 'Clean Shown'} {cleanableTabCount} {cleanableTabCount === 1 ? 'Duplicate' : 'Duplicates'}
                 </Button>
                 <span className="text-[10px] text-muted-foreground flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                  Automatic rolling backup snapshot created
+                  <ShieldCheck className="w-3 h-3 text-success" />
+                  A backup snapshot is taken before cleaning
                 </span>
               </div>
             )}
@@ -284,15 +315,15 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-muted-foreground">Distinct Web Pages</span>
+              <span className="text-[11px] font-medium text-muted-foreground">Duplicated Pages</span>
               <span className="text-lg font-bold text-foreground tracking-tight">
                 {summary.uniqueClustersCount}
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-muted-foreground">Est. Memory Saved</span>
-              <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tracking-tight">
-                {formatBytes(summary.estimatedMemorySavedBytes)}
+              <span className="text-[11px] font-medium text-muted-foreground">Groups Affected</span>
+              <span className="text-lg font-bold text-foreground tracking-tight">
+                {affectedGroupsCount}
               </span>
             </div>
             <div className="flex flex-col">
@@ -585,17 +616,8 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
         {activeMode === 'duplicates' && filteredClusters.map((cluster) => {
           const isExpanded = expandedClusters[cluster.id] !== false; // Default: expanded
 
-          // Determine which instance is recommended according to current strategy
-          let recommendedInstance = cluster.instances[0]; // Default: oldest
-          if (strategy === 'keep_newest') {
-            recommendedInstance = cluster.instances[cluster.instances.length - 1];
-          } else if (strategy === 'keep_largest') {
-            recommendedInstance = [...cluster.instances].sort((a, b) => {
-              const sizeA = groupSizeMap.get(a.groupId) || 0;
-              const sizeB = groupSizeMap.get(b.groupId) || 0;
-              return sizeB - sizeA;
-            })[0];
-          }
+          // Same rule the cleaner uses, so the KEEP badge always matches the result
+          const recommendedInstance = pickInstanceToKeep(cluster, strategy, groupSizeMap);
 
           return (
             <Card key={cluster.id} className="flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs transition-shadow hover:shadow-md">
@@ -656,7 +678,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground pb-0.5">
                     <span>Saved copies across your groups:</span>
                     <span className="text-[10px]">
-                      Rule: <strong className="text-foreground">{strategy === 'keep_oldest' ? 'Keep First Saved' : strategy === 'keep_newest' ? 'Keep Most Recent' : 'Keep in Largest Group'}</strong>
+                      Rule: <strong className="text-foreground">{STRATEGY_LABELS[strategy]}</strong>
                     </span>
                   </div>
 
@@ -795,20 +817,25 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
           <DialogHeader>
             <DialogTitle className="text-foreground flex items-center gap-2 text-base font-bold">
               <Sparkles className="w-4 h-4 text-primary" />
-              Clean All Duplicates
+              Clean Duplicates
             </DialogTitle>
             <DialogDescription asChild className="text-muted-foreground text-xs leading-relaxed pt-2 space-y-2">
               <div>
                 <p>
-                  You are about to remove <strong className="text-foreground">{summary.totalDuplicateTabs} redundant tabs</strong> across {summary.uniqueClustersCount} web pages using the <strong className="text-foreground">{strategy.replace('_', ' ')}</strong> rule.
+                  You are about to remove <strong className="text-foreground">{cleanableTabCount} redundant {cleanableTabCount === 1 ? 'tab' : 'tabs'}</strong> across {cleanableClusters.length} duplicated {cleanableClusters.length === 1 ? 'page' : 'pages'} using the <strong className="text-foreground">{STRATEGY_LABELS[strategy]}</strong> rule.
                 </p>
+                {hiddenFuzzyCount > 0 && (
+                  <p>
+                    {hiddenFuzzyCount} same-title {hiddenFuzzyCount === 1 ? 'match is' : 'matches are'} not included because {hiddenFuzzyCount === 1 ? 'it has' : 'they have'} different URLs. Review them under <strong className="text-foreground">Similar Titles</strong>.
+                  </p>
+                )}
                 <div className="p-3 bg-muted/40 rounded-xl border border-border/70 space-y-1.5">
                   <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     Automatic Rolling Backup Snapshot
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    A timestamped restore snapshot is automatically created before any deletions occur. You can restore your data at any time in Settings.
+                    A snapshot is created before anything is removed. You can restore it from Settings → Rolling Backups.
                   </p>
                 </div>
               </div>
@@ -826,7 +853,15 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
       </Dialog>
 
       {/* Confirmation Modal: Merge Groups */}
-      <Dialog open={!!confirmMergePair} onOpenChange={(open) => !open && setConfirmMergePair(null)}>
+      <Dialog
+        open={!!confirmMergePair}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirmMergePair(null);
+            setMergeSwapped(false);
+          }
+        }}
+      >
         <DialogContent className="border-border bg-card shadow-xl max-w-md">
           <DialogHeader>
             <DialogTitle className="text-foreground flex items-center gap-2 text-base font-bold">
@@ -835,16 +870,30 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
             </DialogTitle>
             <DialogDescription asChild className="text-muted-foreground text-xs leading-relaxed pt-2 space-y-2">
               <div>
-                {confirmMergePair && (
-                  <>
-                    <p>
-                      Merge <strong className="text-foreground">"{confirmMergePair.groupA.name}"</strong> into <strong className="text-foreground">"{confirmMergePair.groupB.name}"</strong>?
-                    </p>
-                    <p>
-                      All non-duplicate tabs will be consolidated into a single group, and the duplicate source group container will be cleanly deleted.
-                    </p>
-                  </>
-                )}
+                {confirmMergePair && (() => {
+                  const [source, target] = mergeSwapped
+                    ? [confirmMergePair.groupB, confirmMergePair.groupA]
+                    : [confirmMergePair.groupA, confirmMergePair.groupB];
+                  return (
+                    <>
+                      <p>
+                        Merge <strong className="text-foreground">"{source.name || 'Saved Group'}"</strong> into <strong className="text-foreground">"{target.name || 'Saved Group'}"</strong>?
+                      </p>
+                      <p>
+                        Tabs not already in "{target.name || 'Saved Group'}" are added to it, keeping its name and color. "{source.name || 'Saved Group'}" is then deleted. A backup snapshot is taken first.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs gap-1.5"
+                        onClick={() => setMergeSwapped((v) => !v)}
+                      >
+                        <ArrowUpDown className="w-3.5 h-3.5" /> Swap direction
+                      </Button>
+                    </>
+                  );
+                })()}
               </div>
             </DialogDescription>
           </DialogHeader>

@@ -277,7 +277,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       const clusters = findDuplicateClusters(initialGroups);
       expect(clusters.length).toBe(1);
 
-      const result = await cleanAllDuplicates('keep_oldest', clusters, initialGroups);
+      const result = await cleanAllDuplicates('keep_oldest', clusters);
       expect(result.removedCount).toBe(1);
       expect(result.cleanedGroupsCount).toBe(1); // Group 102 had only 1 tab and was removed
 
@@ -314,7 +314,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       ];
 
       const clusters = findDuplicateClusters(mockStorageStore.tabGroups);
-      await cleanAllDuplicates('keep_newest', clusters, mockStorageStore.tabGroups);
+      await cleanAllDuplicates('keep_newest', clusters);
 
       const updated = mockStorageStore.tabGroups as TabGroup[];
       const oldGroup = updated.find((g) => g.id === 101)!;
@@ -349,7 +349,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       ];
 
       const clusters = findDuplicateClusters(mockStorageStore.tabGroups);
-      const result = await cleanAllDuplicates('keep_largest', clusters, mockStorageStore.tabGroups);
+      const result = await cleanAllDuplicates('keep_largest', clusters);
 
       expect(result.removedCount).toBe(1);
       expect(result.cleanedGroupsCount).toBe(1); // Small group had only 1 tab and was cleanly pruned
@@ -376,7 +376,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       ];
       mockStorageStore.tabGroups = [...groups];
 
-      await removeSpecificInstances([{ groupId: 1, url: 'https://site1.com' }], groups);
+      await removeSpecificInstances([{ groupId: 1, url: 'https://site1.com' }]);
 
       const updated = mockStorageStore.tabGroups as TabGroup[];
       expect(updated[0].tabs.length).toBe(1);
@@ -406,7 +406,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       ];
       mockStorageStore.tabGroups = [...groups];
 
-      await mergeGroups(1, 2, groups);
+      await mergeGroups(1, 2);
 
       const updated = mockStorageStore.tabGroups as TabGroup[];
       expect(updated.length).toBe(1);
@@ -468,7 +468,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       expect(clusters.length).toBe(1);
       expect(clusters[0].totalCopies).toBe(3);
 
-      const result = await cleanAllDuplicates('keep_oldest', clusters, singleGroupWithDuplicates);
+      const result = await cleanAllDuplicates('keep_oldest', clusters);
       expect(result.removedCount).toBe(2);
 
       const updated = mockStorageStore.tabGroups as TabGroup[];
@@ -508,5 +508,76 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       const uniqueIds = new Set(clusterIds);
       expect(uniqueIds.size).toBe(3); // Zero ID collision!
     });
+  });
+});
+
+// =============================================================================
+// Audit remediation regressions
+// =============================================================================
+describe('Deduplication audit remediation', () => {
+  beforeEach(() => {
+    for (const k in mockStorageStore) delete mockStorageStore[k];
+  });
+
+  it('keeps app-route fragments so different Gmail threads are not duplicates', () => {
+    expect(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/FMfcA')).toBe('https://mail.google.com/mail/u/0#inbox/FMfcA');
+    expect(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/AAA')).not.toBe(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/BBB'));
+    expect(normalizeUrl('https://app.com/#/settings')).toBe('https://app.com/#/settings');
+    expect(normalizeUrl('https://app.com/#!/page')).toBe('https://app.com/#!/page');
+    expect(normalizeUrl('https://docs.com/guide#install')).toBe('https://docs.com/guide');
+  });
+
+  it('strips trailing slashes from the path even when a query follows', () => {
+    expect(normalizeUrl('https://x.com/a/?q=1')).toBe(normalizeUrl('https://x.com/a?q=1'));
+    expect(normalizeUrl('https://example.com/')).toBe('https://example.com/');
+  });
+
+  it('collapses known mobile mirrors only', () => {
+    expect(normalizeUrl('https://m.youtube.com/watch?v=abc')).toBe('https://youtube.com/watch?v=abc');
+    expect(normalizeUrl('https://m.example.com/page')).toBe('https://m.example.com/page');
+  });
+
+  it('cleanAllDuplicates verifies tabs by URL, so stale analysis cannot delete the wrong tab', async () => {
+    const analysed: TabGroup[] = [
+      { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }] },
+      { id: 2, date: '2026-01-02T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }, { title: 'Keep me', url: 'https://keep.com' }] },
+    ];
+    const clusters = findDuplicateClusters(analysed);
+
+    // Storage changed after analysis: group 2's tabs were reordered.
+    mockStorageStore.tabGroups = [
+      analysed[0],
+      { ...analysed[1], tabs: [{ title: 'Keep me', url: 'https://keep.com' }, { title: 'A', url: 'https://a.com' }] },
+    ];
+
+    const result = await cleanAllDuplicates('keep_oldest', clusters);
+
+    expect(result.removedCount).toBe(1);
+    expect(mockStorageStore.tabGroups[1].tabs).toEqual([{ title: 'Keep me', url: 'https://keep.com' }]);
+    expect(mockStorageStore._backupSnapshots).toHaveLength(1);
+  });
+
+  it('skips duplicates that no longer exist instead of deleting something else', async () => {
+    const analysed: TabGroup[] = [
+      { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }] },
+      { id: 2, date: '2026-01-02T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }] },
+    ];
+    const clusters = findDuplicateClusters(analysed);
+    mockStorageStore.tabGroups = [analysed[0], { ...analysed[1], tabs: [{ title: 'Other', url: 'https://other.com' }] }];
+
+    const result = await cleanAllDuplicates('keep_oldest', clusters);
+
+    expect(result.removedCount).toBe(0);
+    expect(mockStorageStore.tabGroups[1].tabs).toEqual([{ title: 'Other', url: 'https://other.com' }]);
+  });
+
+  it('mergeGroups reports how many tabs were added and returns null for missing groups', async () => {
+    mockStorageStore.tabGroups = [
+      { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }, { title: 'B', url: 'https://b.com' }] },
+      { id: 2, date: '2026-01-02T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com/' }] },
+    ];
+    expect(await mergeGroups(1, 2)).toEqual({ mergedCount: 1 });
+    expect(mockStorageStore.tabGroups).toHaveLength(1);
+    expect(await mergeGroups(1, 2)).toBeNull();
   });
 });

@@ -554,6 +554,63 @@ export async function updateLibrary<R>(
   });
 }
 
+/**
+ * Points at one tab as the UI saw it. `tabIndex` may be stale if storage
+ * changed since; `url` is used to verify or re-locate the tab.
+ */
+export interface TabRef {
+  groupId: number;
+  tabIndex?: number;
+  url: string;
+}
+
+/**
+ * Pure helper: removes the referenced tabs from `groups`.
+ *
+ * Each ref removes exactly one tab: the tab at `tabIndex` when it still has
+ * the expected URL, otherwise the first not-yet-removed tab in that group with
+ * that URL. Refs that no longer match anything are skipped, so a stale UI can
+ * never delete the wrong tab. Empty groups are pruned.
+ */
+export function removeTabsByRef(
+  groups: TabGroup[],
+  refs: TabRef[]
+): { groups: TabGroup[]; removedCount: number; prunedGroupIds: number[] } {
+  const marked = new Map<number, Set<number>>();
+  let removedCount = 0;
+
+  for (const ref of refs) {
+    const group = groups.find((g) => g.id === ref.groupId);
+    if (!group) continue;
+    const taken = marked.get(group.id) ?? new Set<number>();
+    let index =
+      typeof ref.tabIndex === 'number' && !taken.has(ref.tabIndex) && group.tabs[ref.tabIndex]?.url === ref.url
+        ? ref.tabIndex
+        : -1;
+    if (index === -1) {
+      index = group.tabs.findIndex((t, i) => !taken.has(i) && t.url === ref.url);
+    }
+    if (index === -1) continue;
+    taken.add(index);
+    marked.set(group.id, taken);
+    removedCount++;
+  }
+
+  const prunedGroupIds: number[] = [];
+  const next: TabGroup[] = [];
+  for (const group of groups) {
+    const taken = marked.get(group.id);
+    if (!taken || taken.size === 0) {
+      next.push(group);
+      continue;
+    }
+    const tabs = group.tabs.filter((_, i) => !taken.has(i));
+    if (tabs.length === 0) prunedGroupIds.push(group.id);
+    else next.push({ ...group, tabs });
+  }
+  return { groups: next, removedCount, prunedGroupIds };
+}
+
 /** Removes a group from the active list only. */
 export async function deleteGroup(id: number): Promise<void> {
   return storageQueue.enqueue(async () => {

@@ -62,8 +62,9 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
 
     expect(screen.getByText('Smart Duplicate & Mirror Cleaner')).toBeTruthy();
     expect(screen.getByText('Redundant Tabs')).toBeTruthy();
-    expect(screen.getByText('Distinct Web Pages')).toBeTruthy();
-    expect(screen.getByText('Est. Memory Saved')).toBeTruthy();
+    expect(screen.getByText('Duplicated Pages')).toBeTruthy();
+    expect(screen.getByText('Groups Affected')).toBeTruthy();
+    expect(screen.queryByText('Est. Memory Saved')).toBeNull();
 
     // Verify Clean All Duplicates button is visible
     expect(screen.getByRole('button', { name: /Clean All/i })).toBeTruthy();
@@ -142,7 +143,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
     fireEvent.click(cleanAllBtn);
 
     // Modal dialog is shown
-    expect(screen.getAllByText('Clean All Duplicates').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Clean Duplicates').length).toBeGreaterThan(0);
     expect(screen.getByText(/You are about to remove/i)).toBeTruthy();
 
     // Click Confirm button inside dialog
@@ -153,6 +154,9 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
       expect(cleanAllSpy).toHaveBeenCalled();
       expect(onDataMutated).toHaveBeenCalled();
     });
+    // Same-title matches (different URLs) are never cleaned implicitly
+    const passedClusters = cleanAllSpy.mock.calls[0][1];
+    expect(passedClusters.every((c) => c.matchType !== 'fuzzy_title')).toBe(true);
 
     // Toast notification appears
     expect(await screen.findByText(/Cleaned 3 duplicate tabs/i)).toBeTruthy();
@@ -176,7 +180,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
 
   it('removes a specific single duplicate instance', async () => {
     const onDataMutated = vi.fn();
-    const removeSpecificSpy = vi.spyOn(deduplicationLib, 'removeSpecificInstances').mockResolvedValue(undefined);
+    const removeSpecificSpy = vi.spyOn(deduplicationLib, 'removeSpecificInstances').mockResolvedValue({ removedCount: 1 });
 
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
@@ -196,7 +200,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
 
   it('switches to Similar Groups mode and performs group merge', async () => {
     const onDataMutated = vi.fn();
-    const mergeSpy = vi.spyOn(deduplicationLib, 'mergeGroups').mockResolvedValue(undefined);
+    const mergeSpy = vi.spyOn(deduplicationLib, 'mergeGroups').mockResolvedValue({ mergedCount: 1 });
 
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
@@ -222,6 +226,6 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
       expect(onDataMutated).toHaveBeenCalled();
     });
 
-    expect(await screen.findByText(/Merged "Work Research" into "Duplicate Group" seamlessly/i)).toBeTruthy();
+    expect(await screen.findByText(/Merged "Work Research" into "Duplicate Group" \(1 new tab\)/i)).toBeTruthy();
   });
 });

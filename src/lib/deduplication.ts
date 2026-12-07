@@ -6,7 +6,7 @@
  * with automatic rolling backup protection.
  */
 
-import { type TabGroup, type Tab, createRollingBackup, saveGroups } from './storage';
+import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef } from './storage';
 
 // =============================================================================
 // 1. Tracking Parameters & Mirror Normalization Constants
@@ -173,12 +173,41 @@ export interface DeduplicationSummary {
 // =============================================================================
 
 /**
- * Normalizes a URL across 4 tiers:
- * 1. Protocol & default port normalization (http -> https, :80/:443 stripped)
- * 2. Hostname canonicalization (lowercase, strip `www.`, resolve mobile subdomains `m.`/`mobile.`)
- * 3. Domain mirror resolution (YouTube youtu.be -> youtube.com/watch?v=ID)
- * 4. Tracking parameter sanitization (strips 25+ analytics params while preserving functional ones)
- * 5. Trailing slash and fragment/hash normalization
+ * Mobile hosts that serve the same pages as their desktop host. Only listed
+ * sites are collapsed: a generic "m." rule could merge unrelated services.
+ */
+const MOBILE_MIRROR_HOSTS: Record<string, string> = {
+  'm.youtube.com': 'youtube.com',
+  'm.facebook.com': 'facebook.com',
+  'm.reddit.com': 'reddit.com',
+  'm.imdb.com': 'imdb.com',
+  'm.twitch.tv': 'twitch.tv',
+  'm.ebay.com': 'ebay.com',
+  'mobile.twitter.com': 'x.com',
+  'mobile.x.com': 'x.com',
+  'twitter.com': 'x.com',
+  'm.wikipedia.org': 'wikipedia.org',
+};
+
+/**
+ * True for fragments that identify app state rather than an in-page anchor,
+ * e.g. Gmail "#inbox/FMfc...", hash routers "#/settings" or "#!/page".
+ * Those must be kept, or different pages collapse into one "duplicate".
+ */
+export function isRoutingFragment(hash: string): boolean {
+  if (!hash || hash === '#') return false;
+  const body = hash.startsWith('#') ? hash.slice(1) : hash;
+  return body.startsWith('/') || body.startsWith('!') || body.includes('/');
+}
+
+/**
+ * Normalizes a URL for duplicate detection:
+ * 1. Protocol normalization (http -> https; default ports are dropped by URL)
+ * 2. Hostname canonicalization (lowercase, strip `www.`, known mobile mirrors,
+ *    `*.m.wikipedia.org`)
+ * 3. Domain mirror resolution (youtu.be -> youtube.com/watch?v=ID, Amazon /dp/ASIN)
+ * 4. Tracking parameter sanitization (utm_* and the TRACKING_PARAM_PATTERNS list)
+ * 5. Fragment removal (unless it is an app route) and trailing-slash removal
  */
 export function normalizeUrl(rawUrl: string, options: NormalizationOptions = {}): string {
   const {
@@ -216,14 +245,10 @@ export function normalizeUrl(rawUrl: string, options: NormalizationOptions = {})
       // Mobile Wikipedia (e.g. en.m.wikipedia.org -> en.wikipedia.org)
       if (host.endsWith('.m.wikipedia.org')) {
         host = host.replace('.m.wikipedia.org', '.wikipedia.org');
-      } else if (host === 'm.wikipedia.org') {
-        host = 'wikipedia.org';
       }
 
-      // Mobile Twitter / X
-      if (host === 'mobile.twitter.com' || host === 'mobile.x.com' || host === 'twitter.com') {
-        host = 'x.com';
-      }
+      // Known mobile mirrors and Twitter -> X
+      host = MOBILE_MIRROR_HOSTS[host] ?? host;
 
       // YouTube Shortener (youtu.be/VIDEO_ID -> youtube.com/watch?v=VIDEO_ID)
       if (host === 'youtu.be') {
@@ -246,11 +271,8 @@ export function normalizeUrl(rawUrl: string, options: NormalizationOptions = {})
     }
 
     parsed.hostname = host;
-
-    // Strip default ports
-    if ((parsed.protocol === 'https:' && parsed.port === '443') || (parsed.protocol === 'http:' && parsed.port === '80')) {
-      parsed.port = '';
-    }
+    // Default ports (:80 / :443) are already dropped by the URL parser when
+    // the protocol is set to https; non-default ports are kept on purpose.
 
     // Tier 2: Tracking Query Parameter Sanitization
     if (stripTracking) {
@@ -276,19 +298,18 @@ export function normalizeUrl(rawUrl: string, options: NormalizationOptions = {})
     // Sort remaining query params for deterministic string comparison
     parsed.searchParams.sort();
 
-    // Strip fragment / hash anchor
-    if (stripHash) {
+    // Strip in-page anchors, but keep app-route fragments (#inbox/..., #/...)
+    if (stripHash && !isRoutingFragment(parsed.hash)) {
       parsed.hash = '';
     }
 
-    let result = parsed.toString();
-
-    // Strip trailing slash if present (except root domain 'https://example.com/')
-    if (stripTrailingSlash && parsed.pathname.length > 1 && result.endsWith('/')) {
-      result = result.slice(0, -1);
+    // Strip trailing slashes from the PATH (the root path "/" is kept), so
+    // "/a/?q=1" and "/a?q=1" normalize identically.
+    if (stripTrailingSlash && parsed.pathname.length > 1 && parsed.pathname.endsWith('/')) {
+      parsed.pathname = parsed.pathname.replace(/\/+$/, '') || '/';
     }
 
-    return result;
+    return parsed.toString();
   } catch {
     // If URL parsing fails, return clean trimmed fallback
     return trimmed;
@@ -623,197 +644,109 @@ export function getDeduplicationSummary(
 // 5. Safe Batch Mutation Actions with Rolling Backup Protection
 // =============================================================================
 
+/** Picks the instance to keep in a cluster for a strategy. */
+export function pickInstanceToKeep(
+  cluster: DuplicateCluster,
+  strategy: DeduplicationStrategy,
+  groupSizes: Map<number, number>
+): DuplicateInstance {
+  if (strategy === 'keep_newest') return cluster.instances[cluster.instances.length - 1];
+  if (strategy === 'keep_largest') {
+    // Stable sort: ties keep chronological order, so the oldest wins.
+    return [...cluster.instances].sort(
+      (a, b) => (groupSizes.get(b.groupId) || 0) - (groupSizes.get(a.groupId) || 0)
+    )[0];
+  }
+  return cluster.instances[0];
+}
+
 /**
- * Cleans all duplicate clusters according to the selected strategy:
- * - 'keep_oldest': Keeps the tab in the group created first, removes from newer groups.
- * - 'keep_newest': Keeps the tab in the most recently created group.
- * - 'keep_largest': Keeps the tab in the group with the most total tabs.
- * 
- * Invariants:
- * 1. Always captures a rolling backup snapshot first.
- * 2. Prunes any group that becomes completely empty.
+ * Cleans the given duplicate clusters according to the selected strategy:
+ * - 'keep_oldest': keeps the copy in the group saved first.
+ * - 'keep_newest': keeps the copy in the most recently saved group.
+ * - 'keep_largest': keeps the copy in the group with the most tabs.
+ *
+ * Callers decide which clusters to clean (the UI passes the visible,
+ * filter-respecting list). Runs on fresh storage inside the storage queue,
+ * snapshots first, verifies every tab by URL before removing it (so stale
+ * analysis can never delete the wrong tab) and prunes empty groups.
  */
 export async function cleanAllDuplicates(
   strategy: DeduplicationStrategy,
-  clusters: DuplicateCluster[],
-  currentGroups: TabGroup[]
+  clusters: DuplicateCluster[]
 ): Promise<{ removedCount: number; cleanedGroupsCount: number }> {
-  if (!clusters || clusters.length === 0 || !currentGroups || currentGroups.length === 0) {
-    return { removedCount: 0, cleanedGroupsCount: 0 };
-  }
+  const empty = { removedCount: 0, cleanedGroupsCount: 0 };
+  if (!clusters || clusters.length === 0) return empty;
 
-  // 1. Capture rolling backup snapshot before mutation
-  await createRollingBackup(true);
-
-  // Group size lookup for 'keep_largest' strategy
-  const groupSizeMap = new Map<number, number>();
-  for (const g of currentGroups) {
-    groupSizeMap.set(g.id, g.tabs?.length || 0);
-  }
-
-  // Map of groupId -> Set of tabIndices to delete
-  const tabIndicesToDeleteByGroup = new Map<number, Set<number>>();
-
-  let totalRemoved = 0;
-
-  for (const cluster of clusters) {
-    if (cluster.instances.length < 2) continue;
-
-    // Pick the single instance to KEEP based on strategy
-    let instanceToKeep = cluster.instances[0]; // Default: oldest
-
-    if (strategy === 'keep_newest') {
-      instanceToKeep = cluster.instances[cluster.instances.length - 1];
-    } else if (strategy === 'keep_largest') {
-      instanceToKeep = [...cluster.instances].sort((a, b) => {
-        const sizeA = groupSizeMap.get(a.groupId) || 0;
-        const sizeB = groupSizeMap.get(b.groupId) || 0;
-        return sizeB - sizeA;
-      })[0];
-    }
-
-    // Mark all other instances for deletion
-    for (const inst of cluster.instances) {
-      if (inst === instanceToKeep) continue;
-
-      if (!tabIndicesToDeleteByGroup.has(inst.groupId)) {
-        tabIndicesToDeleteByGroup.set(inst.groupId, new Set());
+  const outcome = await updateLibrary(({ tabGroups }) => {
+    const groupSizes = new Map(tabGroups.map((g) => [g.id, g.tabs.length]));
+    const refs: TabRef[] = [];
+    for (const cluster of clusters) {
+      if (cluster.instances.length < 2) continue;
+      const keep = pickInstanceToKeep(cluster, strategy, groupSizes);
+      for (const inst of cluster.instances) {
+        if (inst !== keep) refs.push({ groupId: inst.groupId, tabIndex: inst.tabIndex, url: inst.originalUrl });
       }
-      tabIndicesToDeleteByGroup.get(inst.groupId)!.add(inst.tabIndex);
-      totalRemoved++;
     }
-  }
+    const result = removeTabsByRef(tabGroups, refs);
+    if (result.removedCount === 0) return null;
+    return {
+      next: { tabGroups: result.groups },
+      result: { removedCount: result.removedCount, cleanedGroupsCount: result.prunedGroupIds.length },
+    };
+  }, { snapshot: true });
 
-  // Apply deletions to groups
-  const updatedGroups: TabGroup[] = [];
-
-  for (const group of currentGroups) {
-    const indicesToDelete = tabIndicesToDeleteByGroup.get(group.id);
-    if (!indicesToDelete || indicesToDelete.size === 0) {
-      updatedGroups.push(group);
-      continue;
-    }
-
-    const remainingTabs = (group.tabs || []).filter((_, idx) => !indicesToDelete.has(idx));
-
-    // Only keep group if it still has tabs (Garbage collection of empty groups)
-    if (remainingTabs.length > 0) {
-      updatedGroups.push({
-        ...group,
-        tabs: remainingTabs,
-      });
-    }
-  }
-
-  // Save updated groups to storage
-  await saveGroups(updatedGroups);
-
-  const cleanedGroupsCount = currentGroups.length - updatedGroups.length;
-
-  return {
-    removedCount: totalRemoved,
-    cleanedGroupsCount,
-  };
+  return outcome ?? empty;
 }
 
 /**
- * Removes specific duplicate instances selected by the user.
- * Supports exact tabIndex deletion with safe fallback to normalized URL matching.
+ * Removes specific duplicate instances selected by the user. Each instance is
+ * matched by index when it still holds the same URL, otherwise by URL.
  */
 export async function removeSpecificInstances(
-  instancesToRemove: { groupId: number; tabIndex?: number; url: string }[],
-  currentGroups: TabGroup[]
-): Promise<void> {
-  if (!instancesToRemove || instancesToRemove.length === 0) return;
+  instancesToRemove: TabRef[]
+): Promise<{ removedCount: number }> {
+  if (!instancesToRemove || instancesToRemove.length === 0) return { removedCount: 0 };
 
-  // 1. Capture rolling backup snapshot
-  await createRollingBackup(true);
+  const outcome = await updateLibrary(({ tabGroups }) => {
+    const result = removeTabsByRef(tabGroups, instancesToRemove);
+    if (result.removedCount === 0) return null;
+    return { next: { tabGroups: result.groups }, result: { removedCount: result.removedCount } };
+  }, { snapshot: true });
 
-  const indicesByGroup = new Map<number, Set<number>>();
-  const urlsByGroup = new Map<number, Set<string>>();
-
-  for (const item of instancesToRemove) {
-    if (item.tabIndex !== undefined) {
-      if (!indicesByGroup.has(item.groupId)) {
-        indicesByGroup.set(item.groupId, new Set());
-      }
-      indicesByGroup.get(item.groupId)!.add(item.tabIndex);
-    } else {
-      if (!urlsByGroup.has(item.groupId)) {
-        urlsByGroup.set(item.groupId, new Set());
-      }
-      urlsByGroup.get(item.groupId)!.add(normalizeUrl(item.url));
-    }
-  }
-
-  const updatedGroups: TabGroup[] = [];
-
-  for (const group of currentGroups) {
-    const indices = indicesByGroup.get(group.id);
-    const urls = urlsByGroup.get(group.id);
-
-    if ((!indices || indices.size === 0) && (!urls || urls.size === 0)) {
-      updatedGroups.push(group);
-      continue;
-    }
-
-    const remainingTabs: Tab[] = [];
-    for (let i = 0; i < (group.tabs || []).length; i++) {
-      const tab = group.tabs[i];
-      if (indices && indices.has(i)) {
-        continue;
-      }
-      const norm = normalizeUrl(tab.url);
-      if (urls && urls.has(norm)) {
-        urls.delete(norm);
-        continue;
-      }
-      remainingTabs.push(tab);
-    }
-
-    if (remainingTabs.length > 0) {
-      updatedGroups.push({
-        ...group,
-        tabs: remainingTabs,
-      });
-    }
-  }
-
-  await saveGroups(updatedGroups);
+  return outcome ?? { removedCount: 0 };
 }
 
 /**
- * Merges source group into target group, discarding duplicate tabs in the process,
- * and deleting the source group container.
+ * Merges the source group into the target group (skipping tabs whose
+ * normalized URL is already in the target) and deletes the source group.
  */
 export async function mergeGroups(
   sourceGroupId: number,
-  targetGroupId: number,
-  currentGroups: TabGroup[]
-): Promise<void> {
-  const sourceGroup = currentGroups.find((g) => g.id === sourceGroupId);
-  const targetGroup = currentGroups.find((g) => g.id === targetGroupId);
+  targetGroupId: number
+): Promise<{ mergedCount: number } | null> {
+  if (sourceGroupId === targetGroupId) return null;
 
-  if (!sourceGroup || !targetGroup) return;
+  return updateLibrary(({ tabGroups }) => {
+    const sourceGroup = tabGroups.find((g) => g.id === sourceGroupId);
+    const targetGroup = tabGroups.find((g) => g.id === targetGroupId);
+    if (!sourceGroup || !targetGroup) return null;
 
-  // 1. Capture rolling backup snapshot
-  await createRollingBackup(true);
-
-  // Combine tabs with deduplication against target
-  const targetUrlSet = new Set((targetGroup.tabs || []).map((t) => normalizeUrl(t.url)));
-  const mergedTabs = [...(targetGroup.tabs || [])];
-
-  for (const tab of sourceGroup.tabs || []) {
-    const normUrl = normalizeUrl(tab.url);
-    if (!targetUrlSet.has(normUrl)) {
-      targetUrlSet.add(normUrl);
-      mergedTabs.push(tab);
+    const targetUrlSet = new Set(targetGroup.tabs.map((t) => normalizeUrl(t.url)));
+    const mergedTabs = [...targetGroup.tabs];
+    let mergedCount = 0;
+    for (const tab of sourceGroup.tabs) {
+      const normUrl = normalizeUrl(tab.url);
+      if (!targetUrlSet.has(normUrl)) {
+        targetUrlSet.add(normUrl);
+        mergedTabs.push(tab);
+        mergedCount++;
+      }
     }
-  }
 
-  const updatedGroups = currentGroups
-    .filter((g) => g.id !== sourceGroupId)
-    .map((g) => (g.id === targetGroupId ? { ...g, tabs: mergedTabs } : g));
-
-  await saveGroups(updatedGroups);
+    const next = tabGroups
+      .filter((g) => g.id !== sourceGroupId)
+      .map((g) => (g.id === targetGroupId ? { ...g, tabs: mergedTabs } : g));
+    return { next: { tabGroups: next }, result: { mergedCount } };
+  }, { snapshot: true });
 }

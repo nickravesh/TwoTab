@@ -239,7 +239,7 @@ describe('React Component Rendering & Regression Smoke Test Suite', () => {
     fireEvent.click(cleanAllBtn);
 
     // Modal should be visible
-    expect(screen.getAllByText('Clean All Duplicates').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Clean Duplicates').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Automatic Rolling Backup/i).length).toBeGreaterThan(0);
 
     // Cancel modal
