@@ -18,6 +18,10 @@ import {
   purgeBrokenLinks,
   getWaybackUrl,
   type LinkHealthResult,
+  isAuthRedirect,
+  getCacheTtlForResult,
+  LINK_HEALTH_CACHE_TTL_MS,
+  LINK_HEALTH_TRANSIENT_TTL_MS,
 } from './linkHealth';
 import { type TabGroup } from './storage';
 
@@ -471,8 +475,10 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       const group101 = updatedGroups.find((g) => g.id === 101);
       expect(group101?.tabs.length).toBe(2);
 
-      // Quarantine group should be first with red color tag
-      const quarantineGroup = updatedGroups[0];
+      // Quarantine group goes to the ARCHIVE, first, with a red color tag
+      expect(updatedGroups.some((g) => g.name === 'Broken Links Quarantine')).toBe(false);
+      const quarantineGroup: TabGroup = mockStorageStore.archivedGroups[0];
+      expect(quarantineGroup.id).toBe(res.newGroupId);
       expect(quarantineGroup.name).toBe('Broken Links Quarantine');
       expect(quarantineGroup.color).toBe('red');
       expect(quarantineGroup.tabs.length).toBe(2);
@@ -490,6 +496,117 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(updatedGroups.length).toBe(1);
       expect(updatedGroups[0].id).toBe(101);
       expect(updatedGroups[0].tabs.length).toBe(2);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Audit remediation regressions
+  // ---------------------------------------------------------------------------
+  describe('Audit remediation', () => {
+    const originalFetch = globalThis.fetch;
+    const setOnline = (value: boolean) =>
+      Object.defineProperty(globalThis.navigator, 'onLine', { value, configurable: true });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      setOnline(true);
+    });
+
+    it('classifies redirects to a sign-in page as protected, not redirected', async () => {
+      expect(isAuthRedirect('https://news.com/article', 'https://news.com/login?next=/article')).toBe(true);
+      expect(isAuthRedirect('https://app.com/doc/1', 'https://accounts.google.com/ServiceLogin')).toBe(true);
+      expect(isAuthRedirect('https://github.com/old/repo', 'https://github.com/new/repo')).toBe(false);
+      expect(isAuthRedirect('https://site.com/login', 'https://site.com/login/')).toBe(false);
+
+      globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, url: 'https://news.com/signin?r=1' });
+      const res = await checkSingleUrl('https://news.com/members/post');
+      expect(res.status).toBe('protected');
+      expect(res.finalUrl).toBe('https://news.com/signin?r=1');
+    });
+
+    it('expires transient results sooner than definitive ones', async () => {
+      expect(getCacheTtlForResult({ status: 'healthy' })).toBe(LINK_HEALTH_CACHE_TTL_MS);
+      expect(getCacheTtlForResult({ status: 'protected', statusCode: 403 })).toBe(LINK_HEALTH_CACHE_TTL_MS);
+      expect(getCacheTtlForResult({ status: 'protected', statusCode: 429 })).toBe(LINK_HEALTH_TRANSIENT_TTL_MS);
+      expect(getCacheTtlForResult({ status: 'unreachable' })).toBe(LINK_HEALTH_TRANSIENT_TTL_MS);
+
+      const sevenHoursAgo = new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString();
+      mockStorageStore.twotab_link_health_cache = {
+        'https://a.com': { url: 'https://a.com', status: 'healthy', checkedAt: sevenHoursAgo },
+        'https://b.com': { url: 'https://b.com', status: 'unreachable', checkedAt: sevenHoursAgo },
+      };
+      const cache = await getLinkHealthCache();
+      expect(Object.keys(cache)).toEqual(['https://a.com']);
+    });
+
+    it('requests waiting for host capacity during a pause are re-queued, not marked failed', async () => {
+      globalThis.fetch = vi.fn().mockImplementation((url: string, init: RequestInit) =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => resolve({ ok: true, status: 200, url }), 30);
+          init.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('aborted', 'AbortError'));
+          });
+        })
+      );
+
+      const controller = new HealthScanController({ maxGlobalConcurrency: 3, maxPerDomainConcurrency: 1 });
+      const tabs = [1, 2, 3].map((i) => ({ url: `https://same.com/${i}`, title: `${i}` }));
+      const scan = controller.scan(tabs, () => {}, { forceRefresh: true });
+
+      await new Promise((r) => setTimeout(r, 5));
+      controller.pause();
+      await new Promise((r) => setTimeout(r, 10));
+      controller.resume();
+
+      const results = await scan;
+      expect(Object.values(results).map((r) => r.status)).toEqual(['healthy', 'healthy', 'healthy']);
+    });
+
+    it('a scan waiting for the network settles when cancelled', async () => {
+      setOnline(false);
+      globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+      const controller = new HealthScanController();
+      const scan = controller.scan([{ url: 'https://x.com', title: 'x' }], () => {}, { forceRefresh: true });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(controller.waitingForNetwork).toBe(true);
+
+      controller.cancel();
+      const settled = await Promise.race([scan.then(() => 'settled'), new Promise((r) => setTimeout(() => r('hung'), 200))]);
+      expect(settled).toBe('settled');
+    });
+
+    it('resume wakes workers that were waiting for the network', async () => {
+      setOnline(false);
+      let online = false;
+      globalThis.fetch = vi.fn().mockImplementation((url: string) =>
+        online ? Promise.resolve({ ok: true, status: 200, url }) : Promise.reject(new TypeError('Failed to fetch'))
+      );
+
+      const controller = new HealthScanController();
+      const scan = controller.scan([{ url: 'https://y.com', title: 'y' }], () => {}, { forceRefresh: true });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(controller.waitingForNetwork).toBe(true);
+
+      online = true;
+      setOnline(true);
+      controller.resume();
+      const results = await Promise.race([scan, new Promise<null>((r) => setTimeout(() => r(null), 300))]);
+      expect(results?.['https://y.com']?.status).toBe('healthy');
+    });
+
+    it('applyBatchRedirects does not create duplicates and snapshots first', async () => {
+      mockStorageStore.tabGroups = [
+        { id: 1, date: '2026-08-21', tabs: [
+          { title: 'Old', url: 'https://old.com' },
+          { title: 'Already there', url: 'https://new.com' },
+        ] },
+      ];
+      const res = await applyBatchRedirects([{ oldUrl: 'https://old.com', newUrl: 'https://new.com' }]);
+      expect(res).toEqual({ updatedCount: 1, affectedGroupsCount: 1 });
+      expect(mockStorageStore.tabGroups[0].tabs).toEqual([{ title: 'Already there', url: 'https://new.com' }]);
+      expect(mockStorageStore._backupSnapshots).toHaveLength(1);
     });
   });
 });

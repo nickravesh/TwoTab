@@ -509,6 +509,51 @@ export async function updateGroups(
   });
 }
 
+export interface LibraryState {
+  tabGroups: TabGroup[];
+  archivedGroups: TabGroup[];
+}
+
+export interface LibraryUpdate<R> {
+  /** Lists to write. Omitted lists are left untouched. */
+  next: Partial<LibraryState>;
+  /** Value returned to the caller. */
+  result: R;
+}
+
+/**
+ * The single primitive for bulk library mutations (tools, reorganiser, ...).
+ *
+ * Inside one storage-queue operation it:
+ *   1. reads the CURRENT active and archived lists (never a stale UI copy),
+ *   2. runs `transform` — returning `null` aborts without writing,
+ *   3. optionally writes a rolling safety snapshot of the pre-change state,
+ *   4. writes the changed lists in a single atomic `set`.
+ */
+export async function updateLibrary<R>(
+  transform: (state: LibraryState) => LibraryUpdate<R> | null,
+  options: { snapshot?: boolean } = {}
+): Promise<R | null> {
+  return storageQueue.enqueue(async () => {
+    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+    const state: LibraryState = {
+      tabGroups: normaliseGroupList(data.tabGroups),
+      archivedGroups: normaliseGroupList(data.archivedGroups),
+    };
+    const update = transform(state);
+    if (update === null) return null;
+
+    if (options.snapshot) {
+      await writeRollingSnapshotUnlocked({ force: true });
+    }
+    const write: Record<string, TabGroup[]> = {};
+    if (update.next.tabGroups) write.tabGroups = update.next.tabGroups;
+    if (update.next.archivedGroups) write.archivedGroups = update.next.archivedGroups;
+    if (Object.keys(write).length > 0) await safeStorageSet(write);
+    return update.result;
+  });
+}
+
 /** Removes a group from the active list only. */
 export async function deleteGroup(id: number): Promise<void> {
   return storageQueue.enqueue(async () => {

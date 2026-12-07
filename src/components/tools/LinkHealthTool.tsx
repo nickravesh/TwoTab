@@ -85,7 +85,9 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
   // Action / Confirmation States
   const [confirmAction, setConfirmAction] = useState<'update_redirects' | 'quarantine_broken' | 'purge_broken' | null>(null);
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const setActionSuccessMessage = (text: string | null) => setActionNotice(text ? { tone: 'success', text } : null);
+  const setActionErrorMessage = (text: string) => setActionNotice({ tone: 'error', text });
 
   // Collect all unique checkable tabs with their metadata
   const allLibraryTabs = useMemo(() => {
@@ -352,6 +354,8 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
       handleStartScan(false);
     } catch (e: any) {
       console.error('[TwoTab] Error updating batch redirects:', e);
+      setConfirmAction(null);
+      setActionErrorMessage(`Could not update redirected URLs: ${e?.message || 'unknown error'}. Nothing was changed.`);
     } finally {
       setIsPerformingAction(false);
     }
@@ -363,12 +367,14 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     try {
       const brokenUrls = brokenItems.map((r) => r.url);
       const res = await quarantineBrokenLinks(brokenUrls);
-      setActionSuccessMessage(`Quarantined ${res.quarantinedCount} dead ${res.quarantinedCount === 1 ? 'link' : 'links'} into an isolated archive group.`);
+      setActionSuccessMessage(`Moved ${res.quarantinedCount} dead ${res.quarantinedCount === 1 ? 'link' : 'links'} into a "Broken Links Archive" group in your Archive.`);
       setConfirmAction(null);
       if (onDataMutated) onDataMutated();
       handleStartScan(false);
     } catch (e: any) {
       console.error('[TwoTab] Error quarantining broken links:', e);
+      setConfirmAction(null);
+      setActionErrorMessage(`Could not quarantine dead links: ${e?.message || 'unknown error'}. Nothing was changed.`);
     } finally {
       setIsPerformingAction(false);
     }
@@ -386,6 +392,27 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
       handleStartScan(false);
     } catch (e: any) {
       console.error('[TwoTab] Error purging broken links:', e);
+      setConfirmAction(null);
+      setActionErrorMessage(`Could not delete dead links: ${e?.message || 'unknown error'}. Nothing was changed.`);
+    } finally {
+      setIsPerformingAction(false);
+    }
+  };
+
+  const handleSingleRedirect = async (oldUrl: string, newUrl: string) => {
+    setIsPerformingAction(true);
+    try {
+      const res = await applyBatchRedirects([{ oldUrl, newUrl }]);
+      setActionSuccessMessage(
+        res.updatedCount > 0
+          ? `Updated ${res.updatedCount} ${res.updatedCount === 1 ? 'tab' : 'tabs'} to the new address.`
+          : 'That link is no longer in your active groups.'
+      );
+      if (onDataMutated) onDataMutated();
+      handleStartScan(false);
+    } catch (e: any) {
+      console.error('[TwoTab] Error updating redirect:', e);
+      setActionErrorMessage(`Could not update the link: ${e?.message || 'unknown error'}.`);
     } finally {
       setIsPerformingAction(false);
     }
@@ -704,17 +731,24 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
         </CardHeader>
 
         {/* Action Success Alert Banner */}
-        {actionSuccessMessage && (
-          <div className="shrink-0 px-5 py-2.5 bg-emerald-500/15 border-b border-emerald-500/30 flex items-center justify-between text-xs text-emerald-300">
+        {actionNotice && (
+          <div
+            role={actionNotice.tone === 'error' ? 'alert' : 'status'}
+            className={`shrink-0 px-5 py-2.5 border-b flex items-center justify-between text-xs ${
+              actionNotice.tone === 'error'
+                ? 'bg-destructive/10 border-destructive/30 text-destructive'
+                : 'bg-success/15 border-success/30 text-success'
+            }`}
+          >
             <span className="flex items-center gap-2 font-medium">
-              <Check className="w-4 h-4 text-emerald-400" />
-              {actionSuccessMessage}
+              {actionNotice.tone === 'error' ? <AlertTriangle className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+              {actionNotice.text}
             </span>
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setActionSuccessMessage(null)}
-              className="h-6 px-1.5 text-xs text-emerald-400 hover:bg-emerald-500/20"
+              onClick={() => setActionNotice(null)}
+              className="h-6 px-1.5 text-xs hover:bg-muted"
             >
               Dismiss
             </Button>
@@ -866,14 +900,9 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                     {item.status === 'redirected' && item.finalUrl && (
                       <Button
                         size="sm"
-                        onClick={() =>
-                          applyBatchRedirects([{ oldUrl: item.url, newUrl: item.finalUrl! }]).then(
-                            () => {
-                              if (onDataMutated) onDataMutated();
-                              handleStartScan(false);
-                            }
-                          )
-                        }
+                        disabled={isPerformingAction}
+                        onClick={() => handleSingleRedirect(item.url, item.finalUrl!)}
+                        title={`Replace the saved URL with ${item.finalUrl}`}
                         className="h-7 px-2 text-[11px] gap-1 bg-blue-600 hover:bg-blue-500 text-white font-medium"
                       >
                         Update
@@ -894,7 +923,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-muted-foreground">
-              Evaluations cached for 7 days
+              Results cached for 7 days (timeouts and rate limits: 6 hours)
             </span>
           </div>
         </CardFooter>
@@ -916,7 +945,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               {confirmAction === 'update_redirects' &&
                 `This will replace ${redirectItems.length} old ${redirectItems.length === 1 ? 'URL' : 'URLs'} with their destination targets across all your saved tab groups.`}
               {confirmAction === 'quarantine_broken' &&
-                `This will move ${brokenItems.length} broken (404/410) ${brokenItems.length === 1 ? 'tab' : 'tabs'} out of their current groups and gather them into a new 'Broken Links Archive' collection.`}
+                `This will move ${brokenItems.length} broken (404/410) ${brokenItems.length === 1 ? 'tab' : 'tabs'} out of their current groups into a new 'Broken Links Archive' group in your Archive.`}
               {confirmAction === 'purge_broken' &&
                 `This will permanently delete ${brokenItems.length} broken ${brokenItems.length === 1 ? 'tab' : 'tabs'} from your TwoTab library.`}
             </DialogDescription>

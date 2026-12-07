@@ -276,6 +276,35 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     });
   });
 
+  it('shows an error banner when a batch action fails', async () => {
+    vi.spyOn(linkHealthLib, 'quarantineBrokenLinks').mockRejectedValue(new Error('Storage write failed'));
+
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Quarantine 1 Dead/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Quarantine 1 Dead/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Quarantine \(1\)/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Could not quarantine dead links: Storage write failed');
+  });
+
+  it('single redirect Update reports the result', async () => {
+    const spy = vi.spyOn(linkHealthLib, 'applyBatchRedirects').mockResolvedValue({ updatedCount: 1, affectedGroupsCount: 1 });
+
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    const updateBtn = await screen.findByRole('button', { name: /^Update$/ });
+    fireEvent.click(updateBtn);
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledWith([{ oldUrl: 'https://example.com/old-path', newUrl: 'https://example.com/new-path' }]);
+    });
+    expect((await screen.findByRole('status')).textContent).toContain('Updated 1 tab to the new address.');
+  });
+
   it('executes purge dead links with confirmation modal', async () => {
     const onDataMutated = vi.fn();
     const purgeSpy = vi.spyOn(linkHealthLib, 'purgeBrokenLinks').mockResolvedValue({

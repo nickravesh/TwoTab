@@ -1,8 +1,7 @@
 import {
-  getGroups,
-  saveGroups,
   safeStorageSet,
-  createRollingBackup,
+  updateLibrary,
+  generateUniqueGroupId,
   type TabGroup,
   type Tab,
 } from './storage';
@@ -42,7 +41,9 @@ export interface HealthScanProgress {
 }
 
 export const LINK_HEALTH_CACHE_KEY = 'twotab_link_health_cache';
-export const LINK_HEALTH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 Days TTL
+export const LINK_HEALTH_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days for definitive results
+/** Transient results (timeouts, 5xx, rate limits) are re-checked much sooner. */
+export const LINK_HEALTH_TRANSIENT_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 export const LINK_HEALTH_SCAN_STATE_KEY = 'twotab_link_health_scan_state';
 
 export interface LinkHealthScanState {
@@ -110,11 +111,11 @@ export async function getLinkHealthCache(): Promise<Record<string, LinkHealthRes
     const now = Date.now();
     const validCache: Record<string, LinkHealthResult> = {};
 
-    // Filter out expired items
+    // Filter out expired items (transient failures expire sooner)
     for (const [url, item] of Object.entries(rawCache as Record<string, LinkHealthResult>)) {
       if (item && item.checkedAt) {
         const itemTime = new Date(item.checkedAt).getTime();
-        if (now - itemTime < LINK_HEALTH_CACHE_TTL_MS) {
+        if (now - itemTime < getCacheTtlForResult(item)) {
           validCache[url] = item;
         }
       }
@@ -124,6 +125,17 @@ export async function getLinkHealthCache(): Promise<Record<string, LinkHealthRes
     console.warn('[TwoTab LinkHealth] Failed to load health cache:', e);
     return {};
   }
+}
+
+/**
+ * How long a result may be reused. Healthy, redirected, broken and auth-gated
+ * (401/403) results are stable; unreachable results and rate limits (429) are
+ * usually temporary, so they expire after a few hours.
+ */
+export function getCacheTtlForResult(result: Pick<LinkHealthResult, 'status' | 'statusCode'>): number {
+  if (result.status === 'unreachable') return LINK_HEALTH_TRANSIENT_TTL_MS;
+  if (result.status === 'protected' && result.statusCode === 429) return LINK_HEALTH_TRANSIENT_TTL_MS;
+  return LINK_HEALTH_CACHE_TTL_MS;
 }
 
 export async function saveLinkHealthCache(cache: Record<string, LinkHealthResult>): Promise<void> {
@@ -382,6 +394,27 @@ export async function checkSingleUrl(
   }
 }
 
+const AUTH_HOST_PREFIXES = ['login.', 'signin.', 'accounts.', 'account.', 'auth.', 'sso.', 'id.', 'idp.'];
+const AUTH_PATH_PATTERN =
+  /(?:^|\/)(?:login|log-in|log_in|signin|sign-in|sign_in|logon|auth|authorize|oauth2?|sso|saml|cas)(?:\/|$|\.|\?)/i;
+
+/**
+ * True when a redirect lands on a sign-in page (e.g. a members-only article
+ * redirecting to /login?next=...). Such pages are alive but gated, and must not
+ * be offered as a "redirect" to rewrite the saved URL to.
+ */
+export function isAuthRedirect(originalUrl: string, finalUrl: string): boolean {
+  try {
+    const original = new URL(originalUrl);
+    const final = new URL(finalUrl);
+    if (AUTH_PATH_PATTERN.test(original.pathname)) return false; // the saved URL was a login page itself
+    const host = final.hostname.toLowerCase();
+    return AUTH_HOST_PREFIXES.some((p) => host.startsWith(p)) || AUTH_PATH_PATTERN.test(final.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function evaluateResponse(
   originalUrl: string,
   response: Response,
@@ -394,6 +427,17 @@ function evaluateResponse(
   const normOriginal = normalizeUrlForCompare(originalUrl);
   const normFinal = normalizeUrlForCompare(finalUrl);
   const hasRedirected = normOriginal !== normFinal && Boolean(finalUrl);
+
+  if (hasRedirected && (response.ok || statusCode < 400) && isAuthRedirect(originalUrl, finalUrl)) {
+    return {
+      url: originalUrl,
+      status: 'protected',
+      statusCode,
+      finalUrl,
+      error: 'Redirects to a sign-in page',
+      checkedAt,
+    };
+  }
 
   if (hasRedirected && (response.ok || statusCode < 400)) {
     return {
@@ -640,9 +684,20 @@ export class HealthScanController {
   public resume(): void {
     this.isPaused = false;
     this.isWaitingForNetwork = false;
+    if (this.networkCheckInterval) {
+      clearInterval(this.networkCheckInterval);
+      this.networkCheckInterval = null;
+    }
     this.limiter.resume();
-    const resolvers = [...this.pauseResolvers];
+    // Wake workers blocked on either gate. Workers that are still offline will
+    // detect it again and re-enter the network wait.
+    this.releaseWaiters();
+  }
+
+  private releaseWaiters(): void {
+    const resolvers = [...this.pauseResolvers, ...this.networkResolvers];
     this.pauseResolvers = [];
+    this.networkResolvers = [];
     resolvers.forEach((r) => r());
   }
 
@@ -743,10 +798,12 @@ export class HealthScanController {
     }
 
     const startTime = Date.now();
+    const cachedCount = checked;
 
     const reportProgress = (currentRes: LinkHealthResult) => {
       const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
-      const velocity = Number((checked / elapsedSec).toFixed(1));
+      // Links per second actually checked (cache hits are not network work).
+      const velocity = Number(((checked - cachedCount) / elapsedSec).toFixed(1));
       onProgress(
         {
           total,
@@ -796,15 +853,19 @@ export class HealthScanController {
         const url = pendingUrls.shift();
         if (!url) break;
 
-        const abortCtrl = new AbortController();
-        this.activeAbortControllers.add(abortCtrl);
-
         try {
-          const res = await this.limiter.enqueue(url, () =>
-            checkSingleUrl(url, options?.timeoutMs || 8000, abortCtrl.signal)
-          );
-
-          this.activeAbortControllers.delete(abortCtrl);
+          // The abort controller is created when the request actually starts.
+          // A request that was still waiting for per-host capacity when the
+          // user paused must not inherit an already-aborted signal.
+          const res = await this.limiter.enqueue(url, async () => {
+            const abortCtrl = new AbortController();
+            this.activeAbortControllers.add(abortCtrl);
+            try {
+              return await checkSingleUrl(url, options?.timeoutMs || 8000, abortCtrl.signal);
+            } finally {
+              this.activeAbortControllers.delete(abortCtrl);
+            }
+          });
 
           if (this.isCancelled) break;
           if (this.isPaused) {
@@ -823,12 +884,12 @@ export class HealthScanController {
             saveLinkHealthCache(results).catch(() => {});
           }
         } catch (err: any) {
-          this.activeAbortControllers.delete(abortCtrl);
-
           if (this.isCancelled) break;
 
-          if (this.isPaused) {
-            // Request was aborted by user clicking Pause: Push back to pendingUrls
+          // checkSingleUrl only rethrows an AbortError when the scan itself
+          // aborted the request (pause or network wait) — never for a site
+          // timeout — so the URL is re-queued rather than recorded as failed.
+          if (this.isPaused || err?.name === 'AbortError') {
             pendingUrls.unshift(url);
             continue;
           }
@@ -933,169 +994,144 @@ export class HealthScanController {
 // =============================================================================
 
 /**
- * Updates all instances of redirected URLs across all saved groups.
+ * Rewrites saved URLs that redirect to their final destination, across all
+ * active groups. Reads fresh storage inside the storage queue and snapshots
+ * first. If a group already contains the destination URL, the outdated tab is
+ * dropped instead of creating a duplicate.
  */
 export async function applyBatchRedirects(
   redirects: Array<{ oldUrl: string; newUrl: string }>
 ): Promise<{ updatedCount: number; affectedGroupsCount: number }> {
-  if (!redirects || redirects.length === 0) {
-    return { updatedCount: 0, affectedGroupsCount: 0 };
-  }
-
-  // 1. Create rolling backup snapshot for 100% undo safety
-  await createRollingBackup();
-
-  const groups = await getGroups();
+  const empty = { updatedCount: 0, affectedGroupsCount: 0 };
   const redirectMap = new Map<string, string>();
-  for (const r of redirects) {
-    if (r.oldUrl && r.newUrl && r.oldUrl !== r.newUrl) {
-      redirectMap.set(r.oldUrl, r.newUrl);
-    }
+  for (const r of redirects || []) {
+    if (r.oldUrl && r.newUrl && r.oldUrl !== r.newUrl) redirectMap.set(r.oldUrl, r.newUrl);
   }
+  if (redirectMap.size === 0) return empty;
 
-  let updatedCount = 0;
-  let affectedGroupsCount = 0;
+  const outcome = await updateLibrary(({ tabGroups }) => {
+    let updatedCount = 0;
+    let affectedGroupsCount = 0;
 
-  const updatedGroups: TabGroup[] = groups.map((g) => {
-    let groupChanged = false;
-    const newTabs = g.tabs.map((t) => {
-      if (t.url && redirectMap.has(t.url)) {
-        const replacement = redirectMap.get(t.url)!;
+    const next = tabGroups.map((g) => {
+      if (!g.tabs.some((t) => redirectMap.has(t.url))) return g;
+      affectedGroupsCount++;
+      const seen = new Set(g.tabs.filter((t) => !redirectMap.has(t.url)).map((t) => t.url));
+      const tabs: Tab[] = [];
+      for (const t of g.tabs) {
+        const replacement = redirectMap.get(t.url);
+        if (!replacement) {
+          tabs.push(t);
+          continue;
+        }
         updatedCount++;
-        groupChanged = true;
-        return { ...t, url: replacement };
+        if (seen.has(replacement)) continue;
+        seen.add(replacement);
+        tabs.push({ ...t, url: replacement });
       }
-      return t;
+      return { ...g, tabs };
     });
 
-    if (groupChanged) {
-      affectedGroupsCount++;
-      return { ...g, tabs: newTabs };
-    }
-    return g;
-  });
+    if (updatedCount === 0) return null;
+    return { next: { tabGroups: next }, result: { updatedCount, affectedGroupsCount } };
+  }, { snapshot: true });
 
-  if (updatedCount > 0) {
-    await saveGroups(updatedGroups);
+  if (!outcome) return empty;
 
-    // Update local health cache to reflect the new URLs
-    const cache = await getLinkHealthCache();
-    for (const [oldUrl, newUrl] of redirectMap.entries()) {
-      if (cache[oldUrl]) {
-        delete cache[oldUrl];
-        cache[newUrl] = {
-          url: newUrl,
-          status: 'healthy',
-          statusCode: 200,
-          checkedAt: new Date().toISOString(),
-        };
-      }
-    }
-    await saveLinkHealthCache(cache);
+  // Carry the verified result over to the new URL: the scan saw the final
+  // destination answer with a non-error status.
+  const cache = await getLinkHealthCache();
+  for (const [oldUrl, newUrl] of redirectMap.entries()) {
+    const previous = cache[oldUrl];
+    if (!previous) continue;
+    delete cache[oldUrl];
+    cache[newUrl] = {
+      url: newUrl,
+      status: 'healthy',
+      statusCode: previous.statusCode && previous.statusCode < 400 ? previous.statusCode : 200,
+      checkedAt: previous.checkedAt,
+    };
   }
+  await saveLinkHealthCache(cache);
 
-  return { updatedCount, affectedGroupsCount };
+  return outcome;
 }
 
 /**
- * Moves all broken tabs out of their current groups and consolidates them into a new quarantine group.
+ * Moves every broken tab out of the active groups into a new group in the
+ * ARCHIVE named "Broken Links Archive (<date>)". Snapshots first.
  */
 export async function quarantineBrokenLinks(
   brokenUrls: string[],
   quarantineTitle?: string
 ): Promise<{ quarantinedCount: number; newGroupId: number | null }> {
-  if (!brokenUrls || brokenUrls.length === 0) {
-    return { quarantinedCount: 0, newGroupId: null };
-  }
-
-  await createRollingBackup();
-
-  const groups = await getGroups();
+  const empty = { quarantinedCount: 0, newGroupId: null };
+  if (!brokenUrls || brokenUrls.length === 0) return empty;
   const brokenSet = new Set(brokenUrls);
-  const quarantinedTabs: Tab[] = [];
-  const updatedGroups: TabGroup[] = [];
 
-  for (const g of groups) {
-    const remainingTabs: Tab[] = [];
-    for (const t of g.tabs) {
-      if (t.url && brokenSet.has(t.url)) {
-        quarantinedTabs.push(t);
-      } else {
-        remainingTabs.push(t);
-      }
+  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+    const quarantinedTabs: Tab[] = [];
+    const remainingGroups: TabGroup[] = [];
+    for (const g of tabGroups) {
+      const remainingTabs = g.tabs.filter((t) => {
+        if (t.url && brokenSet.has(t.url)) {
+          quarantinedTabs.push(t);
+          return false;
+        }
+        return true;
+      });
+      if (remainingTabs.length > 0) remainingGroups.push({ ...g, tabs: remainingTabs });
     }
-    // Only keep group if it still has tabs
-    if (remainingTabs.length > 0) {
-      updatedGroups.push({ ...g, tabs: remainingTabs });
-    }
-  }
+    if (quarantinedTabs.length === 0) return null;
 
-  if (quarantinedTabs.length === 0) {
-    return { quarantinedCount: 0, newGroupId: null };
-  }
+    const now = new Date();
+    const dateStr = now.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const newGroupId = generateUniqueGroupId([...tabGroups, ...archivedGroups].map((g) => g.id));
+    const quarantineGroup: TabGroup = {
+      id: newGroupId,
+      date: now.toISOString(),
+      name: quarantineTitle || `Broken Links Archive (${dateStr})`,
+      color: 'red',
+      tabs: quarantinedTabs,
+    };
 
-  const now = new Date();
-  const dateStr = now.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const newGroupId = Date.now() + Math.floor(Math.random() * 1000);
+    return {
+      next: { tabGroups: remainingGroups, archivedGroups: [quarantineGroup, ...archivedGroups] },
+      result: { quarantinedCount: quarantinedTabs.length, newGroupId },
+    };
+  }, { snapshot: true });
 
-  const quarantineGroup: TabGroup = {
-    id: newGroupId,
-    date: now.toISOString(),
-    name: quarantineTitle || `Broken Links Archive (${dateStr})`,
-    color: 'red',
-    tabs: quarantinedTabs,
-  };
-
-  updatedGroups.unshift(quarantineGroup);
-  await saveGroups(updatedGroups);
-
-  return { quarantinedCount: quarantinedTabs.length, newGroupId };
+  return outcome ?? empty;
 }
 
 /**
- * Permanently removes all broken tabs from all groups.
+ * Permanently removes all broken tabs from the active groups. Snapshots first.
  */
 export async function purgeBrokenLinks(
   brokenUrls: string[]
 ): Promise<{ purgedCount: number; affectedGroupsCount: number }> {
-  if (!brokenUrls || brokenUrls.length === 0) {
-    return { purgedCount: 0, affectedGroupsCount: 0 };
-  }
-
-  await createRollingBackup();
-
-  const groups = await getGroups();
+  const empty = { purgedCount: 0, affectedGroupsCount: 0 };
+  if (!brokenUrls || brokenUrls.length === 0) return empty;
   const brokenSet = new Set(brokenUrls);
-  let purgedCount = 0;
-  let affectedGroupsCount = 0;
 
-  const updatedGroups: TabGroup[] = [];
-
-  for (const g of groups) {
-    let groupChanged = false;
-    const remainingTabs: Tab[] = [];
-    for (const t of g.tabs) {
-      if (t.url && brokenSet.has(t.url)) {
-        purgedCount++;
-        groupChanged = true;
-      } else {
-        remainingTabs.push(t);
+  const outcome = await updateLibrary(({ tabGroups }) => {
+    let purgedCount = 0;
+    let affectedGroupsCount = 0;
+    const next: TabGroup[] = [];
+    for (const g of tabGroups) {
+      const remainingTabs = g.tabs.filter((t) => !(t.url && brokenSet.has(t.url)));
+      const removed = g.tabs.length - remainingTabs.length;
+      if (removed > 0) {
+        purgedCount += removed;
+        affectedGroupsCount++;
       }
+      if (remainingTabs.length > 0) next.push(removed > 0 ? { ...g, tabs: remainingTabs } : g);
     }
-    if (groupChanged) {
-      affectedGroupsCount++;
-    }
-    // Only keep non-empty groups
-    if (remainingTabs.length > 0) {
-      updatedGroups.push({ ...g, tabs: remainingTabs });
-    }
-  }
+    if (purgedCount === 0) return null;
+    return { next: { tabGroups: next }, result: { purgedCount, affectedGroupsCount } };
+  }, { snapshot: true });
 
-  if (purgedCount > 0) {
-    await saveGroups(updatedGroups);
-  }
-
-  return { purgedCount, affectedGroupsCount };
+  return outcome ?? empty;
 }
 
 /**
