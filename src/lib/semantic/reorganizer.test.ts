@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { setupMockChromeStorage, MockLocalStorage } from '../../../tests/e2e/semantic/harness/mockStorage';
+import { installChromeMock, type MemoryStorageArea } from '../../../tests/helpers/chromeMock';
 import {
   applyReorganization,
   rollbackReorganization,
@@ -9,7 +9,7 @@ import type { TabGroup } from '../storage';
 import { getRollingBackupSnapshots } from '../storage';
 
 describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
-  let mockStorage: MockLocalStorage;
+  let mockStorage: MemoryStorageArea;
 
   const initialGroups: TabGroup[] = [
     {
@@ -32,10 +32,9 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
   ];
 
   beforeEach(() => {
-    mockStorage = setupMockChromeStorage({
-      tabGroups: initialGroups,
-      archivedGroups: [],
-    });
+    mockStorage = installChromeMock({
+      local: { tabGroups: initialGroups, archivedGroups: [] },
+    }).local;
   });
 
   it('creates rolling backup before applying reorganization', async () => {
@@ -80,7 +79,7 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     const res = await applyReorganization(plan);
     expect(res.success).toBe(true);
 
-    const stored = mockStorage.getTabGroups();
+    const stored = mockStorage.tabGroups;
     expect(stored.some((g) => g.name === 'Clean Django')).toBe(true);
     expect(stored.some((g) => g.name === 'Untouched Work')).toBe(true);
     expect(stored.some((g) => g.id === 101)).toBe(false); // Original targeted group replaced
@@ -110,7 +109,7 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     const res = await applyReorganization(plan);
     expect(res.success).toBe(true);
 
-    const stored = mockStorage.getTabGroups();
+    const stored = mockStorage.tabGroups;
     for (const group of stored) {
       for (const tab of group.tabs) {
         expect(tab.title).toBeTruthy();
@@ -129,11 +128,11 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
 
     const res = await applyReorganization(plan);
     expect(res.success).toBe(true);
-    expect(mockStorage.getTabGroups()).toHaveLength(1); // Only untouched group remains
+    expect(mockStorage.tabGroups).toHaveLength(1); // Only untouched group remains
 
     const rolledBack = await rollbackReorganization(res.snapshotTimestamp);
     expect(rolledBack).toBe(true);
-    expect(mockStorage.getTabGroups()).toHaveLength(2); // Restored original 2 groups!
+    expect(mockStorage.tabGroups).toHaveLength(2); // Restored original 2 groups!
   });
 
   it('refuses to apply when a scanned group changed since the scan', async () => {

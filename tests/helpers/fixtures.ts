@@ -262,26 +262,27 @@ export const BOUNDARY_TABS: Record<string, Tab> = {
 // 9. Full Realistic Library Fixture
 // ---------------------------------------------------------------------------
 export function createRealisticTabGroups(): TabGroup[] {
+  // Fixed dates keep the fixture deterministic.
   return [
     {
-      id: 'group-dev-work',
+      id: 1001,
       name: 'Development & Research',
       color: 'blue',
-      createdDate: Date.now() - 3600000 * 24,
+      date: '2026-01-10T09:00:00.000Z',
       tabs: [...PYTHON_TABS.slice(0, 3), ...REACT_TABS.slice(0, 3)],
     },
     {
-      id: 'group-ai-ml',
+      id: 1002,
       name: 'AI & Machine Learning',
       color: 'purple',
-      createdDate: Date.now() - 3600000 * 12,
+      date: '2026-01-11T09:00:00.000Z',
       tabs: [...MACHINE_LEARNING_TABS.slice(0, 4)],
     },
     {
-      id: 'group-weekend',
+      id: 1003,
       name: 'Weekend Cooking & Shopping',
       color: 'green',
-      createdDate: Date.now() - 3600000 * 6,
+      date: '2026-01-12T09:00:00.000Z',
       tabs: [...RECIPES_TABS.slice(0, 3), ...SHOPPING_TABS.slice(0, 3)],
     },
   ];

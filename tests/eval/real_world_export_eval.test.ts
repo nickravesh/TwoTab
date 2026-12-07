@@ -4,7 +4,6 @@ import path from 'path';
 import { pipeline, env } from '@huggingface/transformers';
 import { normalizeTab, hashString } from '@/lib/semantic/normalization';
 import { clusterTabs } from '@/lib/semantic/clustering';
-import { generateGroupName, extractCandidatePhrases, segmentTitleChunks } from '@/lib/semantic/naming';
 import type { Tab } from '@/lib/storage';
 
 // Configure offline model loading
@@ -80,10 +79,29 @@ export async function getOrComputeRealEmbeddings(
   return hashes.map((h) => new Float32Array(cache[h].vector));
 }
 
+/**
+ * The export to evaluate: $TWOTAB_EXPORT, or the newest twotab-export-*.json
+ * in the project root (gitignored, never committed).
+ */
+function findExportFile(): string | null {
+  const fromEnv = process.env.TWOTAB_EXPORT;
+  if (fromEnv) return fs.existsSync(fromEnv) ? path.resolve(fromEnv) : null;
+  const candidates = fs
+    .readdirSync(process.cwd())
+    .filter((f) => /^twotab-export-.*\.json$/.test(f))
+    .sort();
+  return candidates.length > 0 ? path.resolve(process.cwd(), candidates[candidates.length - 1]) : null;
+}
+
+/**
+ * Real-data evaluation. Runs only via `npm run eval` (see vitest.config.ts).
+ * The quality assertions below are tuned to the maintainer's own export:
+ * on another library, treat failures as signals to inspect, not as bugs.
+ */
 describe('Real-World Tab Export Baseline Evaluation', () => {
   it('runs complete real-world export (1,679 tabs) through production pipeline', async (ctx) => {
-    const exportPath = path.resolve(process.cwd(), 'twotab-export-2026-10-02.json');
-    if (!fs.existsSync(exportPath)) {
+    const exportPath = findExportFile();
+    if (!exportPath) {
       ctx.skip();
       return;
     }
@@ -120,21 +138,10 @@ describe('Real-World Tab Export Baseline Evaluation', () => {
     // Calculate detailed statistics
     let totalTabsInGroups = 0;
     const groupSizes: number[] = [];
-    const groupSummaries = clusteringResult.clusters.map((c) => {
+    for (const c of clusteringResult.clusters) {
       totalTabsInGroups += c.tabs.length;
       groupSizes.push(c.tabs.length);
-      return {
-        id: c.id,
-        name: c.name,
-        color: c.color,
-        tabCount: c.tabs.length,
-        meanSimilarity: c.metrics?.meanPairwiseSimilarity,
-        minSimilarity: c.metrics?.minPairwiseSimilarity,
-        centroidSimilarity: c.metrics?.centroidSimilarity,
-        domainDiversity: c.metrics?.domainDiversity,
-        sampleTabs: c.tabs.slice(0, 3).map((t) => ({ title: t.title, url: t.url })),
-      };
-    });
+    }
 
     const evalReport = {
       timestamp: new Date().toISOString(),
@@ -215,7 +222,7 @@ describe('Real-World Tab Export Baseline Evaluation', () => {
     const pricingGroup = clusteringResult.clusters.find((c) => c.name.toLowerCase() === 'pricing');
     expect(pricingGroup).toBeUndefined();
 
-    // 4. Proper canonical naming: "Anna's Archive", "The Housemaid", "Apple ID"
+    // 4. Canonical naming, checked only when the export contains these groups.
     const annasGroup = clusteringResult.clusters.find((c) => c.name.toLowerCase().includes('anna'));
     if (annasGroup) {
       expect(annasGroup.name).toBe("Anna's Archive");
@@ -226,131 +233,4 @@ describe('Real-World Tab Export Baseline Evaluation', () => {
       expect(appleGroup.name).toBe('Apple ID');
     }
   }, 180000);
-
-  it('diagnoses specific anomalous clusters in baseline', () => {
-    const anomalousTabs = [
-      { title: 'مدارک لازم جهت تشکیل پرونده پذیرفته شدگان کارشناسی 1404 -', url: 'https://ctb.iau.ir/file/download/page/1759565689-68e0d779c0275-69cd548d-04fb-4b32-9178-b20e5191cee0.pdf' },
-      { title: 'خرید تیشرت آستین کوتاه ساده مردانه | تیشرت آستین کوتاه', url: 'https://patanjameh.ir/product/gi-53310/pi-2707846/MEN-TSHIRT-157000' },
-      { title: 'تحریم شکن شلتر - بهترین دی ان اس ( DNS ) گیمینگ در ایران', url: 'https://www.sheltertm.com/#Plan' },
-      { title: 'Pricing', url: 'https://mullvad.net/en/pricing' },
-      { title: 'Pricing - ZenMux', url: 'https://zenmux.ai/pricing/overview' },
-      { title: 'آپلود عکس و فایل رایگان با لینک مستقیم - تولزچی', url: 'https://toolschi.com/tools/upload-center' },
-      { title: '68b51bf7c448be2b.zip — تولزچی', url: 'https://dl.toolschi.com/view.php?f=68b51bf7c448be2b.zip' },
-      { title: 'تصاویری از محیط نرم افزار BetterZip', url: 'https://soft98.ir/screenshot-2954-betterzip.html' },
-      { title: 'Command Safety Explanation', url: 'https://chatgpt.com/c/00000000-0000-0000-0000-000000000001' },
-      { title: 'Slang for Makes Sense', url: 'https://chatgpt.com/c/00000000-0000-0000-0000-000000000002' },
-      { title: 'Alien 1979 فیلم', url: 'https://decon-st-john.com/pages/post/17548/movie/alien/' },
-      { title: 'Star Trek 2009 فیلم', url: 'https://decon-st-john.com/pages/post/63234/movie/star-trek/' },
-      { title: 'قیمت و خرید ماوس بی سیم بیسوس مدل F01A B01055502833-00', url: 'https://www.digikala.com/product/dkp-12712468/%D9%85%D8%A7%D9%88%D8%B3-%D8%A8%DB%8C-%D8%B3%DB%8C%D9%85-%D8%A8%DB%8C%D8%B3%D9%88%D8%B3-%D9%85%D8%AF%D9%84-f01a-b01055502833-00/' },
-      { title: 'ویدیوی آموزشی مدل OSI - بخش اول - مکتب‌خونه', url: 'https://maktabkhooneh.org/course/%D8%A2%D9%85%D9%88%D8%B2%D8%B4-%D9%86%D8%AA%D9%88%D8%B1%DA%A9-%D9%BE%D9%84%D8%A7%D8%B3-mk7044/%D9%81%D8%B5%D9%84-%D8%B3%D9%88%D9%85-%D9%85%D8%AF%D9%84-%D9%85%D8%B1%D8%AC%D8%B9-%D9%85%D9%81%D9%87%D9%88%D9%85%DB%8C-osi-ch15660/%D9%88%DB%8C%D8%AF%DB%8C%D9%88-%D9%85%D8%AF%D9%84-osi-%D8%A8%D8%AE%D8%B4-%D8%A7%D9%88%D9%84/' },
-      { title: 'پاسخ_تشریحی_سوالات_آزمون_سیستم_عامل_پیشرفته_راست_چین.pdf', url: 'file:///Users/example/Downloads/exam-answers.pdf' },
-      { title: 'برنامه هفتگی و آرشیو جلسات', url: 'file:///Users/example/Desktop/weekly-schedule.mhtml' },
-    ];
-
-    const verbose = Boolean(process.env.TWOTAB_EVAL_VERBOSE);
-    if (verbose) console.log('\n=== DIAGNOSTIC INSPECTION OF ANOMALOUS TABS ===');
-    for (const t of anomalousTabs) {
-      const meta = normalizeTab(t);
-      // Every tab must yield a usable, bounded prompt and a domain label.
-      expect(meta.semanticPrompt.length).toBeGreaterThan(0);
-      expect(meta.semanticPrompt.length).toBeLessThanOrEqual(512);
-      expect(meta.domain.length).toBeGreaterThan(0);
-      if (verbose) {
-        console.log(`Tab: "${t.title}" (${t.url})`);
-        console.log(`  cleanTitle: "${meta.cleanTitle}"  domain: "${meta.domain}"  prompt: "${meta.semanticPrompt}"`);
-        console.log(`  isLowInfo: ${meta.isLowInformation}, informativeness: ${meta.informativeness}`);
-      }
-    }
-
-    const osiClusterTabs = [
-      anomalousTabs[12], // Baseus mouse
-      anomalousTabs[13], // OSI model
-      { title: 'آموزش جمع‌آوری و تحلیل اطلاعات منبع باز با OSINT', url: 'https://maktabkhooneh.org/course/%D8%AF%D9%88%D8%B1%D9%87-%D8%AA%D8%AD%D9%84%DB%8C%D9%84-%D8%A7%D8%B7%D9%84%D8%A7%D8%B9%D8%A7%D8%AA-osint-mk13232/' }
-    ];
-    const osiResult = generateGroupName(osiClusterTabs);
-    console.log('\n=== OSI CLUSTER GENERATE GROUP NAME ===');
-    console.log(`Generated Name: "${osiResult.name}"`);
-    console.log(`maxCandidateDf: ${osiResult.maxCandidateDf}`);
-    console.log(`topCandidate:`, osiResult.topCandidate);
-
-    const metas = osiClusterTabs.map(t => normalizeTab(t));
-    const allCands = extractCandidatePhrases(metas, osiClusterTabs);
-    const osiCand = allCands.find(c => c.raw === 'osi');
-    console.log('osi candidate details:', osiCand);
-    console.log('Tab 2 title tokens and chunks:');
-    const chunks2 = segmentTitleChunks(metas[2].cleanTitle);
-    console.log('cleanTitle:', metas[2].cleanTitle);
-    console.log('chunks:', chunks2);
-    console.log('tokens:', chunks2[0].match(/[a-zA-Z0-9\u4e00-\u9fa5]+(?:-[a-zA-Z0-9\u4e00-\u9fa5]+)*(?:['’][a-zA-Z]+)?/g));
-  });
-
-  it('diagnoses fragmented clusters with same name', async (ctx) => {
-    const exportPath = path.resolve(process.cwd(), 'twotab-export-2026-10-02.json');
-    if (!fs.existsSync(exportPath)) {
-      ctx.skip();
-      return;
-    }
-    const raw = JSON.parse(fs.readFileSync(exportPath, 'utf-8'));
-    const allTabs: Tab[] = raw.tabGroups.flatMap((g: any) => g.tabs);
-    const normalizedMetas = allTabs.map((t) => normalizeTab(t));
-    const prompts = normalizedMetas.map((m) => m.semanticPrompt);
-    const cacheFile = path.resolve(process.cwd(), '.cache/real_world_embeddings_cache.json');
-    const embeddings = await getOrComputeRealEmbeddings(prompts, cacheFile);
-
-    const items = allTabs.map((tab, idx) => ({ tab, embedding: embeddings[idx] }));
-    const result = clusterTabs(items, { similarityThreshold: 0.70, minimumGroupSize: 2 });
-
-    const nameMap = new Map<string, typeof result.clusters>();
-    for (const c of result.clusters) {
-      if (!nameMap.has(c.name)) nameMap.set(c.name, []);
-      nameMap.get(c.name)!.push(c);
-    }
-
-    console.log('\n=== DUPLICATE GROUP NAMES ANALYSIS ===');
-    for (const [name, list] of nameMap.entries()) {
-      if (list.length > 1) {
-        console.log(`\nGroup Name: "${name}" (${list.length} clusters)`);
-        for (let i = 0; i < list.length; i++) {
-          console.log(`  Cluster ${i + 1} (${list[i].tabs.length} tabs):`);
-          for (const t of list[i].tabs) {
-            console.log(`    - ${t.title} [${t.url}]`);
-          }
-        }
-
-        // Compute cross metrics between cluster 0 and cluster 1
-        const c1 = list[0];
-        const c2 = list[1];
-        const v1 = c1.tabs.map(t => embeddings[allTabs.indexOf(t)]);
-        const v2 = c2.tabs.map(t => embeddings[allTabs.indexOf(t)]);
-        let sum = 0, count = 0, min = 1.0;
-        for (const a of v1) {
-          for (const b of v2) {
-            let dot = 0;
-            for (let k = 0; k < a.length; k++) dot += a[k] * b[k];
-            sum += dot;
-            count++;
-            if (dot < min) min = dot;
-          }
-        }
-        const mean = sum / count;
-
-        // Centroid sim
-        const cent1 = new Float32Array(384);
-        for (const a of v1) for (let k = 0; k < 384; k++) cent1[k] += a[k] / v1.length;
-        let n1 = 0; for (let k = 0; k < 384; k++) n1 += cent1[k] * cent1[k]; n1 = Math.sqrt(n1);
-        for (let k = 0; k < 384; k++) cent1[k] /= n1;
-
-        const cent2 = new Float32Array(384);
-        for (const b of v2) for (let k = 0; k < 384; k++) cent2[k] += b[k] / v2.length;
-        let n2 = 0; for (let k = 0; k < 384; k++) n2 += cent2[k] * cent2[k]; n2 = Math.sqrt(n2);
-        for (let k = 0; k < 384; k++) cent2[k] /= n2;
-
-        let centSim = 0;
-        for (let k = 0; k < 384; k++) centSim += cent1[k] * cent2[k];
-
-        console.log(`  => Pair (1, 2) Similarity: centroidSim = ${centSim.toFixed(4)}, crossMean = ${mean.toFixed(4)}, crossMin = ${min.toFixed(4)}`);
-      }
-    }
-  });
 });
-

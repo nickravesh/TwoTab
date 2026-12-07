@@ -12,7 +12,6 @@ import { describe, it, expect } from 'vitest';
 import { clusterTabs } from '@/lib/semantic/clustering';
 import { l2Normalize } from '@/lib/semantic/similarity';
 import type { Tab } from '@/lib/storage';
-import type { ClusterGroup } from '@/lib/semantic/types';
 
 describe('Real-World Tab Corpus Validation Runner', () => {
   const makeTopicVector = (topicId: number, subAngleDeg: number = 0): Float32Array => {

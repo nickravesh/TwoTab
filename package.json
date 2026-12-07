@@ -13,6 +13,8 @@
     "zip": "wxt zip",
     "compile": "tsc --noEmit",
     "test": "tsc --noEmit && vitest run",
+    "test:coverage": "vitest run --coverage",
+    "eval": "TWOTAB_EVAL=1 vitest run",
     "postinstall": "wxt prepare"
   },
   "repository": {
