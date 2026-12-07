@@ -3,7 +3,8 @@
 // =============================================================================
 // Features:
 // 1. Transparent disclosure of ~90 MB one-time model download
-// 2. Strict privacy guarantees: 100% on-device, zero telemetry, offline capable
+// 2. Privacy: inference is on-device; the only request is the model download
+//    from huggingface.co (no tab data is sent); works offline afterwards
 // 3. Clear user opt-in before acquiring model weights
 // 4. Conforms to TwoTab Design System and semantic tokens (AGENTS.md)
 // =============================================================================
@@ -53,7 +54,7 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">~90 MB One-Time Download</span>
               <p className="text-muted-foreground text-[11px] leading-normal">
-                Downloads the official FP32 ONNX model (<code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[10px] border border-border/60">Xenova/all-MiniLM-L6-v2</code>) into your browser&apos;s local cache.
+                Downloads the official FP32 ONNX model (<code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[10px] border border-border/60">Xenova/all-MiniLM-L6-v2</code>) from <strong>huggingface.co</strong> into your browser&apos;s local cache. You can remove it later in Settings.
               </p>
             </div>
           </div>

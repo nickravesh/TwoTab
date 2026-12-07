@@ -237,25 +237,29 @@ describe('Real-World Tab Export Baseline Evaluation', () => {
       { title: 'آپلود عکس و فایل رایگان با لینک مستقیم - تولزچی', url: 'https://toolschi.com/tools/upload-center' },
       { title: '68b51bf7c448be2b.zip — تولزچی', url: 'https://dl.toolschi.com/view.php?f=68b51bf7c448be2b.zip' },
       { title: 'تصاویری از محیط نرم افزار BetterZip', url: 'https://soft98.ir/screenshot-2954-betterzip.html' },
-      { title: 'Command Safety Explanation', url: 'https://chatgpt.com/c/6a740836-5250-83eb-83b5-098da712801b' },
-      { title: 'Slang for Makes Sense', url: 'https://chatgpt.com/c/6a44810a-1984-83ed-ab1d-43bcbf0971fd' },
+      { title: 'Command Safety Explanation', url: 'https://chatgpt.com/c/00000000-0000-0000-0000-000000000001' },
+      { title: 'Slang for Makes Sense', url: 'https://chatgpt.com/c/00000000-0000-0000-0000-000000000002' },
       { title: 'Alien 1979 فیلم', url: 'https://decon-st-john.com/pages/post/17548/movie/alien/' },
       { title: 'Star Trek 2009 فیلم', url: 'https://decon-st-john.com/pages/post/63234/movie/star-trek/' },
       { title: 'قیمت و خرید ماوس بی سیم بیسوس مدل F01A B01055502833-00', url: 'https://www.digikala.com/product/dkp-12712468/%D9%85%D8%A7%D9%88%D8%B3-%D8%A8%DB%8C-%D8%B3%DB%8C%D9%85-%D8%A8%DB%8C%D8%B3%D9%88%D8%B3-%D9%85%D8%AF%D9%84-f01a-b01055502833-00/' },
       { title: 'ویدیوی آموزشی مدل OSI - بخش اول - مکتب‌خونه', url: 'https://maktabkhooneh.org/course/%D8%A2%D9%85%D9%88%D8%B2%D8%B4-%D9%86%D8%AA%D9%88%D8%B1%DA%A9-%D9%BE%D9%84%D8%A7%D8%B3-mk7044/%D9%81%D8%B5%D9%84-%D8%B3%D9%88%D9%85-%D9%85%D8%AF%D9%84-%D9%85%D8%B1%D8%AC%D8%B9-%D9%85%D9%81%D9%87%D9%88%D9%85%DB%8C-osi-ch15660/%D9%88%DB%8C%D8%AF%DB%8C%D9%88-%D9%85%D8%AF%D9%84-osi-%D8%A8%D8%AE%D8%B4-%D8%A7%D9%88%D9%84/' },
-      { title: 'پاسخ_تشریحی_سوالات_آزمون_سیستم_عامل_پیشرفته_راست_چین.pdf', url: 'file:///Users/ali/Downloads/%D9%BE%D8%A7%D8%B3%D8%AE_%D8%AA%D8%B4%D8%B1%DB%8C%D8%AD%DB%8C_%D8%B3%D9%88%D8%A7%D9%84%D8%A7%D8%AA_%D8%A7%D9%93%D8%B2%D9%85%D9%88%D9%86_%D8%B3%DB%8C%D8%B3%D8%AA%D9%85_%D8%B9%D8%A7%D9%85%D9%84_%D9%BE%DB%8C%D8%B4%D8%B1%D9%81%D8%AA%D9%87_%D8%B1%D8%A7%D8%B3%D8%AA_%DA%86%DB%8C%D9%86.pdf' },
-      { title: 'برنامه هفتگی و آرشیو جلسات', url: 'file:///Users/ali/Desktop/%D8%A8%D8%B1%D9%86%D8%A7%D9%85%D9%87%20%D9%87%D9%81%D8%AA%DA%AF%DB%8C%20%D9%88%20%D8%A7%D9%93%D8%B1%D8%B4%DB%8C%D9%88%20%D8%AC%D9%84%D8%B3%D8%A7%D8%AA.mhtml' },
+      { title: 'پاسخ_تشریحی_سوالات_آزمون_سیستم_عامل_پیشرفته_راست_چین.pdf', url: 'file:///Users/example/Downloads/exam-answers.pdf' },
+      { title: 'برنامه هفتگی و آرشیو جلسات', url: 'file:///Users/example/Desktop/weekly-schedule.mhtml' },
     ];
 
-    console.log('\n=== DIAGNOSTIC INSPECTION OF ANOMALOUS TABS ===');
+    const verbose = Boolean(process.env.TWOTAB_EVAL_VERBOSE);
+    if (verbose) console.log('\n=== DIAGNOSTIC INSPECTION OF ANOMALOUS TABS ===');
     for (const t of anomalousTabs) {
       const meta = normalizeTab(t);
-      console.log(`Tab: "${t.title}" (${t.url})`);
-      console.log(`  cleanTitle: "${meta.cleanTitle}"`);
-      console.log(`  domain: "${meta.domain}"`);
-      console.log(`  pathSegments: [${meta.pathSegments.join(', ')}]`);
-      console.log(`  prompt: "${meta.semanticPrompt}"`);
-      console.log(`  isLowInfo: ${meta.isLowInformation}, informativeness: ${meta.informativeness}`);
+      // Every tab must yield a usable, bounded prompt and a domain label.
+      expect(meta.semanticPrompt.length).toBeGreaterThan(0);
+      expect(meta.semanticPrompt.length).toBeLessThanOrEqual(512);
+      expect(meta.domain.length).toBeGreaterThan(0);
+      if (verbose) {
+        console.log(`Tab: "${t.title}" (${t.url})`);
+        console.log(`  cleanTitle: "${meta.cleanTitle}"  domain: "${meta.domain}"  prompt: "${meta.semanticPrompt}"`);
+        console.log(`  isLowInfo: ${meta.isLowInformation}, informativeness: ${meta.informativeness}`);
+      }
     }
 
     const osiClusterTabs = [
