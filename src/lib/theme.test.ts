@@ -217,3 +217,27 @@ describe('TwoTab Theme Engine Unit Tests', () => {
     expect(systemMode).toBe('system');
   });
 });
+
+describe('pre-paint theme bootstrap (public/theme-init.js)', () => {
+  it('lists exactly the dark palettes from THEME_PALETTES', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const { THEME_PALETTES } = await import('./theme');
+    const source = fs.readFileSync(path.resolve(process.cwd(), 'public/theme-init.js'), 'utf8');
+    const match = source.match(/DARK_PALETTES\s*=\s*\[([^\]]*)\]/);
+    expect(match).not.toBeNull();
+    const listed = match![1].split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean).sort();
+    const expected = THEME_PALETTES.filter((p) => p.category === 'dark').map((p) => p.id).sort();
+    expect(listed).toEqual(expected);
+  });
+
+  it('is referenced as an external script, never inline (MV3 CSP)', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    for (const page of ['src/entrypoints/popup/index.html', 'src/entrypoints/tabs/index.html']) {
+      const html = fs.readFileSync(path.resolve(process.cwd(), page), 'utf8');
+      expect(html).toContain('<script src="/theme-init.js"></script>');
+      expect(html).not.toMatch(/<script>\s*\(function/);
+    }
+  });
+});

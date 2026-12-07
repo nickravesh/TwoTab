@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup } from '@/lib/storage';
 import {
   findDuplicateClusters,
@@ -56,17 +57,7 @@ const STRATEGY_LABELS: Record<DeduplicationStrategy, string> = {
   keep_largest: 'Keep in Largest Group',
 };
 
-const GROUP_COLOR_MAP: Record<string, string> = {
-  grey: 'hsl(220 10% 55%)',
-  blue: 'hsl(217 91% 60%)',
-  purple: 'hsl(271 91% 65%)',
-  pink: 'hsl(330 85% 65%)',
-  red: 'hsl(0 84% 60%)',
-  orange: 'hsl(25 95% 53%)',
-  yellow: 'hsl(45 93% 47%)',
-  green: 'hsl(152 76% 40%)',
-  cyan: 'hsl(188 86% 45%)',
-};
+const GROUP_COLOR_MAP: Record<string, string> = TAB_GROUP_COLOR_HSL;
 
 export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateCleanerToolProps) {
   const [activeMode, setActiveMode] = useState<ActiveMode>('duplicates');

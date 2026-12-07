@@ -1,4 +1,5 @@
 // =============================================================================
+import { TAB_GROUP_COLORS } from '@/lib/colors';
 // TwoTab Intelligent Tab Grouping — Review Proposal Studio
 // =============================================================================
 // A clean, spacious, Apple-grade productivity studio for reviewing and fine-tuning
@@ -68,17 +69,12 @@ export interface GroupingPreviewDialogProps {
   onCancel: () => void;
 }
 
-const COLOR_SWATCHES: Array<{ color: TabGroupColor; label: string; hex: string }> = [
-  { color: 'blue', label: 'Blue', hex: '#4f6df5' },
-  { color: 'cyan', label: 'Cyan', hex: '#0284c7' },
-  { color: 'green', label: 'Green', hex: '#10b981' },
-  { color: 'yellow', label: 'Amber', hex: '#f59e0b' },
-  { color: 'orange', label: 'Orange', hex: '#f97316' },
-  { color: 'red', label: 'Rose', hex: '#f43f5e' },
-  { color: 'pink', label: 'Orchid', hex: '#d946ef' },
-  { color: 'purple', label: 'Violet', hex: '#8b5cf6' },
-  { color: 'grey', label: 'Slate', hex: '#64748b' },
-];
+// Same palette and labels as the rest of the app (src/lib/colors.ts).
+const COLOR_SWATCHES: Array<{ color: TabGroupColor; label: string; hex: string }> = TAB_GROUP_COLORS.map((c) => ({
+  color: c.id,
+  label: c.label,
+  hex: c.colorStyle,
+}));
 
 function formatRelativeTime(timestamp: number): string {
   const diffMs = Math.max(0, Date.now() - timestamp);
@@ -519,7 +515,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             >
               {filteredClusters.map((cluster) => {
                 const swatch =
-                  COLOR_SWATCHES.find((s) => s.color === cluster.color) || COLOR_SWATCHES[0];
+                  COLOR_SWATCHES.find((s) => s.color === cluster.color) || COLOR_SWATCHES.find((s) => s.color === 'blue')!;
                 const tabCount = cluster.tabs.length;
 
                 // Domain breakdown summary
@@ -837,7 +833,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                                 {editedClusters.map((c) => {
                                   const cSwatch =
                                     COLOR_SWATCHES.find((s) => s.color === c.color) ||
-                                    COLOR_SWATCHES[0];
+                                    COLOR_SWATCHES.find((s) => s.color === 'blue')!;
                                   return (
                                     <DropdownMenuItem
                                       key={c.id}

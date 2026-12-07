@@ -8,9 +8,19 @@ export default {
   ],
   theme: {
   	extend: {
+  		// Inter is used when installed locally; otherwise the platform UI font.
+  		// No web font is downloaded (the Google Fonts import was removed for privacy).
   		fontFamily: {
   			sans: [
   				'Inter',
+  				'ui-sans-serif',
+  				'system-ui',
+  				'-apple-system',
+  				'BlinkMacSystemFont',
+  				'"Segoe UI"',
+  				'Roboto',
+  				'"Helvetica Neue"',
+  				'Arial',
   				'sans-serif'
   			]
   		},
@@ -61,22 +71,21 @@ export default {
   				foreground: 'hsl(var(--card-foreground))'
   			}
   		},
+  		// Tailwind v4-style small shadows used across the UI (Tailwind 3 has no
+  		// shadow-xs / shadow-2xs, so without these the classes were no-ops).
+  		boxShadow: {
+  			'2xs': '0 1px rgb(0 0 0 / 0.05)',
+  			xs: '0 1px 2px 0 rgb(0 0 0 / 0.05)'
+  		},
+  		transitionTimingFunction: {
+  			'out-apple': 'cubic-bezier(0.16, 1, 0.3, 1)'
+  		},
   		borderRadius: {
   			lg: 'var(--radius)',
   			md: 'calc(var(--radius) - 2px)',
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		keyframes: {
-  			'fade-in-up': {
-  				'0%': {
-  					opacity: 0,
-  					transform: 'translateY(10px)'
-  				},
-  				'100%': {
-  					opacity: 1,
-  					transform: 'translateY(0)'
-  				}
-  			},
   			'accordion-down': {
   				from: {
   					height: '0'
@@ -95,7 +104,6 @@ export default {
   			}
   		},
   		animation: {
-  			'fade-in-up': 'fade-in-up 0.4s ease-out',
   			'accordion-down': 'accordion-down 0.2s ease-out',
   			'accordion-up': 'accordion-up 0.2s ease-out'
   		}

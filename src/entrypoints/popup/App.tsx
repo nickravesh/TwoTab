@@ -6,6 +6,7 @@ import {
   type TabGroup,
   getSafeDomain,
   formatDisplayUrl,
+  getFaviconUrl,
   restoreTabGroup,
   getUserPreferences,
   type UserPreferences,
@@ -124,6 +125,13 @@ function PopupContent() {
       setGroups(groupsData.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
       setUserPreferencesState(prefs);
 
+      try {
+        // Mirrors read by public/theme-init.js before the next paint
+        localStorage.setItem('twotab_oled', prefs.oledBlack ? 'true' : 'false');
+        localStorage.setItem('twotab_ui_scale', prefs.uiScale || 'standard');
+      } catch {
+        /* storage may be unavailable; the theme still applies after mount */
+      }
       if (typeof document !== 'undefined') {
         if (prefs.oledBlack) {
           document.documentElement.classList.add('oled-true-black');
@@ -282,6 +290,8 @@ function PopupContent() {
             <DropdownMenuContent align="end" className="w-56 p-1.5 bg-popover border-border shadow-apple-popover text-popover-foreground rounded-xl">
               <DropdownMenuItem
                 onClick={(e) => setThemeMode('system', e)}
+                role="menuitemradio"
+                aria-checked={themeMode === 'system'}
                 className={`cursor-pointer text-xs font-medium py-1.5 px-2 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted ${
                   themeMode === 'system' ? 'text-primary font-semibold bg-primary/10' : ''
                 }`}
@@ -302,6 +312,8 @@ function PopupContent() {
                 <DropdownMenuItem
                   key={palette.id}
                   onClick={(e) => setThemeMode(palette.id, e)}
+                  role="menuitemradio"
+                  aria-checked={themeMode === palette.id}
                   className={`cursor-pointer text-xs font-medium py-1 px-2 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted ${
                     themeMode === palette.id ? 'text-primary font-semibold bg-primary/10' : ''
                   }`}
@@ -328,6 +340,8 @@ function PopupContent() {
                 <DropdownMenuItem
                   key={palette.id}
                   onClick={(e) => setThemeMode(palette.id, e)}
+                  role="menuitemradio"
+                  aria-checked={themeMode === palette.id}
                   className={`cursor-pointer text-xs font-medium py-1 px-2 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted ${
                     themeMode === palette.id ? 'text-primary font-semibold bg-primary/10' : ''
                   }`}
@@ -487,7 +501,7 @@ function PopupContent() {
                         <div className="w-3.5 h-3.5 rounded bg-muted/80 flex items-center justify-center shrink-0">
                           {domain ? (
                             <img
-                              src={`https://www.google.com/s2/favicons?domain=${domain}&sz=16`}
+                              src={getFaviconUrl(tab.url, 16)}
                               alt=""
                               className={`w-3 h-3 opacity-90 group-hover/tablink:opacity-100 shrink-0 ${userPreferences.faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''}`}
                               onError={(e) => {

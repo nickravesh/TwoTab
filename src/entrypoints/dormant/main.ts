@@ -62,13 +62,11 @@ if (!safeTargetUrl) {
     const faviconLink = document.createElement('link');
     faviconLink.rel = 'icon';
     faviconLink.type = 'image/png';
+    // Chrome's local favicon endpoint only; no third-party favicon service.
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
       faviconLink.href = `chrome-extension://${chrome.runtime.id}/_favicon/?pageUrl=${encodeURIComponent(safeTargetUrl)}&size=32`;
-    } else {
-      const parsed = new URL(safeTargetUrl);
-      faviconLink.href = `https://www.google.com/s2/favicons?domain=${parsed.hostname}&sz=32`;
+      document.head.appendChild(faviconLink);
     }
-    document.head.appendChild(faviconLink);
   } catch (e) {
     console.warn('[TwoTab] Favicon injection failed:', e);
   }

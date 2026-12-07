@@ -24,6 +24,7 @@ import {
   removeRecentlyClosedItem,
   clearRecentlyClosedItems,
   formatDisplayUrl,
+  getFaviconUrl,
   type ClosedTabItem,
   type UserPreferences,
   DEFAULT_USER_PREFERENCES,
@@ -125,6 +126,7 @@ import {
   PanelLeftClose,
 } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
+import { TAB_GROUP_COLOR_HSL, getTabGroupColorOption } from '@/lib/colors';
 import { useCommandShortcuts, SHORTCUTS_SETTINGS_URL } from '@/hooks/useCommandShortcuts';
 import { THEME_PALETTES } from '@/lib/theme';
 import {
@@ -437,6 +439,14 @@ function ListCardItem({
         }}
       >
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {group.color && TAB_GROUP_COLOR_HSL[group.color] && (
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-black/10"
+              style={{ backgroundColor: TAB_GROUP_COLOR_HSL[group.color] }}
+              title={`Color tag: ${getTabGroupColorOption(group.color)?.label ?? group.color}`}
+              aria-hidden="true"
+            />
+          )}
           {editingGroupId === group.id ? (
             <div className="flex items-center gap-1.5 flex-1 min-w-0 mr-1">
               <Input 
@@ -566,7 +576,7 @@ function ListCardItem({
                   <div className="w-4 h-4 rounded flex items-center justify-center shrink-0">
                     {domain ? (
                       <img 
-                        src={`https://www.google.com/s2/favicons?domain=${domain}&sz=16`} 
+                        src={getFaviconUrl(tab.url, 16)} 
                         alt="" 
                         className={`w-4 h-4 opacity-90 group-hover/tab:opacity-100 group-hover/tab:scale-110 transition-transform ${faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''}`} 
                         onError={(e) => {
@@ -651,17 +661,6 @@ function GridCardItem({
 }) {
   const [isCardHovered, setIsCardHovered] = useState(false);
 
-  const COLOR_MAP: Record<string, string> = {
-    grey: 'hsl(220 10% 55%)',
-    blue: 'hsl(217 91% 60%)',
-    purple: 'hsl(271 91% 65%)',
-    pink: 'hsl(330 85% 65%)',
-    red: 'hsl(0 84% 60%)',
-    orange: 'hsl(25 95% 53%)',
-    yellow: 'hsl(45 93% 47%)',
-    green: 'hsl(152 76% 40%)',
-    cyan: 'hsl(188 86% 45%)',
-  };
 
   return (
     <Card 
@@ -716,10 +715,10 @@ function GridCardItem({
                 handleInspectGroup && handleInspectGroup(group, e.currentTarget.closest('[data-group-id]'));
               }}
             >
-              {group.color && COLOR_MAP[group.color] && (
+              {group.color && TAB_GROUP_COLOR_HSL[group.color] && (
                 <span 
                   className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs" 
-                  style={{ backgroundColor: COLOR_MAP[group.color] }} 
+                  style={{ backgroundColor: TAB_GROUP_COLOR_HSL[group.color] }} 
                 />
               )}
               <MarqueeText
@@ -759,7 +758,7 @@ function GridCardItem({
                   <div className="w-4 h-4 rounded flex items-center justify-center shrink-0">
                     {domain ? (
                       <img 
-                        src={`https://www.google.com/s2/favicons?domain=${domain}&sz=16`} 
+                        src={getFaviconUrl(tab.url, 16)} 
                         alt="" 
                         className={`w-4 h-4 opacity-90 group-hover/tab:opacity-100 group-hover/tab:scale-110 transition-transform ${faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''}`} 
                         onError={(e) => {
@@ -1515,6 +1514,12 @@ function AppContent() {
     if (userPreferences.sidebarCollapsed !== undefined && userPreferences.sidebarCollapsed !== prevPrefCollapsedRef.current) {
       prevPrefCollapsedRef.current = userPreferences.sidebarCollapsed;
       setIsSidebarCollapsed(userPreferences.sidebarCollapsed);
+      try {
+        // Keep the fast-start mirror in sync with the stored preference.
+        localStorage.setItem('twotab_sidebar_collapsed', String(userPreferences.sidebarCollapsed));
+      } catch {
+        /* ignore */
+      }
     }
   }, [userPreferences.sidebarCollapsed]);
 
@@ -2830,6 +2835,8 @@ function AppContent() {
               <DropdownMenuContent align="end" className="w-64 p-1.5 bg-popover border-border shadow-apple-popover rounded-xl text-popover-foreground">
                 <DropdownMenuItem
                   onClick={(e) => setThemeMode('system', e)}
+                  role="menuitemradio"
+                  aria-checked={themeMode === 'system'}
                   className="cursor-pointer text-xs font-medium py-2 px-2.5 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted"
                 >
                   <div className="flex items-center gap-2.5">
@@ -2851,6 +2858,8 @@ function AppContent() {
                   <DropdownMenuItem
                     key={palette.id}
                     onClick={(e) => setThemeMode(palette.id, e)}
+                    role="menuitemradio"
+                    aria-checked={themeMode === palette.id}
                     className={`cursor-pointer text-xs font-medium py-1.5 px-2.5 rounded-lg flex items-center justify-between group/theme hover:bg-muted focus:bg-muted ${
                       themeMode === palette.id ? 'text-primary font-semibold bg-primary/10' : ''
                     }`}
@@ -2880,6 +2889,8 @@ function AppContent() {
                   <DropdownMenuItem
                     key={palette.id}
                     onClick={(e) => setThemeMode(palette.id, e)}
+                    role="menuitemradio"
+                    aria-checked={themeMode === palette.id}
                     className={`cursor-pointer text-xs font-medium py-1.5 px-2.5 rounded-lg flex items-center justify-between group/theme hover:bg-muted focus:bg-muted ${
                       themeMode === palette.id ? 'text-primary font-semibold bg-primary/10' : ''
                     }`}
@@ -3057,11 +3068,11 @@ function AppContent() {
                       >
                         <div className="flex items-center gap-3 truncate min-w-0 flex-1 mr-4">
                           <div className="w-7 h-7 rounded-md bg-muted flex items-center justify-center shrink-0 border border-border">
-                            {domain ? (
+                            {domain && userPreferences.faviconStyle !== 'hidden' ? (
                               <img 
-                                src={`https://www.google.com/s2/favicons?domain=${domain}&sz=16`} 
+                                src={getFaviconUrl(item.url, 16)} 
                                 alt="" 
-                                className="w-3.5 h-3.5 opacity-90 group-hover:scale-110 transition-transform" 
+                                className={`w-3.5 h-3.5 opacity-90 group-hover:scale-110 transition-transform ${userPreferences.faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''}`} 
                                 onError={(e) => { e.currentTarget.style.display = 'none'; }}
                               />
                             ) : (
@@ -3120,6 +3131,7 @@ function AppContent() {
                   {/* System Preference */}
                   <button
                     type="button"
+                    aria-pressed={themeMode === 'system'}
                     onClick={(e) => setThemeMode('system', e)}
                     className={`btn-spring w-full flex items-center justify-between p-3 rounded-xl border transition-all ${
                       themeMode === 'system'
@@ -3147,6 +3159,7 @@ function AppContent() {
                         <button
                           key={palette.id}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={(e) => setThemeMode(palette.id, e)}
                           className={`btn-spring flex items-center gap-3 p-3 rounded-xl border transition-all text-left ${
                             isSelected

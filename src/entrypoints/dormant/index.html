@@ -8,7 +8,23 @@
       :root {
         --bg: #090d16;
         --fg: #f8fafc;
+        --muted: #94a3b8;
         --accent: #6366f1;
+        color-scheme: dark;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f3f4f7;
+          --fg: #0f172a;
+          --muted: #475569;
+          --accent: #4b42e4;
+          color-scheme: light;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .spinner {
+          animation-duration: 2.4s;
+        }
       }
       * {
         box-sizing: border-box;
@@ -47,7 +63,7 @@
       .status-text {
         font-size: 0.875rem;
         font-weight: 500;
-        color: #94a3b8;
+        color: var(--muted);
         letter-spacing: 0.02em;
       }
       @keyframes spin {
@@ -60,7 +76,7 @@
   <body>
     <div class="loader-container">
       <div class="spinner"></div>
-      <div class="status-text" id="statusText">Opening webpage...</div>
+      <div class="status-text" id="statusText" role="status" aria-live="polite">Opening webpage...</div>
     </div>
     <script type="module" src="./main.ts"></script>
   </body>

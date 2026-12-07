@@ -12,12 +12,10 @@ export default defineConfig({
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },
-    web_accessible_resources: [
-      {
-        resources: ['ort/*'],
-        matches: ['<all_urls>'],
-      },
-    ],
+    // No web_accessible_resources: the ONNX Runtime files in public/ort are
+    // loaded by the dashboard's own Web Worker (same extension origin), so
+    // exposing them to every website was unnecessary and allowed websites to
+    // detect the extension.
     icons: {
       '16': 'icons/icon-16.png',
       '32': 'icons/icon-32.png',

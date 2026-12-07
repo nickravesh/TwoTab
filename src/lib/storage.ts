@@ -12,6 +12,7 @@
 // =============================================================================
 
 import { parseTextImport, type TextImportFormat } from './importParsers';
+import { TAB_GROUP_COLORS } from './colors';
 
 export const CURRENT_SCHEMA_VERSION = 1;
 
@@ -55,15 +56,7 @@ export interface ColorFilterItem {
 }
 
 export const COLOR_FILTER_ITEMS: ColorFilterItem[] = [
-  { id: 'grey', label: 'Slate', colorStyle: 'hsl(220 10% 55%)', borderStyle: 'hsl(220 10% 45%)' },
-  { id: 'blue', label: 'Blue', colorStyle: 'hsl(217 91% 60%)', borderStyle: 'hsl(217 91% 50%)' },
-  { id: 'purple', label: 'Purple', colorStyle: 'hsl(271 91% 65%)', borderStyle: 'hsl(271 91% 55%)' },
-  { id: 'pink', label: 'Pink', colorStyle: 'hsl(330 85% 65%)', borderStyle: 'hsl(330 85% 55%)' },
-  { id: 'red', label: 'Red', colorStyle: 'hsl(0 84% 60%)', borderStyle: 'hsl(0 84% 50%)' },
-  { id: 'orange', label: 'Orange', colorStyle: 'hsl(25 95% 53%)', borderStyle: 'hsl(25 95% 45%)' },
-  { id: 'yellow', label: 'Amber', colorStyle: 'hsl(45 93% 47%)', borderStyle: 'hsl(45 93% 40%)' },
-  { id: 'green', label: 'Emerald', colorStyle: 'hsl(152 76% 40%)', borderStyle: 'hsl(152 76% 32%)' },
-  { id: 'cyan', label: 'Cyan', colorStyle: 'hsl(188 86% 45%)', borderStyle: 'hsl(188 86% 38%)' },
+  ...TAB_GROUP_COLORS.map(({ id, label, colorStyle, borderStyle }) => ({ id, label, colorStyle, borderStyle })),
   { id: 'none', label: 'Untagged', colorStyle: 'hsl(var(--muted-foreground) / 0.3)', borderStyle: 'hsl(var(--border))' },
 ];
 
@@ -1095,6 +1088,25 @@ export function getSafeDomain(url: string): string | null {
     return parsed.hostname || null;
   } catch (e) {
     return null;
+  }
+}
+
+/**
+ * Favicon served by Chrome itself through the extension's "_favicon" endpoint
+ * (needs the "favicon" permission). Unlike third-party favicon services, no
+ * request — and no browsing data — leaves the browser.
+ *
+ * Accepts a full page URL or a bare domain. Returns '' when not running as an
+ * extension (callers then show their fallback icon).
+ */
+export function getFaviconUrl(pageUrlOrDomain: string, size = 32): string {
+  if (!pageUrlOrDomain || typeof chrome === 'undefined' || !chrome.runtime?.getURL) return '';
+  const pageUrl = /^[a-z][a-z0-9+.-]*:/i.test(pageUrlOrDomain) ? pageUrlOrDomain : `https://${pageUrlOrDomain}/`;
+  try {
+    const base = chrome.runtime.getURL('/_favicon/');
+    return `${base}?pageUrl=${encodeURIComponent(pageUrl)}&size=${size}`;
+  } catch {
+    return '';
   }
 }
 

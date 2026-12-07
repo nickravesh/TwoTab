@@ -27,28 +27,24 @@ export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
       id: 'link-health' as const,
       label: 'Link Health',
       icon: Activity,
-      status: 'active' as const,
       description: 'Scan dead links (404/410), redirect optimizer, and Wayback lookup',
     },
     {
       id: 'duplicates' as const,
       label: 'Duplicates',
       icon: Copy,
-      status: 'active' as const,
       description: '4-tier mirror detection, tracking param stripper & 1-click duplicate cleaner',
     },
     {
       id: 'domain-organizer' as const,
       label: 'Domain Sorter',
       icon: FolderTree,
-      status: 'active' as const,
       description: 'Host & subdomain clustering engine, 1-click consolidation, and library auto-organizer',
     },
     {
       id: 'stale-tabs' as const,
       label: 'Stale Tabs',
       icon: Clock,
-      status: 'active' as const,
       description: 'Multi-horizon aging purifier, cold storage archiver & fragment consolidator',
     },
   ];
@@ -57,27 +53,26 @@ export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
     <div className="flex flex-col h-full space-y-4">
       {/* Sub-Navigation Segmented Pill Bar */}
       <div className="shrink-0 flex items-center justify-between gap-3 border-b border-border/70 pb-3">
-        <div className="flex items-center gap-1.5 p-1 bg-muted/40 rounded-xl border border-border/60 overflow-x-auto max-w-full custom-scrollbar">
+        <div
+          role="tablist"
+          aria-label="Tools"
+          className="flex items-center gap-1.5 p-1 bg-muted/40 rounded-xl border border-border/60 overflow-x-auto max-w-full custom-scrollbar"
+        >
           {subTools.map((tool) => {
             const Icon = tool.icon;
             const isSelected = activeSubTool === tool.id;
-            const isAvailable = tool.status === 'active';
 
             return (
               <button
                 key={tool.id}
-                onClick={() => {
-                  if (isAvailable) {
-                    setActiveSubTool(tool.id);
-                  }
-                }}
-                disabled={!isAvailable}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => setActiveSubTool(tool.id)}
                 className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 ${
                   isSelected
                     ? 'bg-card text-foreground shadow-sm ring-1 ring-border/80'
-                    : isAvailable
-                    ? 'text-muted-foreground hover:text-foreground hover:bg-muted/50 cursor-pointer'
-                    : 'text-muted-foreground/50 opacity-60 cursor-not-allowed'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50 cursor-pointer'
                 }`}
                 title={tool.description}
               >

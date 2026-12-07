@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain } from '@/lib/storage';
 import {
   calculateAgeInDays,
@@ -50,29 +51,9 @@ interface StaleTabsToolProps {
 
 type SortOption = 'oldest' | 'newest' | 'most_tabs' | 'fewest_tabs';
 
-const GROUP_COLOR_MAP: Record<string, string> = {
-  grey: 'hsl(220 10% 55%)',
-  blue: 'hsl(217 91% 60%)',
-  purple: 'hsl(271 91% 65%)',
-  pink: 'hsl(330 85% 65%)',
-  red: 'hsl(0 84% 60%)',
-  orange: 'hsl(25 95% 53%)',
-  yellow: 'hsl(45 93% 47%)',
-  green: 'hsl(152 76% 40%)',
-  cyan: 'hsl(188 86% 45%)',
-};
+const GROUP_COLOR_MAP: Record<string, string> = TAB_GROUP_COLOR_HSL;
 
-const COLOR_OPTIONS: { id: TabGroupColor; label: string; color: string }[] = [
-  { id: 'purple', label: 'Purple', color: 'hsl(271 91% 65%)' },
-  { id: 'blue', label: 'Blue', color: 'hsl(217 91% 60%)' },
-  { id: 'cyan', label: 'Cyan', color: 'hsl(188 86% 45%)' },
-  { id: 'green', label: 'Green', color: 'hsl(152 76% 40%)' },
-  { id: 'orange', label: 'Orange', color: 'hsl(25 95% 53%)' },
-  { id: 'red', label: 'Red', color: 'hsl(0 84% 60%)' },
-  { id: 'yellow', label: 'Yellow', color: 'hsl(45 93% 47%)' },
-  { id: 'pink', label: 'Pink', color: 'hsl(330 85% 65%)' },
-  { id: 'grey', label: 'Grey', color: 'hsl(220 10% 55%)' },
-];
+const COLOR_OPTIONS = TAB_GROUP_COLORS.map((c) => ({ id: c.id, label: c.label, color: c.colorStyle }));
 
 export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) {
   // Time horizon: 30 (1 mo), 90 (3 mo recommended), 180 (6 mo), 365 (1 yr)

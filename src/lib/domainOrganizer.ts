@@ -17,6 +17,7 @@ import {
   updateLibrary,
   removeTabsByRef,
   generateUniqueGroupId,
+  getFaviconUrl,
 } from './storage';
 
 // =============================================================================
@@ -310,7 +311,7 @@ export function extractDomainInfo(url: string): {
 }
 
 /**
- * Returns a high-res Google S2 favicon URL for a given domain.
+ * Favicon for a domain, served locally by Chrome (see getFaviconUrl).
  */
 export function getDomainFaviconUrl(domain: string, size = 32): string {
   if (
@@ -321,7 +322,7 @@ export function getDomainFaviconUrl(domain: string, size = 32): string {
   ) {
     return '';
   }
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=${size}`;
+  return getFaviconUrl(domain, size);
 }
 
 // =============================================================================

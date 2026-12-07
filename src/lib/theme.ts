@@ -101,20 +101,7 @@ export const THEME_PALETTES: ThemeOption[] = [
   },
 ];
 
-export const VALID_MODES: ThemeMode[] = [
-  'system',
-  'dark',
-  'light',
-  'midnight',
-  'obsidian',
-  'nord',
-  'ocean',
-  'amber',
-  'light',
-  'paper',
-  'frost',
-  'rose',
-];
+export const VALID_MODES: ThemeMode[] = ['system', 'dark', ...THEME_PALETTES.map((p) => p.id)];
 
 /**
  * Reads the stored theme mode from chrome.storage.local (defaults to 'midnight').

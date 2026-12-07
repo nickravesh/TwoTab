@@ -131,11 +131,17 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(extractDomainInfo('')).toBeNull();
     });
 
-    it('generates high-res favicon URL', () => {
-      const fav = getDomainFaviconUrl('github.com', 32);
-      expect(fav).toContain('google.com/s2/favicons');
-      expect(fav).toContain('domain=github.com');
-      expect(fav).toContain('sz=32');
+    it('generates a local Chrome favicon URL (no third-party service)', () => {
+      const original = (globalThis as any).chrome;
+      (globalThis as any).chrome = { ...original, runtime: { ...(original?.runtime || {}), getURL: (p: string) => `chrome-extension://abc${p}` } };
+      try {
+        const fav = getDomainFaviconUrl('github.com', 32);
+        expect(fav).toBe('chrome-extension://abc/_favicon/?pageUrl=https%3A%2F%2Fgithub.com%2F&size=32');
+        expect(fav).not.toContain('google.com');
+        expect(getDomainFaviconUrl('chrome://settings')).toBe('');
+      } finally {
+        (globalThis as any).chrome = original;
+      }
     });
   });
 

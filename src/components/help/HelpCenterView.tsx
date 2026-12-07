@@ -171,6 +171,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate }) =>
                 <button
                   key={cat.id}
                   onClick={() => setSelectedCategory(cat.id)}
+                  aria-pressed={isSelected}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium text-xs whitespace-nowrap transition-all ${
                     isSelected
                       ? 'bg-primary text-primary-foreground shadow-xs'
@@ -474,6 +475,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate }) =>
                           <button
                             type="button"
                             onClick={() => toggleGuideExpand(guide.id)}
+                            aria-expanded={isExpanded}
                             className="text-[11px] font-medium text-primary hover:text-primary/80 flex items-center gap-1 transition-colors"
                           >
                             {isExpanded ? (

@@ -27,10 +27,12 @@ import {
   copyToClipboardSafe,
   getSafeDomain,
   formatDisplayUrl,
+  getFaviconUrl,
   getRelativeTime,
   type UserPreferences,
 } from '@/lib/storage';
 import { normaliseImportedUrl } from '@/lib/importParsers';
+import { TAB_GROUP_COLORS } from '@/lib/colors';
 import {
   Search,
   X,
@@ -102,17 +104,7 @@ function prefersReducedMotion(): boolean {
     : false;
 }
 
-const COLOR_PALETTE: { id: TabGroupColor; label: string; colorStyle: string; borderStyle: string }[] = [
-  { id: 'grey', label: 'Slate', colorStyle: 'hsl(220 10% 55%)', borderStyle: 'hsl(220 10% 45%)' },
-  { id: 'blue', label: 'Blue', colorStyle: 'hsl(217 91% 60%)', borderStyle: 'hsl(217 91% 50%)' },
-  { id: 'purple', label: 'Purple', colorStyle: 'hsl(271 91% 65%)', borderStyle: 'hsl(271 91% 55%)' },
-  { id: 'pink', label: 'Pink', colorStyle: 'hsl(330 85% 65%)', borderStyle: 'hsl(330 85% 55%)' },
-  { id: 'red', label: 'Red', colorStyle: 'hsl(0 84% 60%)', borderStyle: 'hsl(0 84% 50%)' },
-  { id: 'orange', label: 'Orange', colorStyle: 'hsl(25 95% 53%)', borderStyle: 'hsl(25 95% 45%)' },
-  { id: 'yellow', label: 'Amber', colorStyle: 'hsl(45 93% 47%)', borderStyle: 'hsl(45 93% 40%)' },
-  { id: 'green', label: 'Emerald', colorStyle: 'hsl(152 76% 40%)', borderStyle: 'hsl(152 76% 32%)' },
-  { id: 'cyan', label: 'Cyan', colorStyle: 'hsl(188 86% 45%)', borderStyle: 'hsl(188 86% 38%)' },
-];
+const COLOR_PALETTE = TAB_GROUP_COLORS;
 
 export function TabGroupInspectorModal({
   isOpen,
@@ -888,7 +880,7 @@ export function TabGroupInspectorModal({
                     }`}
                   >
                     <img
-                      src={`https://www.google.com/s2/favicons?domain=${domain}&sz=16`}
+                      src={getFaviconUrl(domain, 16)}
                       alt=""
                       className="w-3 h-3 rounded-xs shrink-0"
                       onError={(e) => {
@@ -1000,7 +992,7 @@ export function TabGroupInspectorModal({
                       <div className="w-4 h-4 rounded flex items-center justify-center shrink-0">
                         {domain ? (
                           <img
-                            src={`https://www.google.com/s2/favicons?domain=${domain}&sz=16`}
+                            src={getFaviconUrl(tab.url, 16)}
                             alt=""
                             className={`w-4 h-4 opacity-90 group-hover/row:opacity-100 ${
                               faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''

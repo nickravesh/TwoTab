@@ -54,6 +54,7 @@ import {
   setGroupTabs,
   generateUniqueGroupId,
   updateGroups,
+  getFaviconUrl,
   type TabGroup,
 } from './storage';
 
@@ -1700,5 +1701,15 @@ describe('Storage integrity guarantees', () => {
       expect(res.importedTabsCount).toBe(1);
       expect(mockStorageStore.tabGroups[1].tabs[0].url).toBe('https://example.com/page');
     });
+  });
+});
+
+describe('getFaviconUrl', () => {
+  it('builds Chrome\'s local _favicon URL for page URLs and bare domains', () => {
+    expect(getFaviconUrl('https://a.com/x?y=1', 16)).toBe(
+      'chrome-extension://twotab//_favicon/?pageUrl=https%3A%2F%2Fa.com%2Fx%3Fy%3D1&size=16'
+    );
+    expect(getFaviconUrl('github.com')).toContain('pageUrl=https%3A%2F%2Fgithub.com%2F&size=32');
+    expect(getFaviconUrl('')).toBe('');
   });
 });

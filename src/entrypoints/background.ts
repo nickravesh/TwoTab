@@ -585,13 +585,6 @@ export default defineBackground(() => {
       return true;
     }
 
-    if (request.action === 'getLinkHealthScanStatus') {
-      (async () => {
-        const state = await getLinkHealthScanState();
-        sendResponse({ status: 'success', state });
-      })();
-      return true;
-    }
   });
 
   // ==========================================================================
