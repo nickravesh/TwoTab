@@ -66,7 +66,7 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
     });
 
     it('validates context menus have triggers, behaviors, and benefits', () => {
-      expect(CONTEXT_MENU_GUIDES.length).toBe(4);
+      expect(CONTEXT_MENU_GUIDES.length).toBe(5);
 
       CONTEXT_MENU_GUIDES.forEach((ctx) => {
         expect(ctx.title.trim().length).toBeGreaterThan(0);
@@ -122,9 +122,14 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       expect(result.faqs.some((f) => f.id === 'faq-dormant-tabs-explanation')).toBe(true);
     });
 
-    it('searches for keyboard shortcuts by key combination "⌘S"', () => {
-      const result = searchHelpContent('⌘S', 'all');
+    it('searches for keyboard shortcuts by key combination "Alt+Shift+W"', () => {
+      const result = searchHelpContent('alt+shift+w', 'all');
       expect(result.shortcuts.some((s) => s.id === 'save-window')).toBe(true);
+    });
+
+    it('never advertises the unimplemented ⌘S / Ctrl+S save shortcuts', () => {
+      expect(searchHelpContent('⌘S', 'all').shortcuts).toHaveLength(0);
+      expect(searchHelpContent('ctrl+s', 'all').shortcuts).toHaveLength(0);
     });
 
     it('searches for OneTab migration and matches both guide and FAQ', () => {

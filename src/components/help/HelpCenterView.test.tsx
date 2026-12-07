@@ -107,8 +107,9 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
 
     expect(screen.getByText(/Keyboard Shortcuts Cheatsheet/i)).toBeDefined();
     expect(screen.getAllByText('Save Current Window').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('⌘S').length).toBeGreaterThan(0);
-    expect(screen.getByText('Ctrl+S')).toBeDefined();
+    expect(screen.getAllByText('⌥⇧W').length).toBeGreaterThan(0);
+    expect(screen.getByText('Alt+Shift+W')).toBeDefined();
+    expect(screen.queryByText('⌘S')).toBeNull();
   });
 
   it('renders right-click context menu guides', () => {
@@ -127,6 +128,6 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
     expect(faqTrigger).toBeDefined();
 
     fireEvent.click(faqTrigger);
-    expect(screen.getByText(/TwoTab was built as a modern, high-performance successor to OneTab/i)).toBeDefined();
+    expect(screen.getByText(/TwoTab adds dormant tab restoration/i)).toBeDefined();
   });
 });

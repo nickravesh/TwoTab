@@ -33,6 +33,7 @@ import {
   AccordionContent,
 } from '@/components/ui/accordion';
 import { getAppVersion } from '@/lib/version';
+import { useCommandShortcuts } from '@/hooks/useCommandShortcuts';
 import {
   HELP_CATEGORIES,
   searchHelpContent,
@@ -46,6 +47,7 @@ interface HelpCenterViewProps {
 export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<HelpCategoryKey>('all');
+  const commandShortcuts = useCommandShortcuts();
   const [expandedGuides, setExpandedGuides] = useState<Record<string, boolean>>({});
 
   // Compute search and filtered results
@@ -148,7 +150,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate }) =>
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search guides, tools, shortcuts, workflows, or FAQs (e.g. 'dead links', 'dormant', '⌘S', 'onetab')..."
+              placeholder="Search guides, tools, shortcuts, workflows, or FAQs (e.g. 'dead links', 'dormant', 'shortcut', 'onetab')..."
               className="pl-9 pr-9 h-10 text-xs bg-muted/30 border-border focus-visible:ring-1 focus-visible:ring-primary rounded-xl"
             />
             {searchQuery && (
@@ -225,10 +227,12 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate }) =>
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-foreground">1-Click Window Capture</h4>
-                    <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-mono">⌘S</Badge>
+                    {commandShortcuts['save-window'] && (
+                      <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-mono">{commandShortcuts['save-window']}</Badge>
+                    )}
                   </div>
                   <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Stash all open tabs in your current window into an organized collection. Liberates hundreds of megabytes of RAM while protecting pinned tabs.
+                    Save the tabs of your current window into a collection and close them, freeing their memory. Pinned tabs are protected.
                   </p>
                 </div>
               </div>

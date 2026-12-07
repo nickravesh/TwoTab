@@ -329,13 +329,21 @@ function MarqueeText({
     return () => ro.disconnect();
   }, [text, measure]);
 
+  // Respect reduced-motion: long names are truncated instead of scrolling
+  // (the full name stays available through the title tooltip).
+  const reduceMotion = useMemo(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    []
+  );
+  const scrolling = active && !reduceMotion;
+
   const duration = overflowPx > 0 ? Math.max(1.8, (overflowPx + 16) / speedPxPerSec) : 0;
 
-  const transform = active && overflowPx > 0
+  const transform = scrolling && overflowPx > 0
     ? `translateX(-${overflowPx + 8}px)`
     : 'translateX(0px)';
 
-  const transition = active && overflowPx > 0
+  const transition = scrolling && overflowPx > 0
     ? `transform ${duration}s linear ${delayMs}ms`
     : 'transform 0.4s cubic-bezier(0.2, 0, 0, 1) 0s';
 
