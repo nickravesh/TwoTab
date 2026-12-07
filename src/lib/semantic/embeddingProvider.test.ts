@@ -257,4 +257,22 @@ describe('Embedding provider audit remediation', () => {
 
     await expect(pending).resolves.toHaveLength(1);
   });
+
+  it('a run started while terminate() is still disposing gets a fresh worker', async () => {
+    (globalThis as any).Worker = FakeWorker;
+    const p = new SemanticEmbeddingProvider();
+    await p.initialize();
+    const oldWorker = FakeWorker.last!;
+
+    const terminating = p.terminate(); // old worker never answers DISPOSE
+    await p.initialize(); // restart immediately
+    const newWorker = FakeWorker.last!;
+    expect(newWorker).not.toBe(oldWorker);
+    expect(p.getState()).toBe('ready');
+
+    await terminating;
+    expect(oldWorker.terminated).toBe(true);
+    expect(newWorker.terminated).toBe(false);
+    expect(p.getState()).toBe('ready');
+  });
 });

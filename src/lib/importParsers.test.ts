@@ -40,7 +40,8 @@ describe('detectTextImportFormat', () => {
     expect(detectTextImportFormat('"Section","Group Name","Tab Title","URL","Saved Date"\n')).toBe('csv');
     expect(detectTextImportFormat('title,url\nA,https://a.com')).toBe('csv');
     expect(detectTextImportFormat('- [A](https://a.com)')).toBe('markdown');
-    expect(detectTextImportFormat('## Group\n')).toBe('markdown');
+    // A heading alone does not make a paste Markdown (plain URL lists often start with one)
+    expect(detectTextImportFormat('## Group\nhttps://a.com')).toBe('plain');
     expect(detectTextImportFormat('https://a.com | A')).toBe('plain');
   });
 });
@@ -119,5 +120,41 @@ describe('parseTextImport', () => {
   it('returns the detected format with the groups', () => {
     expect(parseTextImport('https://a.com').format).toBe('plain');
     expect(parseTextImport('https://a.com').groups).toHaveLength(1);
+  });
+});
+
+describe('review regressions', () => {
+  it('keeps sibling bookmark folders with the same name as separate groups', () => {
+    const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><H3>TwoTab Collections</H3>
+  <DL><p>
+    <DT><H3>Window Group</H3>
+    <DL><p><DT><A HREF="https://a.com">A</A></DL><p>
+    <DT><H3>Window Group</H3>
+    <DL><p><DT><A HREF="https://b.com">B</A></DL><p>
+  </DL><p>
+</DL><p>`;
+    const groups = parseHtmlBookmarks(html);
+    expect(groups.map((g) => [g.name, g.tabs.map((t) => t.url)])).toEqual([
+      ['Window Group', ['https://a.com']],
+      ['Window Group', ['https://b.com']],
+    ]);
+  });
+
+  it('imports a plain list that starts with a heading', () => {
+    const res = parseTextImport('# Notes\nhttps://a.com | A\nhttps://b.com | B');
+    expect(res.format).toBe('plain');
+    expect(res.groups[0].tabs.map((t) => t.url)).toEqual(['https://a.com', 'https://b.com']);
+  });
+
+  it('Markdown files with bare URLs and bullets are imported too', () => {
+    const groups = parseMarkdownImport('## Reading\n- [Docs](https://docs.com)\n- https://bare.com\nhttps://line.com | Line');
+    expect(groups[0].tabs.map((t) => t.url)).toEqual(['https://docs.com', 'https://bare.com', 'https://line.com']);
+  });
+
+  it('accepts bare IPv4 addresses', () => {
+    expect(normaliseImportedUrl('10.0.0.1/x')).toBe('http://10.0.0.1/x');
+    expect(normaliseImportedUrl('192.168.1.10:8080')).toBe('http://192.168.1.10:8080');
   });
 });

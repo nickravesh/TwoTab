@@ -563,8 +563,13 @@ export class DomainRateLimiter {
     }
   }
 
+  /** Drops queued tasks, rejecting them so their callers can settle. */
   public clearQueue(): void {
+    const dropped = this.queue;
     this.queue = [];
+    for (const item of dropped) {
+      item.reject(new DOMException('Scan cancelled', 'AbortError'));
+    }
   }
 
   public get pendingCount(): number {

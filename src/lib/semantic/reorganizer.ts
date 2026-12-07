@@ -14,7 +14,6 @@ import {
   type TabGroup,
   type Tab,
   restoreFromRollingBackup,
-  getRollingBackupSnapshots,
   updateLibrary,
   generateUniqueGroupId,
 } from '../storage';
@@ -67,6 +66,7 @@ export async function applyReorganization(
   plan: ReorganizationPlan
 ): Promise<ReorganizationResult> {
   let conflict = false;
+  let snapshotTimestamp = 0;
   try {
     const finalGroups = await updateLibrary(({ tabGroups, archivedGroups }) => {
       const currentById = new Map(tabGroups.map((g) => [g.id, g]));
@@ -112,7 +112,7 @@ export async function applyReorganization(
       if (!inserted) next.push(...proposed);
 
       return { next: { tabGroups: next }, result: next };
-    }, { snapshot: true });
+    }, { snapshot: true, onSnapshot: (ts) => (snapshotTimestamp = ts) });
 
     if (!finalGroups) {
       return {
@@ -124,10 +124,8 @@ export async function applyReorganization(
       };
     }
 
-    // The newest snapshot holds the pre-apply library.
-    const snapshots = await getRollingBackupSnapshots();
-    const snapshotTimestamp = snapshots.length > 0 ? snapshots[0].timestamp : 0;
-
+    // snapshotTimestamp was captured inside the lock, so a later auto-backup
+    // cannot make Undo restore the post-apply state.
     return { success: true, snapshotTimestamp, updatedGroups: finalGroups };
   } catch (err: any) {
     console.error('[TwoTab AI] Reorganization failed:', err);

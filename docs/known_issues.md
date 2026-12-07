@@ -114,6 +114,18 @@ Commits on `fix/audit-remediation`:
 | The Stale Tabs Markdown export broke links containing `)` | `escapeMarkdownUrl()` |
 | The Help Center drifted from the product | Content rewritten to match the product |
 
+### Independent review of the branch
+
+An independent review of the full branch diff found four defects in the new code, plus one older bug. All are fixed and covered by regression tests:
+
+| Finding | Fix |
+|---|---|
+| HTML bookmark import merged sibling folders with the same name (for example several "Window Group"s) | Each folder occurrence becomes its own group |
+| A paste starting with a `# heading` was treated as Markdown, so plain URLs were dropped; Markdown files with bare URLs imported nothing; bare IPv4 addresses were rejected | Only real Markdown links trigger Markdown mode. The Markdown parser also accepts bare URLs, bullets and `url \| title` lines. IPv4 addresses are accepted |
+| Restarting Intelligent Grouping during the 1.5 s dispose grace period reused the dying worker, and the run hung | `terminate()` detaches the worker before waiting, and the old worker's replies are ignored |
+| The Undo snapshot timestamp was read after the lock was released, so a concurrent backup could make Undo a no-op | `updateLibrary` reports the pre-change snapshot via `onSnapshot`, inside the lock |
+| (Older bug) Cancelling a scan dropped queued requests without settling them, so `scan()` never resolved | `DomainRateLimiter.clearQueue()` rejects dropped tasks |
+
 ### 🟡 Accessibility, polish, maintenance
 
 | Finding | Fix |

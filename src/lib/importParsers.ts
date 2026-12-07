@@ -23,6 +23,7 @@ export interface ParsedImportGroup {
 
 const SCHEME_URL = /^(?:https?|chrome|edge):\/\/\S+$/i;
 const BARE_DOMAIN_URL = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i;
+const BARE_IPV4_URL = /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:[/?#]\S*)?$/;
 
 /**
  * Normalises a candidate URL from imported text. Returns null when the value
@@ -33,6 +34,7 @@ export function normaliseImportedUrl(raw: string): string | null {
   if (!value || /\s/.test(value)) return null;
   if (SCHEME_URL.test(value)) return value;
   if (BARE_DOMAIN_URL.test(value)) return `https://${value}`;
+  if (BARE_IPV4_URL.test(value)) return `http://${value}`;
   return null;
 }
 
@@ -55,7 +57,9 @@ export function detectTextImportFormat(text: string): TextImportFormat {
   if (firstLine.includes(',') && /(^|,)\s*"?url"?\s*(,|$)/i.test(firstLine)) {
     return 'csv';
   }
-  if (/^\s*(?:[-*•]\s*)?\[[^\]]+\]\(https?:\/\//m.test(head) || /^#{1,3}\s+\S/m.test(head)) {
+  // Only real Markdown links make a paste "markdown"; a heading alone does not
+  // (plain URL lists often start with a "# Notes" line).
+  if (/^\s*(?:[-*•]\s*)?\[[^\]]*\]\(https?:\/\//m.test(head)) {
     return 'markdown';
   }
   return 'plain';
@@ -70,10 +74,12 @@ const TWOTAB_HTML_ARCHIVE = 'Archive';
 
 export function parseHtmlBookmarks(text: string): ParsedImportGroup[] {
   const tokenRe = /<H3\b[^>]*>([\s\S]*?)<\/H3>|<DL\b[^>]*>|<\/DL>|<A\b([^>]*)>([\s\S]*?)<\/A>/gi;
-  const folderStack: string[] = [];
+  // One entry per open <DL>. Each folder occurrence gets its own group, so
+  // sibling folders with the same name (e.g. several "Window Group"s) stay
+  // separate groups.
+  const stack: Array<{ name: string; group: ParsedImportGroup | null }> = [];
   let pendingFolder: string | null = null;
-  const groups = new Map<string, ParsedImportGroup>();
-  const order: string[] = [];
+  const groups: ParsedImportGroup[] = [];
 
   let match: RegExpExecArray | null;
   while ((match = tokenRe.exec(text)) !== null) {
@@ -81,34 +87,34 @@ export function parseHtmlBookmarks(text: string): ParsedImportGroup[] {
     if (match[1] !== undefined) {
       pendingFolder = decodeHtmlEntities(match[1].replace(/<[^>]+>/g, '').trim());
     } else if (/^<DL/i.test(token)) {
-      folderStack.push(pendingFolder ?? '');
+      stack.push({ name: pendingFolder ?? '', group: null });
       pendingFolder = null;
     } else if (/^<\/DL/i.test(token)) {
-      folderStack.pop();
+      stack.pop();
     } else if (match[2] !== undefined) {
       const hrefMatch = /HREF\s*=\s*"([^"]*)"/i.exec(match[2]) || /HREF\s*=\s*'([^']*)'/i.exec(match[2]);
       const url = hrefMatch ? normaliseImportedUrl(decodeHtmlEntities(hrefMatch[1])) : null;
       if (!url) continue;
       const title = decodeHtmlEntities(match[3].replace(/<[^>]+>/g, '').trim()) || url;
 
-      const path = folderStack.filter(Boolean);
-      const key = path.join('\u0000');
-      if (!groups.has(key)) {
+      if (stack.length === 0) stack.push({ name: '', group: null });
+      const frame = stack[stack.length - 1];
+      if (!frame.group) {
+        const path = stack.map((f) => f.name).filter(Boolean);
         const archived =
           path.length >= 3 && path[path.length - 3] === TWOTAB_HTML_ROOT && path[path.length - 2] === TWOTAB_HTML_ARCHIVE;
-        const name = path[path.length - 1];
-        groups.set(key, {
-          name: name && name !== TWOTAB_HTML_ROOT ? name : undefined,
+        frame.group = {
+          name: frame.name && frame.name !== TWOTAB_HTML_ROOT ? frame.name : undefined,
           archived,
           tabs: [],
-        });
-        order.push(key);
+        };
+        groups.push(frame.group);
       }
-      groups.get(key)!.tabs.push({ title, url });
+      frame.group.tabs.push({ title, url });
     }
   }
 
-  return order.map((k) => groups.get(k)!).filter((g) => g.tabs.length > 0);
+  return groups.filter((g) => g.tabs.length > 0);
 }
 
 // -----------------------------------------------------------------------------
@@ -239,13 +245,12 @@ export function parseMarkdownImport(text: string): ParsedImportGroup[] {
       continue;
     }
 
-    const link = MD_LINK.exec(line);
-    if (link) {
-      const url = normaliseImportedUrl(link[2]);
-      if (!url) continue;
+    // Markdown links, plus bare URLs / "url | title" lines and bullets
+    const tab = parseLooseUrlLine(line);
+    if (tab) {
       const target: ParsedImportGroup = current ?? startGroup(undefined);
       current = target;
-      target.tabs.push({ title: link[1].trim() || url, url });
+      target.tabs.push(tab);
       continue;
     }
 
@@ -262,33 +267,43 @@ export function parseMarkdownImport(text: string): ParsedImportGroup[] {
 // OneTab / plain text
 // -----------------------------------------------------------------------------
 
+/**
+ * Parses one line of a URL list: a Markdown link, "url | title", "url|title"
+ * or a bare URL, optionally as a list item ("- ", "* ", "• "). Returns null
+ * when the line holds no URL.
+ */
+export function parseLooseUrlLine(rawLine: string): Tab | null {
+  const line = rawLine.trim().replace(/^[-*•]\s+(?!\[)/, '');
+  if (!line) return null;
+
+  let urlPart = line;
+  let titlePart = '';
+  const md = MD_LINK.exec(line);
+  if (md) {
+    urlPart = md[2];
+    titlePart = md[1];
+  } else if (line.includes(' | ')) {
+    const idx = line.indexOf(' | ');
+    urlPart = line.slice(0, idx);
+    titlePart = line.slice(idx + 3);
+  } else if (line.includes('|')) {
+    const idx = line.indexOf('|');
+    urlPart = line.slice(0, idx);
+    titlePart = line.slice(idx + 1);
+  }
+
+  const url = normaliseImportedUrl(urlPart);
+  if (!url) return null;
+  return { url, title: titlePart.trim() || url };
+}
+
 export function parsePlainTextImport(text: string): ParsedImportGroup[] {
   const groups: ParsedImportGroup[] = [];
   for (const block of text.split(/\r?\n\s*\r?\n/)) {
     const tabs: Tab[] = [];
     for (const rawLine of block.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      let urlPart = line;
-      let titlePart = '';
-      const md = MD_LINK.exec(line);
-      if (md) {
-        urlPart = md[2];
-        titlePart = md[1];
-      } else if (line.includes(' | ')) {
-        const idx = line.indexOf(' | ');
-        urlPart = line.slice(0, idx);
-        titlePart = line.slice(idx + 3);
-      } else if (line.includes('|')) {
-        const idx = line.indexOf('|');
-        urlPart = line.slice(0, idx);
-        titlePart = line.slice(idx + 1);
-      }
-
-      const url = normaliseImportedUrl(urlPart);
-      if (!url) continue;
-      tabs.push({ url, title: titlePart.trim() || url });
+      const tab = parseLooseUrlLine(rawLine);
+      if (tab) tabs.push(tab);
     }
     if (tabs.length > 0) groups.push({ archived: false, tabs });
   }

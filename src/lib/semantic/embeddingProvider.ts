@@ -277,25 +277,33 @@ export class SemanticEmbeddingProvider implements IEmbeddingProvider {
   public async terminate(): Promise<void> {
     const worker = this.worker;
     this.rejectAllPending(new EmbeddingCancelledError());
+    // Detach synchronously so a run started during the dispose grace period
+    // creates a fresh worker instead of reusing the one being shut down.
+    this.worker = null;
+    this.initPromise = null;
+    this.state = 'unavailable';
+    this.inMemoryCache.clear();
     if (worker) {
-      const disposed = new Promise<void>((resolve) => {
-        const id = ++this.messageCounter;
-        this.pendingRequests.set(id, { resolve: () => resolve(), reject: () => resolve() });
+      // The old worker's replies must not touch the new worker's requests.
+      worker.onmessage = null;
+      worker.onerror = null;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, DISPOSE_GRACE_MS);
+        worker.onmessage = (event: MessageEvent) => {
+          if (event.data?.type === 'DISPOSE_SUCCESS') {
+            clearTimeout(timer);
+            resolve();
+          }
+        };
         try {
-          worker.postMessage({ id, type: 'DISPOSE', payload: {} });
+          worker.postMessage({ id: -1, type: 'DISPOSE', payload: {} });
         } catch {
+          clearTimeout(timer);
           resolve();
         }
       });
-      await Promise.race([disposed, new Promise((r) => setTimeout(r, DISPOSE_GRACE_MS))]);
       worker.terminate();
-      if (this.worker === worker) this.worker = null;
     }
-    this.pendingRequests.clear();
-    this.clearWatchdog();
-    this.inMemoryCache.clear();
-    this.state = 'unavailable';
-    this.initPromise = null;
     console.log('[TwoTab AI] Model provider terminated.');
   }
 

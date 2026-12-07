@@ -252,15 +252,16 @@ The 10 MB limit applies (`MAX_TEXT_IMPORT_BYTES`). `parseTextImport()` detects t
 
 | Detected format | Rule | Parser |
 |---|---|---|
-| HTML bookmarks | `<!DOCTYPE NETSCAPE-Bookmark-file…>` or `<DT><A HREF=` | `parseHtmlBookmarks`: each folder becomes a group. TwoTab's `Archive` folder goes back to the archive |
+| HTML bookmarks | `<!DOCTYPE NETSCAPE-Bookmark-file…>` or `<DT><A HREF=` | `parseHtmlBookmarks`: each folder occurrence becomes a group, even when names repeat. TwoTab's `Archive` folder goes back to the archive |
 | CSV | First line contains a `url` column | `parseCsvImport`: RFC 4180 parsing. Rows are grouped by Section, Group Name and Saved Date. `Archived` rows go to the archive |
-| Markdown | Link lines `[t](https://…)` or `#` headings | `parseMarkdownImport`: headings become group names. TwoTab's "Archived Groups" section goes to the archive |
+| Markdown | At least one `[t](https://…)` link line (a heading alone does not count) | `parseMarkdownImport`: headings become group names. Link lines, bare URLs, bullets and `url \| title` lines are all accepted. TwoTab's "Archived Groups" section goes to the archive |
 | OneTab / plain | Anything else | `parsePlainTextImport`: blank lines separate groups. Lines may be `url \| title`, `url\|title`, a Markdown link or a bare URL |
 
 A line counts as a URL only if it is one of:
 
 - a full `http(s)://`, `chrome://` or `edge://` URL;
-- a bare domain with an optional path (`https://` is added).
+- a bare domain with an optional path (`https://` is added);
+- a bare IPv4 address with an optional port and path (`http://` is added).
 
 Prose and markup are ignored.
 

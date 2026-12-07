@@ -609,4 +609,22 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(mockStorageStore._backupSnapshots).toHaveLength(1);
     });
   });
+
+  it('cancel settles the scan even with requests still queued for host capacity', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockImplementation((url: string) =>
+      new Promise((resolve) => setTimeout(() => resolve({ ok: true, status: 200, url }), 40))
+    );
+    try {
+      const controller = new HealthScanController({ maxGlobalConcurrency: 4, maxPerDomainConcurrency: 1 });
+      const tabs = [1, 2, 3, 4].map((i) => ({ url: `https://one-host.com/${i}`, title: `${i}` }));
+      const scan = controller.scan(tabs, () => {}, { forceRefresh: true });
+      await new Promise((r) => setTimeout(r, 5));
+      controller.cancel();
+      const settled = await Promise.race([scan.then(() => 'settled'), new Promise((r) => setTimeout(() => r('hung'), 300))]);
+      expect(settled).toBe('settled');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -170,4 +170,23 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(res.updatedGroups.find((g) => g.name === 'Ungrouped Tabs')?.color).toBe('grey');
   });
+
+  it('returns the pre-apply snapshot even if another snapshot is taken right after', async () => {
+    const plan: ReorganizationPlan = {
+      originalGroups: [initialGroups[0]],
+      proposedGroups: [{ id: 0, date: '', name: 'Merged', color: 'green', tabs: initialGroups[0].tabs }],
+      ungroupedTabs: [],
+    };
+    const res = await applyReorganization(plan);
+    expect(res.success).toBe(true);
+
+    // e.g. the 6-hourly alarm fires right after applying
+    const { createRollingBackup } = await import('../storage');
+    await createRollingBackup(true);
+
+    const snapshots = await getRollingBackupSnapshots();
+    const used = snapshots.find((s) => s.timestamp === res.snapshotTimestamp)!;
+    expect(used.data.tabGroups?.map((g) => g.name)).toEqual(['Unorganized Mess', 'Untouched Work']);
+    expect(snapshots[0].timestamp).not.toBe(res.snapshotTimestamp);
+  });
 });

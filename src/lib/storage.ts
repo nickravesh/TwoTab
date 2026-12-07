@@ -525,7 +525,11 @@ export interface LibraryUpdate<R> {
  */
 export async function updateLibrary<R>(
   transform: (state: LibraryState) => LibraryUpdate<R> | null,
-  options: { snapshot?: boolean } = {}
+  options: {
+    snapshot?: boolean;
+    /** Receives the timestamp of the snapshot holding the pre-change state (read inside the lock). */
+    onSnapshot?: (timestamp: number) => void;
+  } = {}
 ): Promise<R | null> {
   return storageQueue.enqueue(async () => {
     const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
@@ -538,6 +542,14 @@ export async function updateLibrary<R>(
 
     if (options.snapshot) {
       await writeRollingSnapshotUnlocked({ force: true });
+      if (options.onSnapshot) {
+        // Newest snapshot = the state just before this write (identical
+        // snapshots are never duplicated, so this is exact).
+        const res = await chrome.storage.local.get('_backupSnapshots');
+        const list = (res._backupSnapshots as BackupSnapshot[]) || [];
+        const newest = list.reduce((max, s) => Math.max(max, s.timestamp), 0);
+        if (newest > 0) options.onSnapshot(newest);
+      }
     }
     const write: Record<string, TabGroup[]> = {};
     if (update.next.tabGroups) write.tabGroups = update.next.tabGroups;
