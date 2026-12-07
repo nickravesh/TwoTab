@@ -10,7 +10,7 @@
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
   [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
   [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)
-  [![Tests](https://img.shields.io/badge/tests-833%20passed-brightgreen.svg)](vitest.config.ts)
+  [![Tests](https://img.shields.io/badge/tests-929%20passed-brightgreen.svg)](vitest.config.ts)
   [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
   [![Privacy](https://img.shields.io/badge/privacy-local--first-orange.svg)](#-privacy--offline-guarantee)
 
@@ -29,34 +29,48 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 ## ✨ Key Features
 
 ### ⚡ Capture & Dormant Restoration
-- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
-- **Protect Pinned Tabs** (on by default) keeps pinned tabs open and out of saved groups.
-- **Dormant restores:** large groups (more than 10 tabs) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
+- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, global keyboard shortcuts (default <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>E</kbd> / <kbd>S</kbd>, rebindable), or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
+- Only the tabs that were saved are closed. **Protect Pinned Tabs** (on by default) keeps pinned tabs open, and internal pages are left alone.
+- **Dormant restores:** groups with more than 10 tabs (configurable) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
 
 ### 🗂️ Dashboard & Inspector Workspace
 - Collapsible sidebar with a compact icon rail.
 - Comfortable, Compact and List densities, with a virtualized grid.
 - Search, a multi-select color filter (9 tags + Untagged) and 7 sort modes.
-- **Inspector** modal (FLIP morph from the card): domain filter pills, drag-and-drop reordering, multi-select with Open / Extract / Copy / Delete, 6-second undo, add link, Markdown copy, and **Restore as native Chrome Tab Group**.
+- **Inspector** (an accessible dialog with a FLIP morph from the card):
+  - domain filter pills;
+  - drag-and-drop or <kbd>Alt</kbd>+<kbd>↑/↓</kbd> reordering;
+  - multi-select with Open / Extract / Copy / Delete, and a 6-second undo;
+  - add link and Markdown copy;
+  - **Restore as native Chrome Tab Group**.
+- Everything works the same on archived groups.
 - **Archive** and **Recently Closed** views. Recently Closed tracks tabs you close in the browser, up to a configurable limit.
 
 ### 🧰 Tools Hub
-- **Link Health:** user-started background scan of every saved URL, sorting each into Healthy, Redirected, Protected, Broken or Unreachable. Rate-limited per host, pauses automatically while offline, and offers batch Update / Quarantine / Purge plus Wayback lookup.
-- **Duplicates:** exact, canonical (tracking-stripped) and same-title detection. Keep the first-saved, most-recent or largest-group copy, and merge groups that overlap by 70% or more.
-- **Domain Sorter:** cluster tabs by root domain or subdomain, consolidate (move or copy), delete by domain, or auto-organize the whole library.
+- **Link Health:** a background scan, started by you, sorts every saved URL into Healthy, Redirected, Protected (sign-in or rate-limited), Broken or Unreachable.
+  - Rate-limited per host, and pauses automatically while you are offline.
+  - Batch actions: Update, Quarantine (to the Archive) and Purge, plus a Wayback lookup.
+- **Duplicates:** detects exact, tracking-stripped and same-title duplicates.
+  - Keep the first-saved, most-recent or largest-group copy. Clean acts only on what is shown.
+  - Merge groups that overlap by 70% or more.
+- **Domain Sorter:** clusters tabs by site (hosting platforms such as github.io are kept separate).
+  - Consolidate (move or copy), delete by site, or auto-organize the whole library.
 - **Stale Tabs:** review groups older than 30 / 90 / 180 / 365 days, then archive, delete, bundle or export them.
-- A rolling safety snapshot is taken before every mutating tool action.
+- Every tool action works on fresh data and takes a rolling snapshot first.
 
 ### 🧠 Intelligent Grouping (on-device AI)
 - Groups saved tabs by topic using `Xenova/all-MiniLM-L6-v2` embeddings, computed locally in a Web Worker with WebAssembly.
 - Uses complete-linkage clustering and deterministic group naming.
-- An editable preview comes before anything is applied, and a snapshot is taken first.
+- An editable preview comes before anything is applied.
+- A snapshot is taken first, and Undo is offered afterwards. TwoTab refuses to apply if your tabs changed since the scan.
 - The ~90 MB model is downloaded once from Hugging Face after you consent. Tab data never leaves the device.
 
 ### 📦 Import, Export & Backups
 - **Export:** JSON (full fidelity), Markdown, HTML bookmarks, CSV and OneTab text. Download a file or copy to the clipboard.
-- **Import:** TwoTab JSON, plus OneTab / plain-text / Markdown link lists, in **Merge** or **Replace** mode.
-- **Rolling snapshots:** taken every 6 hours (the 5 most recent are kept), restorable from Settings.
+- **Import:** all five formats round-trip (including TwoTab's own HTML and CSV), as well as OneTab and plain URL lists.
+  - **Merge** adds to your library.
+  - **Replace** asks first and takes a snapshot.
+- **Rolling snapshots:** taken every 6 hours and before every bulk change. The 10 most recent are kept, and you can restore any of them from Settings.
 
 ### 🎨 Themes & Appearance
 - **9 themes:**
@@ -68,28 +82,30 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 
 ### 🛡️ Privacy
 - Your library is stored only in your browser (`chrome.storage.local`). There are no accounts, servers, analytics or telemetry.
-- Network requests are limited to:
-  - favicons from Google's favicon service (switch off with *Favicon Style → Hidden*);
-  - the Inter web font;
-  - Link Health scans that you start;
-  - the one-time AI model download.
+- TwoTab goes online only when you ask it to:
+  - Link Health contacts the saved websites;
+  - the first use of Intelligent Grouping downloads the AI model from Hugging Face.
+
+  No tab data is sent in either case. Favicons come from Chrome itself, and no web fonts are loaded.
 - Details: [docs/privacy_and_network.md](docs/privacy_and_network.md).
 
 ---
 
 ## ⌨️ Keyboard Shortcuts
 
-All shortcuts work inside the TwoTab dashboard. TwoTab does not register global browser shortcuts.
-
 | Shortcut (Mac) | Shortcut (Windows/Linux) | Where | Action |
 | :--- | :--- | :--- | :--- |
+| <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>W</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd> | Anywhere in Chrome | Save the current window |
+| <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>E</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> | Anywhere in Chrome | Save all windows |
+| <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>S</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Anywhere in Chrome | Save the active tab |
 | <kbd>⌘</kbd> + <kbd>B</kbd> or <kbd>⌘</kbd> + <kbd>\\</kbd> | <kbd>Ctrl</kbd> + <kbd>B</kbd> or <kbd>Ctrl</kbd> + <kbd>\\</kbd> | Dashboard | Toggle sidebar |
 | <kbd>⌘</kbd> + <kbd>K</kbd> | <kbd>Ctrl</kbd> + <kbd>K</kbd> | Dashboard | Focus search |
 | <kbd>⌘</kbd> + <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Inspector | Filter tabs in the group |
 | <kbd>⌘</kbd> + <kbd>Z</kbd> | <kbd>Ctrl</kbd> + <kbd>Z</kbd> | Inspector | Undo the last delete / extract (6 s window) |
+| <kbd>⌥</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | <kbd>Alt</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | Inspector | Move the focused tab |
 | <kbd>↑</kbd> <kbd>↓</kbd> · <kbd>Space</kbd> · <kbd>Enter</kbd> · <kbd>Delete</kbd> · <kbd>Esc</kbd> | same | Inspector | Move focus · select · open · delete · close |
 
-> The ⌘S / ⌘⇧S / ⌘⌥S hints shown in the save menus and the Help Center are not implemented yet (see [docs/known_issues.md](docs/known_issues.md)).
+The three save shortcuts are Chrome extension commands with suggested defaults. Change them from the save menu (**Customize keyboard shortcuts…**) or at `chrome://extensions/shortcuts`.
 
 ---
 
@@ -100,7 +116,8 @@ TwoTab/
 ├── docs/                       # Verified technical documentation (start at docs/README.md)
 ├── public/
 │   ├── icons/                  # Extension icons and logo
-│   └── ort/                    # Bundled ONNX Runtime Web (WASM) for on-device AI
+│   ├── ort/                    # Bundled ONNX Runtime Web (WASM) for on-device AI
+│   └── theme-init.js           # Pre-paint theme bootstrap (external: MV3 CSP)
 ├── src/
 │   ├── assets/tailwind.css     # Design tokens (9 themes), utilities, view-transition CSS
 │   ├── components/
@@ -120,7 +137,7 @@ TwoTab/
 │   └── workers/                # Transformers.js embedding worker
 ├── tests/e2e/semantic/         # Semantic harness and real-world evaluation suites
 ├── package.json
-├── vitest.config.ts            # Vitest + happy-dom (48 files / 833 tests at v1.17.0)
+├── vitest.config.ts            # Vitest + happy-dom (50 files / 929 tests)
 └── wxt.config.ts               # WXT config and Manifest V3 definition
 ```
 

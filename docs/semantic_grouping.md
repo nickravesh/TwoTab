@@ -1,6 +1,6 @@
 # Intelligent Tab Grouping (On-Device Semantic Subsystem)
 
-> Verified against **v1.17.0** (commit `e9a416c`).
+> Describes the `fix/audit-remediation` branch (v1.17.0 plus the audit fixes).
 >
 > **Code locations:**
 > - `src/lib/semantic/`
@@ -41,7 +41,7 @@ graph LR
 - With no groups, or fewer than 2 tabs in total, the flow stops with a toast.
 
 **Re-entrancy**
-- The button is not disabled while a run is in progress.
+- The button is disabled while a run is in progress (`aiBusy`).
 
 ---
 
@@ -88,22 +88,27 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 - `initialize()` is idempotent and can be retried after an error.
 
 **In-memory cache**
-- Prompts are cached in memory, keyed by a 32-bit FNV-1a hash.
+- Embeddings are cached in memory, keyed by the **full prompt text**, so no hash collision can return the wrong vector.
 
 **Fallbacks**
 - With no `Worker` available (Node/tests), it returns zero vectors.
 - A test engine can be injected with `setTestInferenceEngine`.
 
-**Cancellation**
-- `terminate()` sends `DISPOSE`, terminates the worker, and drops pending requests without rejecting them.
+**Watchdog**
+- While a request is pending, any message from the worker (including progress events) resets a **2-minute inactivity timer** (`WORKER_INACTIVITY_TIMEOUT_MS`).
+- If the worker stays silent, the request fails with a clear error and the worker is terminated.
 
-**Timeouts**
-- There are none anywhere in the pipeline.
+**Cancellation**
+- `terminate()` rejects every pending request with `EmbeddingCancelledError`.
+- It gives `DISPOSE` 1.5 s and then always terminates the worker.
 
 **Model-cached check**
-- `isModelCached()` looks for any CacheStorage cache whose name contains `transformers` or `huggingface`.
-- Within it, it looks for any request URL containing `all-MiniLM-L6-v2` or `model.onnx`.
-- A partially downloaded model therefore counts as cached.
+- `isModelCached()` / `checkBrowserModelCache()` return true only when the model's **`.onnx` weights** are in a `transformers`/`huggingface` CacheStorage cache.
+- Config or tokenizer files alone (for example after an interrupted download) do not count, so consent is asked again.
+
+**Removing the model**
+- `deleteCachedModel()` removes every cached file of the model.
+- Settings → System & Storage Diagnostics → **Remove Model** calls it, after terminating the worker and clearing the scan cache.
 
 ---
 
@@ -164,7 +169,9 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 
 6. **Ordering.** Clusters are sorted by size and get IDs of the form `semantic-group-<rank>-<index>`. `coherenceScore` is the mean pairwise similarity.
 
-The algorithm is a naive O(N³) agglomerative clustering with **no cap on the number of tabs**. Very large libraries can block the dashboard for a while.
+Cluster similarities are maintained with the **Lance-Williams update for complete linkage**: `sim(a∪b, k) = min(sim(a,k), sim(b,k))`. This gives the same merges, in the same tie order, as recomputing over all member pairs, at O(1) per comparison. On the 1,679-tab real-world corpus it produced identical clusters, and clustering time dropped from 7.3 s to 3.1 s.
+
+The worst case is still O(N³), it runs on the main thread, and there is no cap on the number of tabs (see [known_issues.md](known_issues.md)).
 
 ---
 
@@ -204,28 +211,28 @@ Naming is deterministic and purely lexical: there is no LLM and no extra embeddi
 - Both ask for confirmation if you have made edits.
 - Each group shows a "% Cohesion" badge, the coherence score.
 
-> ⚠️ The ungrouped section says those tabs are "Preserved in your active window as individual tabs". In reality they are saved into a grey `Ungrouped Tabs` group.
+**Ungrouped tabs** are listed as being *saved together in a grey "Ungrouped Tabs" group*, which is what happens on apply.
+
+**Applying:** `onApply` resolves to a boolean, and the dialog closes only when the apply succeeded.
 
 ---
 
 ## 7. Applying (`reorganizer.ts`)
 
-`applyReorganization({ originalGroups, proposedGroups, ungroupedTabs })`:
+`applyReorganization({ originalGroups, proposedGroups, ungroupedTabs })` runs as **one storage-queue operation**, through `updateLibrary(…, { snapshot: true })`:
 
-1. `createRollingBackup(true)`. If this throws, the apply aborts.
-2. Read the current `tabGroups` (outside the storage queue).
-3. Sanitise the proposed groups to `{id, date, name, color, tabs:[{title,url}]}`. Proposed IDs are `Date.now() + index`.
-4. Append `Ungrouped Tabs` (grey) if any tabs were left ungrouped.
-5. Insert all proposed groups where the first original group was. Drop the other originals, and keep groups that were not part of the scan (e.g. saved meanwhile).
-6. `storageQueue.enqueue(safeStorageSet({ tabGroups }))`.
+1. **Conflict check.** Every scanned group must still exist with the same tabs (same URLs and titles, in the same order). If anything changed since the scan, nothing is written and the function returns `{ success: false, conflict: true }`. The dashboard then offers **Re-scan**.
+2. **Snapshot.** A rolling snapshot of the current library is written.
+3. **New ids.** Every proposed group gets a new id from `generateUniqueGroupId`. Ids supplied by the caller are ignored.
+4. **Ungrouped Tabs.** If any tabs were left ungrouped, a grey `Ungrouped Tabs` group is added.
+5. **Replace.** The proposed groups are inserted where the first scanned group was, and the other scanned groups are dropped. Groups that were not part of the scan are kept untouched.
 
-**On success** the scan cache is cleared and the dashboard reloads.
+**After a successful apply**
+- The scan cache is cleared and the dashboard reloads.
+- A toast offers **Undo**, which calls `rollbackReorganization(snapshotTimestamp)` (a restore of the pre-apply snapshot).
+- The pre-apply library also stays available in Settings → Rolling Backups.
 
-**Undoing**
-- `rollbackReorganization()` exists but is **not wired to the UI**.
-- Users recover through Settings → Rolling Backups.
-
-Because App passes **all** active groups as `originalGroups`, applying replaces the whole active library. Original names, colors and dates are not preserved.
+Because App passes **all** active groups as `originalGroups`, applying replaces the whole active library. The archive is never touched.
 
 ---
 
@@ -242,26 +249,27 @@ Results are cached in `chrome.storage.local` under `twotab_semantic_scan_cache`.
 - For 24 h, while the fingerprint of all `url:::title` strings is unchanged.
 
 **When it is removed**
-- Only after a successful Apply.
-- Not on Cancel, not when it expires, and not by Clear All Data.
+- When it is read after it has expired.
+- After a successful Apply.
+- By Clear All Data.
+- When the model is removed in Settings.
 
-> Some code comments claim embeddings are never persisted. That is not accurate; see [known_issues.md](known_issues.md).
+The code comments describe this persistence accurately.
 
 ---
 
 ## 9. Consent and revocation
 
 **No consent flag is stored.**
-- The ConsentDialog appears whenever `isModelCached()` is false.
-- After the model has downloaded, the dialog never appears again.
+- The ConsentDialog appears whenever the model's `.onnx` weights are not cached.
 
 **The dialog**
-- States: "~90 MB One-Time Download", "100% Local & Private", "Works Offline".
-- Does not name the download host.
+- States: "~90 MB One-Time Download" from **huggingface.co**, "100% Local & Private", "Works Offline".
+- Explains that the model can be removed later.
 
 **Revoking**
-- There is no in-app way to delete the model or revoke consent.
-- Clear the extension's site data, or uninstall the extension.
+- Settings → System & Storage Diagnostics → **Remove Model** deletes the cached model files.
+- The next run asks for consent again.
 
 ---
 
@@ -273,7 +281,8 @@ These components and functions are implemented and tested, but **not rendered or
 - `projectEmbeddingsTo2D`: deterministic 2-D PCA via power iteration, plus force-based collision relaxation
 - `computeVectorSpectrum`
 - `computeSimilarityMatrix`
-- `rollbackReorganization`
+
+(`rollbackReorganization` is now used by the Undo action.)
 
 ---
 
@@ -283,7 +292,7 @@ These components and functions are implemented and tested, but **not rendered or
 |---|---|
 | `src/lib/semantic/*.test.ts` | Yes: unit tests per module (the provider is tested with an injected engine; the worker itself is untested) |
 | `src/components/semantic/semanticComponents.test.tsx` | Yes: mounts the dialogs and the unused visualisations |
-| `tests/e2e/semantic/tier1_features/*`, `tier2_boundaries/*`, `harness.test.ts` | **Mostly no.** They test a reference implementation in `harness/oracle.ts`, an in-file mock provider, storage helpers, or literal assertions. Only `f28_real_world_clustering_quality.test.ts` calls production `clusterTabs`, using synthetic angle vectors |
+| `tests/e2e/semantic/tier1_features/*`, `tier2_boundaries/*`, `harness.test.ts` | **Mostly no.** Most test a reference implementation in `harness/oracle.ts`, an in-file mock provider, or storage helpers. Exceptions: `f28_real_world_clustering_quality.test.ts` calls production `clusterTabs` with synthetic angle vectors, and `f16_f17_f18_f19_ux_logging.test.tsx` renders the real Consent and Progress dialogs and checks the source code |
 | `tests/e2e/semantic/real_world_corpus_runner.test.ts` | Yes: production `clusterTabs` on an inline ~40-tab corpus with synthetic vectors. Asserts exact group names |
 | `tests/e2e/semantic/real_world_export_eval.test.ts` | Yes, end to end with **real** embeddings (details below) |
 
@@ -292,5 +301,6 @@ Details of `real_world_export_eval.test.ts`:
 - **Input.** Reads `twotab-export-2026-10-02.json` from the repo root. The file is gitignored, and the tests are skipped when it is absent.
 - **Embeddings cache.** Caches embeddings in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real model in Node, which downloads it from huggingface.co on first use.
 - **Output.** Writes `eval_results/optimized_grouping.json` and compares it with `eval_results/baseline_grouping.json`.
+- **Diagnostics.** The diagnostic case asserts prompt invariants, and prints details only with `TWOTAB_EVAL_VERBOSE=1`.
 
 See [development.md](development.md#real-world-semantic-evaluation) for how to run it.

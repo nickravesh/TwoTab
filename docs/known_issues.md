@@ -1,219 +1,130 @@
-# Known Issues & Code/Doc Discrepancies
+# Known Issues & Remediation Log
 
-> Compiled from a full code audit at **v1.17.0** (commit `e9a416c`). Every item below was traced in the source; file references point to where it can be confirmed. Nothing listed here has been fixed yet. This file replaces the old "Resolved Gaps" changelog, which described a legacy plain-JS version (`background.js`, `tabs.js`, `utils.js`) that no longer exists.
+> Last updated on the `fix/audit-remediation` branch (after the v1.17.0 audit).
 >
-> Severity: 🔴 data loss or corruption possible · 🟠 wrong behaviour or misleading UI · 🟡 polish, accessibility, dead code.
+> - **Part 1** lists what is still open.
+> - **Part 2** records every issue found in the audit and how it was fixed, so reviewers can trace each change.
+>
+> Severity: 🔴 data loss possible · 🟠 wrong behaviour or misleading UI · 🟡 polish, performance, maintenance.
 
 ---
 
-## 🔴 Data integrity
+## Part 1 — Open issues
 
-1. **Opening the Inspector during a dashboard search edits the wrong tabs.** (`tabs/App.tsx` `handleInspectGroup`; `TabGroupInspectorModal.tsx`)
-   - **Cause:** cards receive the search-filtered group, which contains only the matching tabs, and the Inspector is opened with that subset.
-   - **Delete / reorder / extract:** these apply its indices to the full stored array, so they hit the wrong tabs.
-   - **Undo:** writes the subset back, deleting every non-matching tab.
+### Needs verification in a real browser
 
-2. **Card Restore / Copy during a search act on the matching tabs only.** With *Remove from TwoTab* enabled, the whole group is still deleted afterwards, so the hidden tabs are lost.
+All fixes below are covered by unit and DOM tests. Some, however, depend on Chrome behaviour that the jsdom/happy-dom test environment cannot reproduce. Check them manually by loading `.output/chrome-mv3` unpacked before releasing:
 
-3. **Tools receive a stale or wrong `tabGroups` prop.** (`tabs/App.tsx` `loadData` + `<ToolsView tabGroups={groups}>`)
-   - **Stale prop:** `groups` is refreshed only on the Dashboard and Archive views. Inside Tools it stays stale after every change.
-   - **Coming from Archive:** it holds the **archived** groups.
-   - **Duplicates and Domain Sorter:** they build their `saveGroups()` payload from this prop, so they can resurrect deleted tabs or overwrite the active library with the archive. A forced snapshot is taken first, so this is recoverable while that snapshot survives.
-   - **Stale Tabs single-tab delete:** uses stale indices against fresh storage.
+1. **Keyboard commands.**
+   - `Alt+Shift+W` / `Alt+Shift+E` / `Alt+Shift+S` are suggested defaults. Chrome leaves a command unbound if its key conflicts with another extension.
+   - Check `chrome://extensions/shortcuts` after installing.
+2. **Web Locks across contexts.** `storageQueue` uses `navigator.locks`. Concurrent saves from the popup and from the dashboard should both survive.
+3. **ORT loading without `web_accessible_resources`.**
+   - The embedding worker loads `ort/*.mjs|wasm` from its own extension origin, which should not need web-accessible resources.
+   - Run Intelligent Grouping once to confirm.
+4. **`public/theme-init.js` runs before first paint** in the popup and the dashboard: there should be no light flash in a dark theme.
+5. **Favicons from `chrome-extension://<id>/_favicon/`** render in the popup, the dashboard, the Inspector and the Domain Sorter.
 
-4. **Edits to archived groups silently do nothing.** (`storage.ts`)
-   - **Affected helpers:** `renameGroup`, `setGroupColor`, `deleteTabFromGroup`, `reorderTabsInGroup`, `addTabToGroup`, `deleteMultipleTabsFromGroup` and `extractTabsToNewGroup` all read and write `tabGroups` only.
-   - **UI:** the Archive view and the Inspector still show success toasts.
-   - **Restore + remove:** restoring an archived group with *remove* calls `deleteGroup`, which only touches the active list.
+### Open items
 
-5. **JSON "Replace All" import can wipe the library.** (`storage.ts` `importData`)
-   - **Cause:** a JSON object with neither `tabGroups` nor `archivedGroups` (e.g. `{}`), or a bare array, passes validation. Replace mode then writes empty arrays to both keys.
-   - **No safeguard:** there is no confirmation and no dedicated snapshot before Replace.
+| # | Sev | Issue | Notes |
+|---|---|---|---|
+| 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
+| 2 | 🟡 | **Semantic clustering is O(N³) in the worst case and runs on the dashboard's main thread**, with no cap on tab count | Lance-Williams updates made it roughly 2.4× faster (7.3 s → 3.1 s on a 1,679-tab corpus). Moving clustering to the worker would remove UI jank on very large libraries |
+| 3 | 🟡 | **Most tier-1/tier-2 semantic "e2e" suites test a reference implementation** (`tests/e2e/semantic/harness/oracle.ts`) or in-file mocks, not production code | The tautological f16–f19 suite was rewritten. Production behaviour is covered by `src/lib/semantic/*.test.ts`, f28, and the corpus/export runners |
+| 4 | 🟡 | **Unused semantic visualisations ship in the source**: `SemanticConstellation`, `VectorSpectrum`, `CohesionRing`, `projection.ts` | They are tested but not rendered. Remove them, or wire them into the preview; this is a product decision |
+| 5 | 🟡 | **Naming heuristics are tuned to the author's own export** (brand lists, Persian prefixes, game titles) | Naming quality on other libraries is unvalidated |
+| 6 | 🟡 | **Link Health broadcasts the full results map on every progress tick** (O(n²) messaging), and a HEAD timeout is not retried with GET | Performance only |
+| 7 | 🟡 | **Single-item deletes inside the Tools run without confirmation** | Every one is snapshot-protected (Settings → Rolling Backups) |
+| 8 | 🟡 | **About 80 raw palette classes remain** (blue/purple/orange…), mostly in Link Health, Stale Tabs, Duplicates and `VectorSpectrum` | The status colours (emerald/amber/rose) were moved to tokens. The rest are category accents and could get their own tokens |
+| 9 | 🟡 | **The Help Center shortcut table shows the default capture keys**, not the user's live bindings | Only the Core Workflows card and the save menus read `chrome.commands` live |
+| 10 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
 
-6. **Inspector: Extract then Undo duplicates tabs.** Undo restores the source group, but the extracted group is not removed.
+### By design (documented, not bugs)
 
-7. **Inspector selection indices go stale.** A single delete does not shift the selected indices, and reordering does not clear the selection, so later batch actions can hit the wrong tabs.
-
-8. **Cross-context write races.** (`storage.ts` `StorageQueue`)
-   - **Per-context queue:** the queue is per JavaScript context. The popup, dashboard and service worker each have their own, so their writes are not serialised against each other.
-   - **Unqueued popup save:** the popup's Save Tab does an unqueued `getGroups()` + `saveGroups()`.
-   - **Reads outside the queue:** the Tools engines and the semantic reorganiser read state outside the queue and enqueue only the final write.
-   - **Effect:** a concurrent background save can be lost.
-
-9. **Domain Sorter "Auto-Organize" rewrites the whole library.** All group names, colors and dates are discarded, exact duplicates are dropped silently, and the preview counts differ from the result.
-
-10. **Duplicates "Clean All" deletes "Similar Titles" matches**, which are different URLs with the same normalised title on the same host. It also ignores the active filter and search. Fragment stripping collapses hash-routed pages, such as Gmail threads, into one "duplicate".
-
-11. **Rolling-backup ring is shallow.**
-    - Only 5 snapshots are kept, and every tool action, even a single-tab delete, forces a new one.
-    - A short burst of edits evicts the pre-session snapshot.
-    - `_emergencyBackup`, written by Clear All, has no restore path.
-
-12. **Intelligent Grouping "Apply" overwrites concurrent changes.** Tabs added to, or deleted from, original groups while the preview is open are dropped or resurrected. The preview also closes even when apply fails, so the user's edits are lost.
-
-13. **Re-importing TwoTab's own HTML or CSV export creates junk tabs.** Those formats go through the plain-text parser, which treats any line containing `.` as a URL.
+- **Domain Sorter "Auto-Organize"** replaces all active collections. The dialog says so, the confirm button is styled as destructive, and a snapshot is taken first.
+- **Intelligent Grouping** replaces all active collections with the proposal. Undo is offered after applying.
+- **The semantic scan cache** stores embeddings in `chrome.storage.local` for 24 h. Expired entries are deleted, and Clear All removes them.
+- **Recently Closed** records every tab you close in the browser, except internal pages and tabs TwoTab closes after saving them.
+- **Inspector restores** always keep the collection. Card restores follow the "After Restore" preference.
 
 ---
 
-## 🟠 Behaviour and labels
+## Part 2 — Remediation log (audit findings → fixes)
 
-### Keyboard shortcuts
+Commits on `fix/audit-remediation`:
 
-14. **⌘S / ⌘⇧S / ⌘⌥S save shortcuts do not exist.**
-    - **Where they are advertised:** the save menus (popup and dashboard), the dashboard tooltip, the Help Center (guides, shortcuts table, FAQ, search placeholder, Core Workflows card) and the README.
-    - **Why they do nothing:** the manifest has no `commands`, and no keydown handler exists. ⌘S opens Chrome's "Save Page As".
+- storage `8348843`
+- background `ebd5003`
+- link-health `b3edc96`
+- dashboard `9db80a9`
+- duplicates `0745e43`
+- domain-sorter `8cda958`
+- stale-tabs `405a07c`
+- semantic `7dc32f4`
+- hygiene `46718f5`
+- ui/privacy `be8c6f3`
+- tokens `52b4bdc`
+- tests `7a9fa15`
+- help `aa70071`
 
-### Save, restore and data controls
+### 🔴 Data integrity
 
-15. **Save Window closes tabs it didn't save.** `processTabsForWindow` closes every non-protected tab, including `chrome://` pages and the TwoTab dashboard itself.
+| Finding | Fix |
+|---|---|
+| Opening the Inspector during a search edited the wrong tabs; Undo could delete the hidden tabs | Inspect, Restore and Copy look up the full stored group by id (`findStoredGroup`). Undo uses `setGroupTabs` |
+| Card Restore/Copy during a search acted on the matching tabs only, then deleted the whole group | Same fix |
+| Tools received stale data, or the archive when opened from the Archive view | `ToolsView` always gets the current active library. All tool mutations re-read storage through `updateLibrary()` |
+| Edits to archived groups silently did nothing | Group helpers locate the group in either list (`mutateGroupById`). Remove-after-restore uses `deleteGroupFromAnyList` |
+| JSON "Replace All" with `{}` or a bare array wiped the library | Payloads without groups are rejected. Bare arrays are imported as legacy backups. Replace asks for confirmation and snapshots first |
+| Extract followed by Undo duplicated tabs | Undo removes the extracted group |
+| Inspector selection indices went stale after deletes and reorders | Selections are re-mapped (`shiftSelectionAfterRemoval` / `shiftSelectionAfterMove`) |
+| Cross-context write races (per-context queue; popup saved unqueued; tools read outside the queue) | Web Locks serialise writes across all contexts. The popup saves through the background. `updateLibrary()` reads inside the lock |
+| Auto-Organize silently lost data and its preview did not match the result | One `planAutoOrganize()` powers both preview and write. Merged duplicates are reported, ages are kept, and the replacement is clearly warned |
+| Duplicates "Clean All" removed same-title matches (different URLs), ignored filters, and collapsed Gmail threads | Clean acts on the shown clusters and excludes same-title matches unless that filter is chosen. Routing fragments are kept |
+| Shallow backup ring (5 snapshots, churned by forced snapshots); `_emergencyBackup` could not be restored | 10 snapshots, never a duplicate of the latest. Clear All writes a normal restorable snapshot. Restores snapshot the current state first |
+| Intelligent Grouping Apply overwrote changes made meanwhile; the preview closed on failure | Apply refuses when the scanned groups changed and offers a re-scan. The preview stays open on failure. Undo is offered after applying |
+| Re-importing TwoTab's own HTML or CSV export produced junk tabs | A new `importParsers.ts` reads Netscape HTML, CSV, Markdown and OneTab text. All five export formats now round-trip |
+| Stale indices in tool single-deletes could remove a different tab | `removeTabsByRef()` verifies every tab by URL before removing it |
 
-16. **Popup "Save Tab" ignores *Protect Pinned Tabs*** and does not unwrap dormant URLs. It uses a different code path from the background's `saveActiveTab`.
+### 🟠 Behaviour and labels
 
-17. **Recently Closed records tabs closed by TwoTab's own save actions**, which duplicates what was just saved.
+| Finding | Fix |
+|---|---|
+| The ⌘S / ⌘⇧S / ⌘⌥S shortcuts did not exist | Real `chrome.commands` (`Alt+Shift+W/E/S`, rebindable). Hints read the live bindings (`useCommandShortcuts`). A "Customize keyboard shortcuts…" link was added |
+| Save Window closed tabs it had not saved (including the dashboard) | Only the saved tabs are closed. A New Tab page opens only if the window would otherwise close |
+| The popup's Save Tab ignored Protect Pinned Tabs | It uses the background `saveActiveTab` |
+| Tabs closed by a save appeared in Recently Closed | They are excluded (`tabsClosedBySave`) |
+| Inspector restore ignored preferences, and was labelled "Restore All" | It uses the user's lazy-load settings with explicit destination overrides, reports its result, and is labelled "Restore" |
+| Lazy-load settings had no UI | Settings → Dormant Tab Restoration (Large Groups Only 5/10/15/20, Always, Never) |
+| The Clear All dialog claimed preferences were wiped | The text matches the behaviour. Clear All also removes caches and keeps a snapshot |
+| Removing one card tab removed every duplicate of its URL | `deleteTabFromGroup` removes a single tab |
+| The dashboard listened for a misspelled key (`archivedTabGroups`) | Listens to `archivedGroups`. Preference changes merge over defaults |
+| Link Health scans could hang (Stop, or the offline timeout) and orphan the controller; the worker died with "scanning" persisted | Both wait gates are woken. Superseded controllers are ignored. Stale state is recovered on worker startup |
+| Paused requests were recorded as "Aborted by parent signal" | Abort controllers are created when a request starts, and scan aborts are re-queued |
+| Login redirects counted as "redirected", so Update could save login URLs; transient failures were cached for 7 days | Sign-in redirects are classed as `protected`. `unreachable` and 429 results expire after 6 h. Redirect updates avoid duplicates |
+| Labels did not match behaviour (Cold Storage/Broken Links were active groups, "100% Reversible", "Plain URLs", "Est. Memory Saved", ungrouped "kept in window", "Zero network" while downloading, success-styled errors, `vv1.17.0`, the CSV hint) | All corrected. Quarantine and Bundle now place their groups in the Archive |
+| Privacy claims overstated (Google Fonts, Google S2 favicons, persisted embeddings) | The Fonts import was removed. Favicons come from Chrome's local `_favicon` endpoint. Embeddings are documented and cleaned up |
+| Semantic consent inferred from any cached file; no way to remove the model | Only cached `.onnx` weights count as consent. Settings → Remove Model was added |
+| No timeouts in the semantic pipeline; cancel leaked promises | A 2-minute inactivity watchdog. `terminate()` rejects pending requests and always terminates the worker |
+| Stale Tabs crashed the dashboard on a malformed URL | Uses `getSafeDomain` |
+| The pre-paint theme script was blocked by the CSP | Moved to `public/theme-init.js` |
+| The dedup normaliser mishandled `/a/?q=1`, had an unreachable port branch, and its comments claimed generic m. handling | Trailing slashes are stripped from the path. Known mobile mirrors are handled explicitly |
+| No Public Suffix List for hosting platforms | `HOSTING_PLATFORM_SUFFIXES` + `getRootDomain()` |
+| The Stale Tabs Markdown export broke links containing `)` | `escapeMarkdownUrl()` |
+| The Help Center drifted from the product | Content rewritten to match the product |
 
-18. **Inspector restore ignores preferences.** It always keeps the group and never lazy-loads. Its main "Restore All" button restores only this group into the current window, despite sharing a name with the dashboard's restore-everything button.
+### 🟡 Accessibility, polish, maintenance
 
-19. **Lazy-load settings have no UI.** `lazyLoadRestoration` and `lazyLoadThreshold` (default 10) can't be changed. The Help Center says the default is 5 and that it is configurable under "Restoration & Memory (1–20)".
-
-20. **"Clear All Saved Data" dialog says preferences are wiped.** `clearAllData()` removes only active groups, archived groups and Recently Closed. The `deleteConfirm.type === 'all'` path in `App.tsx` is dead code.
-
-21. **Removing one tab from a card removes every tab with that URL** in the group (`deleteTabFromGroup` filters by URL).
-
-22. **Dashboard storage listener checks the wrong key**: `changes.archivedTabGroups` instead of `archivedGroups` (`tabs/App.tsx`). Archive changes made in another context do not refresh the dashboard.
-
-### Link Health
-
-23. **Link Health concurrency bugs.** (`linkHealth.ts` `HealthScanController`, `background.ts`)
-    - **Scan never settles:** `resume()` and `cancel()` resolve only `pauseResolvers`, never `networkResolvers`. After the 10-minute offline timeout, or a Stop during a network wait, workers never wake.
-    - **Orphaned controller:** starting a new scan while one is running lets the old scan's completion handler null `activeHealthScanController`. Pause and Stop then stop working, and the UI receives a stale `linkHealthCompleted`. The tool auto-starts scans after batch actions.
-    - **Stuck "scanning" state:** if the service worker dies mid-scan, `isScanning: true` remains persisted.
-
-24. **Link Health "redirected" is too broad, and Update trusts it blindly.**
-    - **Too broad:** http→https, login and locale redirects all count as redirects.
-    - **Blind update:** "Update Redirects" rewrites saved URLs to the final URL and marks the result healthy without re-checking.
-    - **Cache:** transient `unreachable`/429 results are cached for 7 days.
-
-### Labels and copy
-
-25. **Labels that don't match behaviour:**
-    - "Cold Storage Archive" and "Broken Links Archive" are **active** groups, not archived.
-    - The Stale Tabs badge says "100% Reversible" next to a permanent delete.
-    - "Copy as Plain URLs" copies `url | title`.
-    - "Distinct Web Pages" shows the cluster count.
-    - "Est. Memory Saved" multiplies by 35 MB per saved tab (saved tabs use no memory). The sidebar uses 95 MB.
-    - The semantic preview says ungrouped tabs are "Preserved in your active window" (they become an `Ungrouped Tabs` group).
-    - The ProgressDialog shows "Zero network transmission" while downloading the model.
-    - Two error toasts in Intelligent Grouping use success styling.
-    - The file picker accepts `.csv`, but the label doesn't list it.
-    - The sidebar GitHub tooltip renders `TwoTab vv1.17.0`: a doubled "v", because `getAppVersion()` already adds it.
-
-### Privacy
-
-26. **Privacy claims are overstated.**
-    - **The claim:** README, the Help Center and code comments say "zero network requests".
-    - **What actually goes out:** Google Fonts on every page open, and Google S2 favicons for every displayed domain. See [privacy_and_network.md](privacy_and_network.md).
-    - **Embeddings are persisted:** comments claim they never are, but the semantic scan cache stores every tab's embedding, keeps it after expiry, and survives Clear All Data.
-
-27. **Semantic consent is inferred, not recorded.**
-    - **Partial download treated as consent:** any partial model file in CacheStorage counts as "cached". The consent dialog is then skipped while the rest of the ~90 MB downloads.
-    - **No way to remove the model:** there is no UI to delete it.
-
-### Crashes, timeouts and data-handling edge cases
-
-28. **No timeouts in the semantic pipeline.**
-    - **Hang:** a stalled download or worker leaves the progress dialog up indefinitely.
-    - **Cancel:** drops pending promises without rejecting them.
-    - **Main thread:** clustering is O(N³) on the main thread, with no cap on tab count.
-
-29. **Stale Tabs can crash the dashboard.** An unguarded `new URL(tab.url)` during render throws on a malformed URL, and the app-level error boundary replaces the whole page.
-
-30. **Pre-paint theme script is blocked by CSP.** The inline `<script>` in `popup/index.html` and `tabs/index.html` ships inline in the build, and MV3 forbids inline scripts. Dark-theme users likely see a brief light flash before React applies the theme.
-
-31. **Deduplication normaliser edge cases.**
-    - **Trailing slash:** only stripped when the URL ends with `/`, so `/a/?q=1` does not match `/a?q=1`.
-    - **Port check:** the `http:` + port 80 branch is unreachable, because the protocol has already been forced to `https`.
-    - **Mirror handling:** a code comment claims generic `m.`/`mobile.` handling that doesn't exist.
-
-32. **Domain grouping has no Public Suffix List.** `*.github.io`, `*.vercel.app`, `*.blogspot.com` and similar collapse into one domain, although the comments claim `.github.io` support.
-
-33. **Stale Tabs Markdown export doesn't escape URLs.** Links containing `)` (e.g. `…/React_(software)`) break.
-
----
-
-## 🟡 Accessibility, polish and dead code
-
-34. **Inspector accessibility.**
-    - **Not a real dialog:** no `role="dialog"`, no `aria-modal`, no focus trap, and focus isn't restored on close.
-    - **Hijacked keys:** its window-level key handler takes Space/Enter from focused buttons, closes on Escape inside nested menus and the confirm overlay, and deletes on Backspace while the confirm overlay is open.
-    - **Focus movement:** arrow-key focus is visual only and doesn't scroll.
-    - **Drag and drop:** there is no `onDragEnd`, so a cancelled drag leaves the row faded. There is no keyboard reordering.
-
-35. **Motion and announcements.**
-    - **Reduced motion:** not honoured by the Inspector morph or the marquee.
-    - **Toasts:** they have no `aria-live` and race each other.
-    - **Selected state:** theme pickers, Help category pills and guide toggles don't expose it (`aria-pressed`/`aria-checked`/`aria-expanded`).
-
-36. **No-op styling.**
-    - **Tailwind v4 classes:** `shadow-xs` and `shadow-2xs` generate nothing under Tailwind 3.4.
-    - **Dead variant:** `data-[state=open]:ease-out-apple` in `dialog.tsx` is a no-op.
-    - **Unused package:** `@tailwindcss/postcss` is installed but unused.
-
-37. **Unused code.**
-    - **Visualisations:** `SemanticConstellation`, `VectorSpectrum`, `CohesionRing`, and the projection module.
-    - **Functions:** `rollbackReorganization`, `computeSimilarityMatrix`, `analyzeStaleLibrary`/`categorizeAge` in production, `toggleTheme`, and `archiveMultipleGroups`/`deleteMultipleGroups` on the dashboard.
-    - **Handlers and permissions:** the `getLinkHealthScanStatus` handler, the disabled branch in `ToolsView`, and the `sessions` permission.
-    - **CSS:** several classes in `tailwind.css`.
-    - **Imports:** many unused imports in `tabs/App.tsx`, `HelpCenterView.tsx` and `ToolsView.tsx`.
-
-38. **Duplicated definitions.**
-    - **Color palette:** defined three or more times (`COLOR_FILTER_ITEMS`, `COLOR_PALETTE`, `COLOR_MAP`, `GROUP_COLOR_MAP`).
-    - **Pre-paint script:** keeps its own list of dark themes.
-    - **Sidebar state:** stored twice (localStorage and preferences), and the two can drift.
-
-39. **Design-token deviations.** Raw palette classes (`emerald-*`, `amber-*`, `rose-*`, …) and hex colors appear in the Tools and semantic dialogs, contrary to the token guidelines.
-
-40. **The ORT WASM (~26 MB) ships twice** in the build (`assets/` and `ort/`). `web_accessible_resources: ort/*` exposes it to all sites.
-
-41. **The real-world eval test contains personal data**: hard-coded local file paths and chat URLs (`tests/e2e/semantic/real_world_export_eval.test.ts`). Most tier-1/tier-2 "e2e" semantic suites test an oracle or literals, not production code.
-
----
-
-## Help Center content drift
-
-`src/components/help/helpData.ts` (its header comment still says v1.15.0) disagrees with the code on:
-
-- **Save shortcuts:** ⌘S / ⌘⇧S / ⌘⌥S (do not exist).
-- **Sidebar shortcut:** Windows lists Ctrl+B only; Ctrl+\ also works.
-- **Rename Escape:** Esc to cancel a card rename (not handled; works only in the Inspector title).
-- **Themes:** "7 curated themes" (there are 9).
-- **Lazy load:** default 5 and configurable (actual: 10, no UI).
-- **Save Link:** "Save Link" appends to a "Quick Links" collection (it creates a new single-tab group). "Open Dashboard" is not documented.
-- **Settings section names:** "Window Capture Behaviors", "Restoration & Memory", "History Retention" (actual: *Tab Workflow & Restoration Rules*, *Recently Closed Retention Limit*, etc.).
-- **Lock and notes:** "Lock Collection" and "locks and notes" in JSON backups (no such fields).
-- **Restore as Chrome Tab Group:** said to be in the card's Restore dropdown (it is only in the Inspector).
-- **Search:** said to include "tags" (it doesn't).
-- **Privacy:** "Zero outgoing network calls".
-- **Inspector shortcuts:** not documented at all.
-
-Verified correct:
-
-- 6-hour backups keeping 5;
-- Recently Closed limits;
-- 9 color tags;
-- 7 sort modes;
-- MiniLM fp32 with single-threaded WASM.
-
----
-
-## Historical note
-
-Earlier versions of this file listed fixes from the original plain-JavaScript MV3 extension:
-
-- the `triggerImport` messaging bridge;
-- the quote-aware CSV parser;
-- the JSON import validator;
-- the shared `utils.js`;
-- the popup rename modal;
-- the 10-group popup notice.
-
-That code base was replaced by the current WXT/React/TypeScript implementation. None of those files or messages exist any more; for example, there is no `triggerImport` action and no CSV *import* parser.
+| Finding | Fix |
+|---|---|
+| The Inspector was not a dialog and hijacked keys | `role="dialog"`, `aria-modal`, a focus trap and focus restore. Keys are ignored on buttons, menus and the confirm overlay. Alt+Arrow reorders. `onDragEnd` added. Reduced motion respected |
+| Toasts were not announced and raced each other | `role="status"`/`"alert"` with `aria-live`, and a single timer |
+| Selected/expanded state was not exposed | `menuitemradio`/`aria-checked`, `aria-pressed` and `aria-expanded` added. The Tools switcher is a `tablist` |
+| `shadow-xs`/`shadow-2xs`/`ease-out-apple` generated no CSS; `@tailwindcss/postcss` was unused | Defined in the Tailwind config; the package was removed |
+| Unused code and imports | `noUnusedLocals` enforced; about 80 unused symbols removed; dead CSS, handler and branches removed |
+| The colour palette was duplicated 5+ times | `src/lib/colors.ts` |
+| Raw emerald/amber/rose classes | Replaced by the `success`/`warning`/`destructive` tokens |
+| `web_accessible_resources: ort/*` exposed to every site; `sessions` permission unused | Both removed |
+| Personal data in a tracked eval test; tautological tests | Anonymised; f16–f19 rewritten against real components |
+| The real-world eval's diagnostic case had no assertions | It asserts prompt invariants and prints only with `TWOTAB_EVAL_VERBOSE=1` |

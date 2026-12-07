@@ -1,6 +1,6 @@
 # Design System, Theming & UI Primitives
 
-> Verified against **v1.17.0** (commit `e9a416c`).
+> Describes the `fix/audit-remediation` branch (v1.17.0 plus the audit fixes).
 >
 > **Code locations:**
 > - Theme logic: `src/lib/theme.ts`, `src/hooks/useTheme.ts`
@@ -73,15 +73,25 @@ These are stored in `twotab_user_preferences`; see [data_schema.md](data_schema.
 | `faviconStyle` | Favicon rendering |
 | `cardDensity` | Card layout |
 
-The dashboard mirrors `uiScale` and `oledBlack` to localStorage (`twotab_ui_scale`, `twotab_oled`) for the pre-paint script. The popup only reads them.
+The dashboard **and** the popup mirror `uiScale` and `oledBlack` to localStorage (`twotab_ui_scale`, `twotab_oled`) for the pre-paint script.
 
-### Pre-paint script
+### Pre-paint script (`public/theme-init.js`)
 
-Both `popup/index.html` and `tabs/index.html` contain an inline `<script>`. It reads the localStorage mirrors and sets the theme attributes before React mounts, to avoid a flash.
+`popup/index.html` and `tabs/index.html` load `<script src="/theme-init.js"></script>` synchronously in `<head>`.
 
-> ⚠️ The MV3 CSP is `script-src 'self'`, and the built HTML still contains the script inline. Chrome blocks inline scripts on extension pages, so this script most likely never runs in the packaged extension. The theme is then applied after React mounts, by `useTheme`. The script also hard-codes its own list of dark palette IDs.
+**What it does**
+- Reads the localStorage mirrors.
+- Sets `data-theme`, `data-ui-scale`, `.dark`, `.oled-true-black` and `color-scheme` before the first paint, so dark themes do not flash light.
 
-The dormant placeholder page is not themed. It uses fixed dark colors.
+**Why it is an external file**
+- The MV3 extension CSP (`script-src 'self'`) blocks inline scripts.
+
+**Keeping it in sync**
+- Its `DARK_PALETTES` list must match the dark entries of `THEME_PALETTES`.
+- `src/lib/theme.test.ts` checks this, and also checks that neither page reintroduces an inline script.
+
+**Dormant page**
+- The placeholder page follows `prefers-color-scheme`, with a light and a dark variant.
 
 ---
 
@@ -150,8 +160,8 @@ Supporting CSS lives at the end of `tailwind.css`:
 
 **Font**
 
-- The font is **Inter**, loaded with an `@import` from Google Fonts at the top of `tailwind.css`.
-- That means a network request every time a page opens (see [privacy_and_network.md](privacy_and_network.md)).
+- The stack is `Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, …`.
+- Inter is used when it is installed locally. No web font is downloaded; the Google Fonts import was removed for privacy.
 
 ### Custom utility classes (plain CSS in `tailwind.css`)
 
@@ -170,22 +180,24 @@ Supporting CSS lives at the end of `tailwind.css`:
 
 Under `prefers-reduced-motion: reduce`, the stylesheet disables:
 
-- the cascade, toast, float and pulse animations;
+- the cascade, toast and float animations;
 - the hover transforms;
 - the sidebar transition.
 
-The Inspector's FLIP morph and the marquee are **not** covered.
+Components also honour reduced motion in code:
 
-**Unused CSS**
+- The Inspector skips its morph and closes instantly.
+- Long card names truncate instead of scrolling.
+- The theme ripple is skipped.
 
-`.bg-ambient-glow`, `.animate-pulse-isolated`, `modalSpringIn/Out` and `animate-fade-in-up`.
+### Tailwind configuration notes
 
-### Tailwind version note
-
-- The build runs **Tailwind 3.4.19**: `postcss.config.js` uses `tailwindcss` and `autoprefixer`, and the CSS uses `@tailwind` directives.
-- `@tailwindcss/postcss` v4 is installed as a devDependency but is not used.
-- The v4-only utilities `shadow-xs` (about 78 uses) and `shadow-2xs` (about 25 uses) therefore generate **no CSS**.
-- The variant `data-[state=open]:ease-out-apple` in `dialog.tsx` is also a no-op.
+- **Version.** The build runs **Tailwind 3.4.19** through PostCSS (`tailwindcss` + `autoprefixer`).
+- **Extensions.** `tailwind.config.js` adds:
+  - `boxShadow.xs` / `boxShadow['2xs']`, so the `shadow-xs` / `shadow-2xs` classes used across the UI generate CSS;
+  - `transitionTimingFunction['out-apple']`, so `data-[state=open]:ease-out-apple` in `dialog.tsx` works.
+- **Status colors.** Use the `success`, `warning` and `destructive` tokens, with their `-foreground` pairs, rather than raw emerald/amber/rose classes.
+- **Group tag colors.** These come from `src/lib/colors.ts`: `TAB_GROUP_COLORS` and `TAB_GROUP_COLOR_HSL`. This is the single palette shared by the filter, the cards, the Inspector, the Tools and the AI preview.
 
 ---
 
@@ -209,7 +221,10 @@ shadcn configuration (`components.json`):
 
 Composite components built on these:
 
-- `TabGroupInspectorModal` is a custom overlay, **not** a Radix Dialog, so it has no built-in focus trap or `role="dialog"`.
+- `TabGroupInspectorModal` is a custom overlay with dialog semantics implemented by hand:
+  - `role="dialog"`, `aria-modal` and `aria-labelledby`;
+  - a Tab-key focus trap, and focus restored to the opener on close;
+  - a nested `role="alertdialog"` for delete confirmation.
 - The four Tools.
 - The semantic dialogs.
 - `HelpCenterView`.
@@ -223,10 +238,10 @@ Composite components built on these:
 - **`helpData.ts`** holds all content:
   - 7 categories
   - 16 guides, each with what / how / expect, plus optional steps, a pro tip and a CTA
-  - 9 shortcut rows
-  - 4 context-menu cards
+  - 14 shortcut rows (capture defaults, dashboard, Inspector)
+  - 5 context-menu cards
   - 13 FAQs
-- **`searchHelpContent()`** does case-insensitive substring matching over titles, summaries, the three guide sections and keywords. There is no ranking.
+- **`searchHelpContent()`** does case-insensitive substring matching over titles, summaries, the three guide sections, steps, pro tips and keywords. There is no ranking.
 - **`HelpCenterView.tsx`** renders:
   - a hero with the version;
   - search;
@@ -239,4 +254,4 @@ Composite components built on these:
 
   CTAs call `onNavigate(view)` to jump to Dashboard, Archive, Recently Closed, Tools or Settings.
 
-The Help Center content has drifted from the code. See [known_issues.md](known_issues.md#help-center-content-drift) before relying on it, and update it whenever behaviour changes. The product guidelines treat help content as part of the feature.
+The Help Center content was rewritten to match the product during the audit remediation. Update it in the same change whenever behaviour changes; the product guidelines treat help content as part of the feature. The Core Workflows card reads the live save shortcut with `useCommandShortcuts()`.

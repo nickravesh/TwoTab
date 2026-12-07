@@ -1,6 +1,8 @@
 # Privacy & Network Behaviour
 
-> Verified against **v1.17.0** (commit `e9a416c`) by searching the source for every network call and remote URL.
+> Describes the `fix/audit-remediation` branch. Every network call and remote URL in the source was audited.
+
+## Where your data lives
 
 TwoTab stores all user data locally:
 
@@ -8,9 +10,7 @@ TwoTab stores all user data locally:
 - `localStorage`
 - CacheStorage
 
-It has **no accounts, no sync, no analytics, and no telemetry code**.
-
-It is **not** true, however, that TwoTab makes zero network requests. The README, the Help Center and some UI copy have said so. This page lists every outbound request so the privacy story can be stated accurately.
+It has **no accounts, no sync, no analytics and no telemetry**. It makes **no network requests on its own**: every request listed below starts with an action you take.
 
 ---
 
@@ -18,65 +18,50 @@ It is **not** true, however, that TwoTab makes zero network requests. The README
 
 | # | Request | When | What the remote party learns | Code |
 |---|---|---|---|---|
-| 1 | **Google Fonts**: `https://fonts.googleapis.com/css2?family=Inter…` and the font files | Every time the popup or dashboard opens, until the browser caches it | Your IP and user agent, and that TwoTab is in use. **No tab data** | `src/assets/tailwind.css` line 1 |
-| 2 | **Google S2 favicon service**: `https://www.google.com/s2/favicons?domain=<domain>&sz=16\|32` | Whenever a card, an Inspector row, the Domain Sorter or a popup preview renders a saved tab, unless Favicon Style is set to *Hidden* | **The domain of every saved tab you view**, linked to your IP | `tabs/App.tsx`, `TabGroupInspectorModal.tsx`, `popup/App.tsx`, `domainOrganizer.ts`. `dormant/main.ts` uses it only as a fallback |
-| 3 | **Link Health checks**: `HEAD`/`GET` to each saved http(s) URL | Only when you start a scan in Tools → Link Health | Each site sees a request from your browser, with your cookies under normal extension-fetch rules | `src/lib/linkHealth.ts`, `background.ts` |
-| 4 | **Connectivity probes**: `https://www.google.com/generate_204`, then `https://1.1.1.1/cdn-cgi/trace` | Before each scan, after network-like failures, and every 2 s while waiting for the network | That a check is happening, plus your IP | `linkHealth.ts` (`checkInternetConnectivity`) |
-| 5 | **Hugging Face model download**: `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (~90 MB) | The first Intelligent Grouping run, after the consent dialog, and any time the model files are missing from CacheStorage | IP and user agent. **No tab titles, URLs or embeddings are sent** | Transformers.js inside `src/workers/embedding.worker.ts` |
-| 6 | **Wayback Machine**: `https://web.archive.org/web/*/<url>` | Only when you click "Wayback" on a broken link; opens a normal tab | The URL you asked about | `LinkHealthTool.tsx` |
-| 7 | GitHub link | Only when you click the GitHub card or icon | — | `tabs/App.tsx` |
+| 1 | **Link Health checks**: `HEAD`/`GET` to each saved http(s) URL | Only when you start a scan in Tools → Link Health | Each site sees a request from your browser, under normal extension `fetch` rules | `src/lib/linkHealth.ts`, `background.ts` |
+| 2 | **Connectivity probes**: `https://www.google.com/generate_204`, then `https://1.1.1.1/cdn-cgi/trace` | Only during a Link Health scan (pre-flight, after network-like failures, and every 2 s while offline) | That a check happened, plus your IP address | `linkHealth.ts` (`checkInternetConnectivity`) |
+| 3 | **Hugging Face model download**: `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (~90 MB) | First Intelligent Grouping run, after the consent dialog, which names the host. Repeated only if the model files are missing | Your IP address and user agent. **No tab titles, URLs or embeddings** | Transformers.js inside `src/workers/embedding.worker.ts` |
+| 4 | **Wayback Machine**: `https://web.archive.org/web/*/<url>` | Only when you click "Wayback" on a broken link; it opens a normal tab | The URL you asked about | `LinkHealthTool.tsx` |
+| 5 | **GitHub** | Only when you click the GitHub card or icon | — | `tabs/App.tsx` |
 
-Saved pages themselves are loaded only when you open or restore them. Dormant placeholders load nothing until you activate them.
+Saved pages load only when you open or restore them. Dormant placeholders load nothing until you activate them.
+
+### Removed in the audit remediation
+
+These requests no longer happen:
+
+- **Google Fonts**, which was requested on every page open. The UI now uses Inter when it is installed locally, otherwise the system font.
+- **Google's S2 favicon service**, which received the domain of every saved tab you viewed. Favicons now come from Chrome's own `chrome-extension://<id>/_favicon/` endpoint (the `favicon` permission). That request never leaves the browser.
 
 ---
 
 ## 2. Data at rest
 
-The full key list is in [data_schema.md](data_schema.md). Items that are privacy-relevant:
+The full list of storage keys is in [data_schema.md](data_schema.md).
 
-- **Semantic scan cache** (`twotab_semantic_scan_cache`) stores every tab's title, URL and **384-dimensional embedding**.
-  - It is kept after its 24 h TTL expires, and after "Clear All Data".
-  - It is only removed after a successful "Apply".
-- **Link Health cache** stores the status of every checked URL for 7 days.
-- **Recently Closed** records *every* tab you close in the browser, not only TwoTab tabs, up to the configured limit.
-- **`chrome.storage.session` tab cache** holds the title and URL of every open tab while the browser runs.
-- **"Clear All Data"** removes only active groups, archived groups and Recently Closed.
-  - These survive it: preferences, theme, rolling snapshots (which contain your library), `_emergencyBackup`, the Link Health cache and the semantic scan cache.
-  - To remove everything, uninstall the extension.
+- **Semantic scan cache** (`twotab_semantic_scan_cache`): every tab's title, URL and **384-dimensional embedding**, kept for at most 24 h.
+  - It is deleted when read after expiry, after Apply, by Clear All Data, and when you remove the model.
+- **Link Health cache**: the status of each checked URL, for 7 days (6 h for transient failures).
+- **Recently Closed**: tabs you close in the browser, except internal pages and tabs TwoTab closes after saving them. It holds up to your configured limit.
+- **`chrome.storage.session` tab cache**: the title and URL of each open tab, while the browser is running.
+- **Rolling snapshots**: up to 10 copies of your library.
+- **"Clear All Data"** removes:
+  - active groups, archived groups and Recently Closed;
+  - the Link Health and semantic caches.
+
+  It keeps preferences, the theme and the snapshots, so the deletion can be undone. To remove everything, uninstall the extension.
+- **AI model files** stay in CacheStorage until you click Settings → System & Storage Diagnostics → **Remove Model**, or uninstall.
 
 ---
 
 ## 3. Permissions and their reach
 
-**`host_permissions: <all_urls>`**
-- Needed so Link Health can `fetch()` arbitrary sites from the service worker.
-- It also means any future code could reach any site. Keep network calls auditable.
-
-**`web_accessible_resources: ort/*` for `<all_urls>`**
-- Exposes the bundled ONNX runtime to every website.
-- Any page can probe for it, which makes TwoTab detectable (fingerprinting).
-- It is not required for the dashboard's Web Worker.
+- **`host_permissions: <all_urls>`** is needed only so Link Health can `fetch()` arbitrary sites from the service worker.
+- **No `web_accessible_resources`.** The ONNX Runtime used to be exposed to every website, which let pages detect the extension. It no longer is.
+- **No unused permissions.** `sessions` was removed.
 
 ---
 
-## 4. How to state the privacy promise accurately
+## 4. Privacy statement (for README, Help and store listings)
 
-Suggested wording for README, Help and store listings:
-
-> TwoTab keeps your saved tabs on your device. It has no accounts, servers, analytics or telemetry. Network requests happen only for:
->
-> - favicons, loaded from Google's favicon service (turn off with Favicon Style → Hidden);
-> - the Inter web font;
-> - Link Health scans that you start;
-> - the one-time download of the local AI model from Hugging Face when you first use Intelligent Grouping.
->
-> Your tab titles, URLs and AI embeddings are never uploaded.
-
-### Possible hardening
-
-These are not implemented:
-
-- Bundle the Inter font locally.
-- Use Chrome's built-in `_favicon` endpoint everywhere (the `favicon` permission is already granted).
-- Narrow `web_accessible_resources`.
-- Make "Clear All Data" also remove the caches and snapshots, or document clearly that it does not.
+> TwoTab keeps your saved tabs on your device. It has no accounts, servers, analytics or telemetry, and never uploads your collections. It only goes online when you ask it to: Link Health contacts the saved websites to check them, and the first use of Intelligent Grouping downloads its AI model from Hugging Face. No tab data is sent in either case.

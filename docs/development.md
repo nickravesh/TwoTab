@@ -1,6 +1,6 @@
 # Development, Testing & Release
 
-> Verified against **v1.17.0** (commit `e9a416c`). On 2026-12-04, `npm test` passed with 48 test files and 833 tests, and `tsc --noEmit` reported 0 errors.
+> Describes the `fix/audit-remediation` branch. On 2026-12-07, `npm test` passed with 50 test files and 929 tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
 
 ---
 
@@ -11,7 +11,7 @@
 | WXT | ^0.21.3 (`@wxt-dev/module-react`) |
 | React / React DOM | ^19.2 |
 | TypeScript | ^7.0.2 |
-| Tailwind CSS | 3.4.19 via PostCSS. `@tailwindcss/postcss` v4 is installed but unused |
+| Tailwind CSS | 3.4.19 via PostCSS (the unused `@tailwindcss/postcss` v4 package was removed) |
 | Vitest | ^4.1, with `happy-dom` and `@testing-library/react` |
 | Transformers.js | `@huggingface/transformers` ^4.3.0 |
 | Node | CI uses **Node 24**. Use a current LTS (20+) locally |
@@ -44,7 +44,7 @@ npm install          # postinstall runs `wxt prepare` (generates .wxt/ types)
 
 WXT, Vite and esbuild strip types without checking them. The project's quality rule is that the build and test scripts must type-check first.
 
-Note that `tsconfig.json` does **not** enable `noUnusedLocals`. As a result, several files currently contain unused imports that `tsc` does not report.
+`tsconfig.json` enables `strict` and `noUnusedLocals`, so dead imports and variables fail the type check (and therefore `npm test` and `npm run build`).
 
 ---
 
@@ -52,9 +52,9 @@ Note that `tsconfig.json` does **not** enable `noUnusedLocals`. As a result, sev
 
 | Location | Kind |
 |---|---|
-| `src/lib/*.test.ts` | Engine unit tests: storage, deduplication, domainOrganizer, linkHealth, staleTabs, theme, utils, sorting and filtering |
+| `src/lib/*.test.ts` | Engine unit tests: storage (including the integrity guarantees), importParsers, deduplication, domainOrganizer, linkHealth, staleTabs, theme (including the `theme-init.js` parity checks), utils, sorting and filtering |
 | `src/lib/semantic/*.test.ts` | Semantic module unit tests |
-| `src/hooks/useTheme.test.ts` | Theme hook, ripple and storage-guard tests |
+| `src/hooks/*.test.ts` | `useTheme` (ripple and storage guard) and `useCommandShortcuts` |
 | `src/entrypoints/__tests__/background.test.ts` | Background worker: listeners, context menus, saves, Link Health messages |
 | `src/entrypoints/__tests__/dormant.test.ts` | Dormant page sanitising and wake behaviour |
 | `src/entrypoints/{popup,tabs}/App.test.tsx` | Mounted DOM smoke and regression tests for the popup and dashboard |
@@ -74,7 +74,7 @@ npx vitest --watch                              # watch mode
 npx vitest run --coverage                       # coverage (@vitest/coverage-v8 is installed)
 ```
 
-Vitest prints a warning about `__dirname` in `vitest.config.ts`. It is harmless today.
+`vitest.config.ts` resolves the `@`/`~` aliases with `fileURLToPath(new URL('./src', import.meta.url))`.
 
 ### Real-world semantic evaluation
 
@@ -84,7 +84,7 @@ Vitest prints a warning about `__dirname` in `vitest.config.ts`. It is harmless 
 - **Embeddings.** They are cached in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real `Xenova/all-MiniLM-L6-v2` model in Node, which **downloads it from huggingface.co** on first use. A cold run can take minutes; the test timeout is 180 s.
 - **Output.** Results are written to `eval_results/optimized_grouping.json` and compared with `eval_results/baseline_grouping.json`. Both are gitignored.
 
-> ⚠️ Running `npm test` locally while the export is present **overwrites** `eval_results/optimized_grouping.json`. The file also contains hard-coded personal paths and URLs from the author's corpus.
+> Running `npm test` locally while the export is present **overwrites** `eval_results/optimized_grouping.json`. That file is gitignored. Set `TWOTAB_EVAL_VERBOSE=1` to print the per-tab diagnostics.
 
 ```bash
 npx vitest run tests/e2e/semantic/real_world_export_eval.test.ts
@@ -169,9 +169,16 @@ Because `AGENTS.md` is untracked, contributors who clone the repo do not get it.
 
 ## 7. Conventions worth knowing before changing code
 
-- **Storage.** All storage access goes through `src/lib/storage.ts`. Wrap read-modify-write sequences in `storageQueue.enqueue()`, and do the read *inside* the queued function. Remember that the queue does not protect against other extension contexts (see [architecture.md](architecture.md#61-the-storagequeue-and-its-scope)).
+- **Storage.** All storage access goes through `src/lib/storage.ts`. Writes are serialised across popup, dashboard and service worker by `storageQueue` (Web Locks; see [architecture.md](architecture.md#61-storagequeue-cross-context-write-lock)).
+  - For bulk changes use `updateLibrary(transform, { snapshot: true })`. It reads the current lists inside the lock, so never build a write from a UI copy.
+  - To remove tabs the UI saw, use `removeTabsByRef()`, which verifies each tab by URL.
+  - Never call `storageQueue.enqueue()` from inside a queued operation.
 - **Write helper.** Use `safeStorageSet`, not raw `chrome.storage.local.set`, so write failures reject.
-- **Snapshots.** Take `createRollingBackup(true)` before any bulk or destructive mutation.
+- **Snapshots.** Bulk or destructive mutations must snapshot first (`updateLibrary`'s `snapshot` option does it in the same locked operation).
+- **Group ids.** Use `generateUniqueGroupId()` or `appendTabGroup()`; never assume `Date.now()` is unique.
+- **Colors.** Group tag colors come from `src/lib/colors.ts`; status colors use the `success` / `warning` / `destructive` tokens.
+- **Favicons.** Use `getFaviconUrl()` (Chrome's local endpoint), never a third-party service.
+- **Shortcut hints.** Read them from `useCommandShortcuts()`; never hard-code key hints.
 - **Styling.** Use semantic tokens (`bg-card`, `text-muted-foreground`, `text-destructive`, …) rather than raw palette classes. Use `cva` for variants.
 - **Scrollable cards.** Use the three-tier layout: a `shrink-0` header, a `flex-1 min-h-0 overflow-y-auto` body, and an opaque `shrink-0` footer.
 - **Pluralisation.** Pluralise count labels, e.g. `count === 1 ? 'tab' : 'tabs'`.

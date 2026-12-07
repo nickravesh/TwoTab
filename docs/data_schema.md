@@ -1,104 +1,88 @@
 # TwoTab Data Schema
 
-> Verified against **v1.17.0** (commit `e9a416c`). Source of truth: `src/lib/storage.ts`, `src/lib/theme.ts`, `src/lib/linkHealth.ts`, `src/lib/semantic/scanCache.ts`, `src/entrypoints/background.ts`.
+> Describes the `fix/audit-remediation` branch (v1.17.0 plus the audit fixes).
+>
+> Sources of truth:
+> - `src/lib/storage.ts`
+> - `src/lib/importParsers.ts`
+> - `src/lib/theme.ts`
+> - `src/lib/linkHealth.ts`
+> - `src/lib/semantic/scanCache.ts`
+> - `src/entrypoints/background.ts`
 
-This document lists **every** piece of persisted state TwoTab creates and every file format it reads or writes.
+This page lists every piece of persisted state TwoTab creates, and every file format it reads or writes.
 
 ---
 
 ## 1. Storage locations at a glance
 
+### `chrome.storage.local`
+
+| Key | Written by | Contents |
+|---|---|---|
+| `tabGroups` | Everything | `TabGroup[]`: the active library |
+| `archivedGroups` | Archive actions, Stale Tabs (archive and bundle), Link Health quarantine, imports | `TabGroup[]` |
+| `recentlyClosed` | Background `tabs.onRemoved` | `ClosedTabItem[]`, capped at `recentlyClosedLimit` |
+| `twotab_user_preferences` | Settings, sidebar toggle | `UserPreferences` |
+| `twotab_theme_mode` | `useTheme` | A `ThemeMode` string |
+| `_schemaVersion` | `migrateIfNeeded()` | `1` |
+| `_backupSnapshots` | `createRollingBackup()` and the internal snapshot writer | `BackupSnapshot[]`, at most **10** |
+| `twotab_link_health_cache` | Link Health | `Record<url, LinkHealthResult>`. Read TTL: 7 days, or 6 h for transient results |
+| `twotab_link_health_scan_state` | Background scan | `LinkHealthScanState` |
+| `twotab_semantic_scan_cache` | Intelligent Grouping | `CachedSemanticScan` with a 24 h TTL. **Includes embeddings.** Deleted when it expires |
+| `_emergencyBackup` | *Legacy (before the fix).* No longer written | Removed by Clear All Data |
+
+### Other storage
+
 | Location | Key | Written by | Contents |
 |---|---|---|---|
-| `chrome.storage.local` | `tabGroups` | everything | `TabGroup[]`, the active library (newest first when appended) |
-| | `archivedGroups` | archive actions, Stale Tabs, import | `TabGroup[]` |
-| | `recentlyClosed` | background `tabs.onRemoved` | `ClosedTabItem[]`, capped at `recentlyClosedLimit` |
-| | `twotab_user_preferences` | Settings, sidebar toggle | `UserPreferences` |
-| | `twotab_theme_mode` | `useTheme` | `ThemeMode` string (also mirrored to localStorage) |
-| | `_schemaVersion` | `migrateIfNeeded()` | `1` |
-| | `_backupSnapshots` | `createRollingBackup()` | `BackupSnapshot[]`, at most 5 |
-| | `_emergencyBackup` | `clearAllData()` | `{ timestamp, data: { tabGroups?, archivedGroups? } }`. **Never read by any code** |
-| | `twotab_link_health_cache` | Link Health | `Record<url, LinkHealthResult>` with a 7-day read TTL |
-| | `twotab_link_health_scan_state` | background scan | `LinkHealthScanState` |
-| | `twotab_semantic_scan_cache` | Intelligent Grouping | `CachedSemanticScan` with a 24 h read TTL, **including embeddings** |
-| `chrome.storage.session` (falls back to `local`) | `tab_<tabId>` | background | `{ title, url }` for each open tab, used to build Recently Closed entries |
-| `localStorage` (extension origin) | `twotab_theme_mode` | `theme.ts` | Theme mode mirror (read first) |
-| | `twotab_ui_scale` | dashboard only | `compact` / `standard` / `large` |
-| | `twotab_oled` | dashboard only | `'true'` / `'false'` |
-| | `twotab_sidebar_collapsed` | dashboard | `'true'` / `'false'` (duplicates `UserPreferences.sidebarCollapsed`) |
-| `CacheStorage` | `transformers-cache` | Transformers.js (worker) | The `Xenova/all-MiniLM-L6-v2` model files downloaded from huggingface.co |
+| `chrome.storage.session` (falls back to `local`) | `tab_<tabId>` | Background | `{ title, url }` for each open tab |
+| `localStorage` (extension origin) | `twotab_theme_mode` | `theme.ts` | Theme mirror. Read first, and read by `public/theme-init.js` |
+| | `twotab_ui_scale` | Dashboard and popup | `compact` / `standard` / `large` (read by `theme-init.js`) |
+| | `twotab_oled` | Dashboard and popup | `'true'` / `'false'` (read by `theme-init.js`) |
+| | `twotab_sidebar_collapsed` | Dashboard | `'true'` / `'false'`. Mirrors `UserPreferences.sidebarCollapsed` |
+| `CacheStorage` | `transformers-cache` | Transformers.js in the worker | The model files, downloaded from huggingface.co. Removable in Settings |
 
-`unlimitedStorage` is granted, so `chrome.storage.local` is not limited to the default 10 MB quota.
+`unlimitedStorage` is granted, so `chrome.storage.local` has no 10 MB quota.
 
 ---
 
-## 2. Core types (`src/lib/storage.ts`)
+## 2. Core types
 
 ```ts
-interface Tab {
-  title: string;
-  url: string;
-}
+interface Tab { title: string; url: string }
 
 type TabGroupColor =
   'grey' | 'blue' | 'red' | 'yellow' | 'green' | 'pink' | 'purple' | 'cyan' | 'orange';
 
 interface TabGroup {
-  id: number;            // usually Date.now() (+ random 0..999 for background saves)
-  date: string;          // ISO-8601 creation/save time — the ONLY timestamp TwoTab keeps
+  id: number;            // unique across BOTH lists; ms timestamp by convention (generateUniqueGroupId)
+  date: string;          // ISO-8601 save time. The only timestamp TwoTab keeps
   name?: string;         // UI fallback: "Saved Group"
   color?: TabGroupColor; // undefined = untagged
   tabs: Tab[];
 }
 
-interface ClosedTabItem {
-  id: string;            // `closed_${Date.now()}_${rand}`
-  title: string;
-  url: string;
-  timestamp: string;     // ISO-8601
-}
+interface ClosedTabItem { id: string; title: string; url: string; timestamp: string }
 ```
 
-Notes:
-
-- There is **no** last-accessed timestamp, lock flag, notes field, or per-tab metadata. "Age" in the Stale Tabs tool always means `group.date`.
-- Group colors use Chrome's native tab-group color names, so they can be passed straight to `chrome.tabGroups.update`. The UI labels are: `grey`→Slate, `yellow`→Amber, `green`→Emerald, and the rest are capitalised. The filter adds a pseudo-value, `none`→Untagged.
-- `getGroups()` / `getArchivedGroups()` coerce a missing `tabs` to `[]`.
-
-### Example
-
-```json
-{
-  "tabGroups": [
-    {
-      "id": 1759400000123,
-      "date": "2026-10-02T08:13:20.000Z",
-      "name": "Window Group",
-      "color": "blue",
-      "tabs": [
-        { "title": "GitHub - nickravesh/TwoTab", "url": "https://github.com/nickravesh/TwoTab" }
-      ]
-    }
-  ],
-  "archivedGroups": [],
-  "_schemaVersion": 1
-}
-```
+- **Colors.** All colors live in `src/lib/colors.ts`. The keys are Chrome's own tab-group color names. The UI labels are Slate, Blue, Purple, Pink, Red, Orange, Amber, Emerald and Cyan. The color filter adds one more option, `none` (Untagged).
+- **No hidden fields.** There is no last-access time, lock flag or notes field. Imports drop any unknown fields.
 
 ### Default group names
 
-| Origin | Name |
-|---|---|
-| Save Window / Save All Windows | `Window Group` |
-| Save Active Tab / single-tab context menu | Tab title, truncated to 35 chars + `...` (the popup's Save Tab truncates to 32) |
-| Context menu with several tabs | `Selected Tabs (N)` |
-| Inspector extract | `<source name> (Extract)` |
-| Text / OneTab import | `Imported Tabs`, `Imported Group 2`, … |
-| Domain consolidate (new collection) | `<Display> (<root domain>)` as suggested in the dialog |
-| Domain auto-organize | `<Display> (<root>)` and `Miscellaneous & Single Links` |
-| Stale "Bundle Small Groups" | `Cold Storage Archive (<Mon YYYY>)` |
-| Link Health quarantine | `Broken Links Archive (<Mon D>)` |
-| Intelligent Grouping | generated names + `Ungrouped Tabs` |
+| Origin | Name | List |
+|---|---|---|
+| Save Window / All Windows | `Window Group` | active |
+| Save Active Tab, or a context-menu save of one tab | The tab's title, cut to 35 characters + `...` | active |
+| Context-menu save of several tabs | `Selected Tabs (N)` | active |
+| Inspector Extract | `<source> (Extract)` | same list as the source |
+| Text import without names | `Imported Tabs`, `Imported Group 2`, … | active or archive (TwoTab exports keep their sections) |
+| Domain consolidate (new collection) | `<Display> (<root domain>)` (as suggested in the dialog) | active |
+| Domain Auto-Organize | `<Display> (<root>)` and `Miscellaneous & Single Links` | active (replaces the list) |
+| Stale "Bundle Small Groups" | `Cold Storage Archive (<Mon YYYY>)` | **archive** |
+| Link Health quarantine | `Broken Links Archive (<Mon D>)` | **archive** |
+| Intelligent Grouping | Generated names, plus `Ungrouped Tabs` | active (replaces the scanned groups) |
 
 ---
 
@@ -106,21 +90,21 @@ Notes:
 
 `getUserPreferences()` returns `{ ...DEFAULT_USER_PREFERENCES, ...stored }`.
 
-| Key | Type | Default | Settings UI | Effect |
-|---|---|---|---|---|
-| `protectPinnedTabs` | boolean | `true` | Yes | Background saves skip *and keep open* pinned tabs |
-| `restoreDestination` | `'new_window'` \| `'current_window'` | `'new_window'` | Yes | Destination for card restore, popup restore, and Restore All |
-| `restoreBehavior` | `'keep'` \| `'remove'` | `'keep'` | Yes | Delete the group after restoring |
-| `recentlyClosedLimit` | number | `50` | Yes (10/25/50/100/250/500) | Recently Closed cap |
-| `cardDensity` | `'comfortable'` \| `'compact'` \| `'list'` | `'comfortable'` | Advanced | Grid / list layout |
-| `ambientGlow` | `'subtle'` \| `'vibrant'` \| `'none'` | `'subtle'` | Advanced | Background glow |
-| `faviconStyle` | `'color'` \| `'monochrome'` \| `'hidden'` | `'color'` | Advanced | Favicon rendering |
-| `uiScale` | `'compact'` \| `'standard'` \| `'large'` | `'standard'` | Advanced | Root font size 13 / 14 / 15.5 px (`data-ui-scale`) |
-| `oledBlack` | boolean | `false` | Advanced | Pure-black background in dark themes |
-| `enableFilmGrain` | boolean | `true` | Advanced | Noise overlay |
-| `lazyLoadRestoration` | `'threshold'` \| `'always'` \| `'never'` | `'threshold'` | **No UI** | Dormant-tab restore policy |
-| `lazyLoadThreshold` | number | `10` | **No UI** | Tabs above this count restore as dormant |
-| `sidebarCollapsed` | boolean | `false` | Sidebar toggle | Dashboard sidebar state |
+| Key | Default | Settings UI | Effect |
+|---|---|---|---|
+| `protectPinnedTabs` | `true` | Tab Workflow & Restoration Rules | Pinned tabs are neither saved nor closed |
+| `restoreDestination` | `'new_window'` | same | Destination for card, popup and Restore All restores |
+| `restoreBehavior` | `'keep'` | same | Delete the group (from either list) after restoring |
+| `recentlyClosedLimit` | `50` | same (10 / 25 / 50 / 100 / 250 / 500) | Recently Closed cap |
+| `lazyLoadRestoration` | `'threshold'` | same → Dormant Tab Restoration | `threshold` / `always` / `never` |
+| `lazyLoadThreshold` | `10` | same (5 / 10 / 15 / 20) | Restores with more tabs than this open as dormant tabs |
+| `cardDensity` | `'comfortable'` | Advanced Display | Grid or list layout |
+| `ambientGlow` | `'subtle'` | Advanced Display | Background glow |
+| `faviconStyle` | `'color'` | Advanced Display | Favicon rendering (cards, Inspector, Recently Closed, popup) |
+| `uiScale` | `'standard'` | Advanced Display | Root font size 13 / 14 / 15.5 px |
+| `oledBlack` | `false` | Advanced Display | Pure-black background in dark themes |
+| `enableFilmGrain` | `true` | Advanced Display | Noise overlay |
+| `sidebarCollapsed` | `false` | Sidebar toggle | Dashboard sidebar state |
 
 ---
 
@@ -128,34 +112,42 @@ Notes:
 
 ```ts
 interface BackupSnapshot {
-  timestamp: number; // ms
+  timestamp: number;
   data: { tabGroups?: TabGroup[]; archivedGroups?: TabGroup[] };
 }
 ```
 
-**`createRollingBackup(force = false)`:**
+### Writing a snapshot
 
-- Without `force`, it skips when the library is empty, or when the data is identical (by JSON comparison) to the most recent snapshot.
-- It keeps the **last 5** snapshots: the previous 4 plus the new one.
+All snapshot writes go through one internal function, called inside the storage lock:
 
-**When snapshots are taken:**
+- It keeps the **10 most recent** snapshots (`MAX_BACKUP_SNAPSHOTS`).
+- It **never writes a snapshot identical to the latest one**, even when forced. The newest snapshot therefore always reflects the current state, and repeated safety snapshots do not push older history out.
+- `force` only bypasses the "library is empty" check.
 
-- the `autoBackup` alarm, every 360 minutes;
-- `runtime.onInstalled`;
-- Settings → "Backup Now", unforced;
-- before every Tools mutation (forced for Duplicates, Domain Sorter and Stale Tabs; unforced for Link Health);
-- before applying Intelligent Grouping (forced).
+### When snapshots are taken
 
-All of these share one 5-slot ring. A burst of tool actions can therefore push out the snapshot taken before the burst started.
+- every 360 minutes (`autoBackup` alarm), and on `runtime.onInstalled`;
+- from Settings → "Backup Now";
+- before every Tools mutation (through `updateLibrary(…, { snapshot: true })`);
+- before Intelligent Grouping is applied;
+- before **Replace** imports;
+- before **Clear All Data**;
+- before **restoring a snapshot**, so a restore can be undone.
 
-**`restoreFromRollingBackup(ts)`** overwrites **both** `tabGroups` and `archivedGroups`. It is exposed in Settings → Automated Rolling Backups, behind a confirmation dialog.
+### Restoring
 
-**`clearAllData()`:**
+`restoreFromRollingBackup(ts)` overwrites both lists. It is available in Settings → Automated Rolling Backups, behind a confirmation.
 
-- writes `_emergencyBackup`;
-- removes `tabGroups`, `archivedGroups` and `recentlyClosed`.
+### Clear All Data (`clearAllData()`)
 
-It does **not** remove preferences, theme, snapshots, the Link Health cache or the semantic scan cache. Snapshots survive a Clear All, so recovery is possible from Settings. `_emergencyBackup` has no restore UI.
+1. Takes a snapshot.
+2. Removes:
+   - `tabGroups`, `archivedGroups`, `recentlyClosed`;
+   - the derived caches (`DERIVED_DATA_KEYS`: the Link Health cache and scan state, and the semantic scan cache);
+   - the legacy `_emergencyBackup` key.
+
+It keeps preferences, the theme and the snapshots themselves, so the library can be restored afterwards.
 
 ---
 
@@ -166,102 +158,113 @@ It does **not** remove preferences, theme, snapshots, the Link Health cache or t
 ```ts
 type LinkHealthStatus = 'healthy' | 'redirected' | 'protected' | 'broken' | 'unreachable';
 // cache: Record<originalUrl, { url, status, statusCode?, finalUrl?, error?, checkedAt }>
-// read TTL: 7 days. The cache map is replaced with the current scan's map
-// every 20 results and at completion.
-
-interface LinkHealthScanState {
-  isScanning: boolean; isPaused: boolean; isWaitingForNetwork: boolean;
-  total: number; checked: number;
-  healthy: number; redirected: number; protected: number; broken: number; unreachable: number;
-  velocity: number;      // links/sec
-  lastUpdated: string;   // ISO
-}
 ```
+
+- **TTL** (`getCacheTtlForResult`): 7 days in general, 6 hours for `unreachable` and for HTTP 429.
+- **Writes:** the cache is replaced with the current scan's map every 20 results and when the scan finishes.
+- **Redirect updates:** an applied redirect moves the cache entry to the new URL.
 
 ### Semantic scan cache (`src/lib/semantic/scanCache.ts`)
 
 ```ts
 interface CachedSemanticScan {
-  version: 1;                 // written, never checked
+  version: 1;               // entries with another version are ignored
   timestamp: number;
-  tabsFingerprint: string;    // `${fnvA}-${fnvB}-${count}` over sorted "url:::title"
+  tabsFingerprint: string;  // non-cryptographic FNV pair over sorted "url:::title" + count
   clusters: ClusterGroup[];
   ungroupedTabs: Tab[];
   serializedItems: { tab: Tab; embedding: number[] /* 384 floats */ }[];
-  targetGroupIds: number[];   // written, never read
+  targetGroupIds: number[];
 }
 ```
 
-- An entry is valid for 24 h, and only while the fingerprint matches.
-- Expired entries are ignored but **not deleted**.
-- The entry is removed only after a successful "Apply".
+The cache is valid for 24 h while the fingerprint matches.
+
+It is deleted when:
+
+- it is read after it has expired;
+- Intelligent Grouping is applied successfully;
+- Clear All Data runs;
+- the AI model is removed in Settings.
 
 ---
 
-## 6. Export formats (Settings → Multi-Format Data Hub)
+## 6. Export formats (Settings → Multi-Format Data Hub & Backup)
 
-All exporters include **active and archived** groups. Downloads are named `twotab-export-YYYY-MM-DD.<ext>`, using the UTC date. Each format can also be copied to the clipboard.
+- Every exporter includes **active and archived** groups.
+- Download names follow `twotab-export-YYYY-MM-DD.<ext>`.
+- Each format can also be copied to the clipboard.
 
 | Format | Function | Shape |
 |---|---|---|
-| JSON (`.json`) | `exportAsJson()` | `{ _metadata: { version: 1, exportedAt, totalGroups, totalTabs }, tabGroups, archivedGroups }`, pretty-printed. Preferences, theme, Recently Closed and snapshots are **not** included |
-| Markdown (`.md`) | `exportAsMarkdown()` | `# TwoTab Saved Collections`, `## 📂 Active Tab Groups (n)`, `### <name> — *<date>* (N tabs)`, `- [title](url)` (square brackets stripped from titles), then `## 📦 Archived Groups (n)` |
-| OneTab text (`.txt`) | `exportAsPlainText()` | One `url \| title` line per tab, with a blank line between groups. No names, colors or dates |
-| HTML bookmarks (`.html`) | `exportAsHtmlBookmarks()` | Netscape bookmark file: folder `TwoTab Collections`, one sub-folder per group, archived groups under an `Archive` sub-folder, HTML-escaped |
-| CSV (`.csv`) | `exportAsCsv()` | Header `"Section","Group Name","Tab Title","URL","Saved Date"`. `Section` is `Active` or `Archived`. Every field is quoted, with `"` doubled |
+| JSON (`.json`) | `exportAsJson()` | `{ _metadata: { version: 1, exportedAt, totalGroups, totalTabs }, tabGroups, archivedGroups }`. Preferences, theme, Recently Closed and snapshots are not included |
+| Markdown (`.md`) | `exportAsMarkdown()` | `# TwoTab Saved Collections`, then `## 📂 Active Tab Groups (n)` / `## 📦 Archived Groups (n)`, then `### <name> — *<date>* (N tabs)`, then `- [title](url)` lines |
+| OneTab text (`.txt`) | `exportAsPlainText()` | `url \| title` lines, with a blank line between groups |
+| HTML bookmarks (`.html`) | `exportAsHtmlBookmarks()` | A Netscape bookmark file: a `TwoTab Collections` folder with one folder per group, and an `Archive` sub-folder for archived groups |
+| CSV (`.csv`) | `exportAsCsv()` | Columns `"Section","Group Name","Tab Title","URL","Saved Date"`, every field quoted |
 
-Single-group copy actions (Inspector → Export menu, clipboard only):
+**Inspector export** (clipboard only):
 
-- `exportSingleGroupAsMarkdown()`: `## <name> (N tabs)`, `*Created: <locale date>*`, then `- [title](url)` lines.
-- `exportSingleGroupAsPlainText()`: `url | title` lines. The menu labels this "Plain URLs".
+- "Copy as Markdown" (`exportSingleGroupAsMarkdown`)
+- "Copy as Text (URL | Title)" (`exportSingleGroupAsPlainText`)
 
-The Stale Tabs tool has its own Markdown export (see [tools.md](tools.md)).
+**Stale Tabs export:** Markdown with URLs escaped (`escapeMarkdownUrl`).
 
 ---
 
 ## 7. Import formats
 
-**Default mode.** Imports default to **Merge (Safe)**. **Replace All** has no confirmation dialog and does not take a dedicated snapshot.
+### Modes
 
-**Entry points:**
-
-- **File picker:** accepts `.json`, `.txt`, `.md`, `.html` and `.csv`. Files ending in `.json` go to `importData`; everything else goes to `importOneTabOrPlainText`.
-- **Paste box:** if the text starts with `{` or `[`, `importData` is tried first. If that fails, the text parser is used.
-
-### 7.1 `importData(json, mode)`
-
-- Rejects input larger than 50 MB.
-- Requires `tabGroups` / `archivedGroups`, when present, to be arrays whose groups have a numeric `id` and a `tabs` array of objects with a string `url`.
-- **Replace:**
-  - rejects duplicate IDs across both arrays;
-  - writes both keys.
-  - Missing arrays become `[]`. A JSON object with **neither** key, or a bare array, passes validation and **wipes** both lists in Replace mode.
-- **Merge:**
-  - imported IDs that collide with existing ones are re-keyed to `max(existingIds, Date.now()) + n`;
-  - the imported groups are appended to both lists.
-  - A bare array imports nothing but reports success.
-
-### 7.2 `importOneTabOrPlainText(text, mode)`
-
-- Rejects input larger than 10 MB.
-- Splits the text into blocks on blank lines. Each block becomes a group.
-- Each line is parsed with the first rule that matches:
-  1. Markdown link `[Title](http…)`, optionally prefixed by `-`, `*` or `•`
-  2. `url | title`
-  3. `url|title`
-  4. the bare line (used as both URL and title)
-- A line is kept if the URL starts with `http://`, `https://`, `chrome://` or `edge://`, **or contains a `.` anywhere**. `https://` is prepended when the scheme is missing.
-- **Replace** overwrites `tabGroups` only and leaves the archive untouched. **Merge** appends.
-
-**Round-trip compatibility:**
-
-| Source | Round-trips? |
+| Mode | Behaviour |
 |---|---|
-| TwoTab JSON export | Yes, full fidelity |
-| TwoTab OneTab `.txt` | Yes; group boundaries are kept, names are lost |
-| OneTab's own export | Yes |
-| TwoTab Markdown export | Partly. URLs survive, names don't, and heading lines containing a `.` may become junk tabs |
-| TwoTab HTML / CSV export | **No.** Markup and CSV rows are parsed as text, which produces junk tabs |
+| **Merge (Safe)** (default) | Adds the imported groups to the library. Ids that collide are re-keyed |
+| **Replace All** | Asks for confirmation, writes a snapshot, then replaces **both** lists with the imported data |
+
+### Entry points
+
+- **File picker:** files ending in `.json` go to `importData`; all other files go to `importOneTabOrPlainText`.
+- **Paste box:** text starting with `{` or `[` is tried as JSON first.
+
+### 7.1 `importData(json, mode)`: TwoTab JSON backups
+
+- **Size limit:** inputs over 50 MB (`MAX_JSON_IMPORT_BYTES`) are rejected.
+- **Accepted shapes:**
+  - an object with at least one of `tabGroups` / `archivedGroups` as an array;
+  - a bare `TabGroup[]` (legacy backup), imported as active groups.
+- **Rejected:**
+  - invalid JSON;
+  - objects with neither array;
+  - backups that contain no groups. This means Replace can never wipe the library by accident;
+  - any group without a numeric `id` or without `tabs[].url` strings.
+- **Sanitising:**
+  - only known fields are kept;
+  - a missing or invalid `date` becomes now;
+  - an unknown `color` is dropped;
+  - a missing tab title becomes the URL.
+- **Ids:**
+  - Replace rejects duplicate ids;
+  - Merge re-keys any id that collides, including ids repeated inside the payload.
+
+### 7.2 `importOneTabOrPlainText(text, mode)`: everything else
+
+The 10 MB limit applies (`MAX_TEXT_IMPORT_BYTES`). `parseTextImport()` detects the format:
+
+| Detected format | Rule | Parser |
+|---|---|---|
+| HTML bookmarks | `<!DOCTYPE NETSCAPE-Bookmark-file…>` or `<DT><A HREF=` | `parseHtmlBookmarks`: each folder becomes a group. TwoTab's `Archive` folder goes back to the archive |
+| CSV | First line contains a `url` column | `parseCsvImport`: RFC 4180 parsing. Rows are grouped by Section, Group Name and Saved Date. `Archived` rows go to the archive |
+| Markdown | Link lines `[t](https://…)` or `#` headings | `parseMarkdownImport`: headings become group names. TwoTab's "Archived Groups" section goes to the archive |
+| OneTab / plain | Anything else | `parsePlainTextImport`: blank lines separate groups. Lines may be `url \| title`, `url\|title`, a Markdown link or a bare URL |
+
+A line counts as a URL only if it is one of:
+
+- a full `http(s)://`, `chrome://` or `edge://` URL;
+- a bare domain with an optional path (`https://` is added).
+
+Prose and markup are ignored.
+
+**All five export formats round-trip**, and names and dates are kept wherever the format carries them.
 
 ---
 
@@ -269,6 +272,4 @@ The Stale Tabs tool has its own Markdown export (see [tools.md](tools.md)).
 
 - `CURRENT_SCHEMA_VERSION = 1`.
 - `migrateIfNeeded()` only stamps `_schemaVersion`.
-- JSON exports carry `_metadata.version`, but `importData` does not read it.
-
-Future migrations are meant to be added as incremental `if (version < N)` blocks in `migrateIfNeeded()`.
+- Future migrations are added as incremental `if (version < N)` blocks in `migrateIfNeeded()`.

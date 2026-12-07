@@ -1,6 +1,6 @@
 # TwoTab Documentation
 
-These documents were rebuilt from a full read of the source at **v1.17.0** (commit `e9a416c`). Each describes what the code does, not what it was meant to do. Mismatches between the code, the UI copy and earlier docs are listed in [known_issues.md](known_issues.md).
+These documents were rebuilt from a full read of the source at **v1.17.0**, then updated for the fixes on the `fix/audit-remediation` branch. Each describes what the code does, not what it was meant to do. [known_issues.md](known_issues.md) lists what is still open and records every fix made by the audit.
 
 | Document | Read it when you want to… |
 |---|---|
@@ -12,7 +12,7 @@ These documents were rebuilt from a full read of the source at **v1.17.0** (comm
 | [design_system.md](design_system.md) | Work on themes, tokens, the view-transition ripple, UI primitives or the Help Center |
 | [privacy_and_network.md](privacy_and_network.md) | See exactly what network requests happen and which sensitive data is stored |
 | [development.md](development.md) | Set up, build, test, run the real-world evaluation, understand CI, and cut a release |
-| [known_issues.md](known_issues.md) | Check verified bugs, label/behaviour mismatches and Help Center drift before changing code |
+| [known_issues.md](known_issues.md) | See open issues, the items that need verification in a browser, and the audit's remediation log |
 
 ## Keeping these docs accurate
 

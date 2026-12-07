@@ -1,9 +1,10 @@
 # TwoTab Features & User Guide
 
-> Verified against **v1.17.0** (commit `e9a416c`). This describes what the code actually does. Known gaps between labels and behaviour are flagged with ⚠️ and tracked in [known_issues.md](known_issues.md).
+> Describes the `fix/audit-remediation` branch (v1.17.0 plus the audit fixes). Open issues are listed in [known_issues.md](known_issues.md).
 
 Related deep dives:
-- [tools.md](tools.md): the Tools hub
+
+- [tools.md](tools.md): Tools hub
 - [semantic_grouping.md](semantic_grouping.md): Intelligent Grouping
 - [design_system.md](design_system.md): themes and appearance
 - [privacy_and_network.md](privacy_and_network.md): what leaves the machine
@@ -12,294 +13,271 @@ Related deep dives:
 
 ## 1. Saving tabs
 
-| Where | Action | What happens |
-|---|---|---|
-| Popup → **Save Tab** | Saves the active tab and closes it | Implemented in the popup itself. A new tab is opened first if it was the last one. ⚠️ This path ignores *Protect Pinned Tabs* |
-| Popup → **Save Window** (split button) | `saveTabs` | Saves all eligible tabs in the current window into a `Window Group`, opens a New Tab page, and closes the saved tabs |
-| Popup → ▾ → **Save All Windows** | `saveAllWindows` | One `Window Group` per window |
-| Dashboard header → **Save Window** split button | `saveTabs`, plus ▾ **Save All Windows** and **Save Active Tab Only** | Same background handlers |
-| Right-click → **TwoTab** menu | Save Tab · Save Selected Tabs · Save Link to TwoTab · Save Current Window · Open Dashboard | Feedback appears as a badge on the toolbar icon (✓ / count / !) |
+| Where | Action |
+|---|---|
+| Popup → **Save Tab** | Saves and closes the active tab |
+| Popup → **Save Window** (split button) | Saves the window's eligible tabs into a `Window Group` and closes them |
+| Popup → ▾ → **Save All Windows** | One `Window Group` per window |
+| Dashboard header → **Save Window** split button | **Save Window**, **Save All Windows**, **Save Active Tab Only** |
+| Keyboard (anywhere in Chrome) | **Alt+Shift+W** save window · **Alt+Shift+E** save all windows · **Alt+Shift+S** save active tab. On macOS these show as ⌥⇧W, ⌥⇧E and ⌥⇧S |
+| Right-click → **TwoTab** | Save Tab · Save Selected Tabs · Save Link to TwoTab · Save Current Window · Open Dashboard |
 
-Eligibility rules for background saves:
+### Rules that apply to every save
 
-- Pinned tabs are skipped and left open while **Protect Pinned Tabs** is on (the default).
-- Internal URLs are never saved: `chrome://`, `chrome-extension://`, `about:`, `edge:` and `data:`.
-- ⚠️ "Save Window" still **closes** internal pages it did not save, including an open TwoTab dashboard tab in that window.
-- Dormant placeholder tabs are saved with their real URL and title.
+Every save runs in the background service worker, so the same rules always apply:
 
-"Save Selected Tabs" uses the tabs highlighted in Chrome's tab strip (Shift/Cmd-click). "Save Link" stores the link as a new single-tab group named after the selected text or the URL, and does not close anything.
+- **What gets saved.** Pinned tabs are skipped while **Protect Pinned Tabs** is on (the default). Internal pages are never saved: `chrome://`, `chrome-extension://` (including the TwoTab dashboard), `about:`, `edge:` and `data:`.
+- **What gets closed.** **Only the tabs that were saved are closed.** If nothing would be left in the window, a New Tab page is opened first.
+- **Dormant tabs** are saved with their real URL and title.
+- **Recently Closed.** Tabs closed by a save do not appear in Recently Closed.
+- **Toolbar badge.** After a save from a shortcut or the menu, the toolbar icon shows ✓ or the number of tabs saved; it shows ! if nothing could be saved.
 
-> ⚠️ **There are no global save shortcuts.** The `⌘S` / `⌘⇧S` / `⌘⌥S` hints shown in the save menus and the Help Center are not wired to anything. Pressing ⌘S opens Chrome's "Save Page As". See §11 for the shortcuts that do exist.
+### Context-menu saves
+
+- **Save Selected Tabs** saves the tabs highlighted in the tab strip (Shift- or ⌘/Ctrl-click to select them).
+- **Save Link** saves the link as a new single-tab group without opening it.
+
+### Changing the keyboard shortcuts
+
+Open the save menu and choose **Customize keyboard shortcuts…**, or go to `chrome://extensions/shortcuts`. The hints in the menus always show your current bindings. If a shortcut is unbound, no hint is shown.
 
 ---
 
 ## 2. Popup
 
-The popup is a 360 px panel. It contains:
+The popup is a 360 px panel with:
 
-- A header with a theme picker (System, 5 dark palettes, 4 light palettes) and a **Dashboard** button.
+- **A header** with a theme picker (System, 5 dark and 4 light palettes) and a **Dashboard** button.
 - **Save Tab** and the **Save Window** split button.
-- **Recent Stashes**: the 3 newest groups. Each shows 2 tab previews, "+N more", **Delete** (confirmation dialog, permanent) and **Restore** (uses your restore preferences). The header shows the total count of saved groups.
-- A footer button: "View All Saved Tabs in Dashboard".
+- **Recent Stashes**: the 3 newest groups, each with 2 tab previews, **Delete** (asks for confirmation) and **Restore** (follows your restore preferences).
+- **A footer link** to the dashboard.
 
-Errors inside the popup are caught by an error boundary, which offers **Retry** and **Open Dashboard**.
+An error boundary catches crashes and offers **Retry** and **Open Dashboard**.
 
 ---
 
 ## 3. Dashboard layout
 
-The dashboard has a collapsible sidebar with two sections:
+### Sidebar
+
+The sidebar has two sections:
 
 - **Navigation:** Dashboard · Archive · Recently Closed · Tools
 - **Preferences:** Settings · Help
 
-**Sidebar states:**
+It has two states:
 
-- **Expanded** (256 px): the logo, **Workspace Stats** (saved tabs, estimated RAM saved at 95 MB per tab, active groups, archived groups) and a GitHub card showing the version.
-- **Collapsed** (68 px compact icon rail): icon-only navigation with tooltips.
-- Toggle it with the header button, the logo, or **⌘/Ctrl+B** or **⌘/Ctrl+\\**. The state persists.
+- **Expanded:** shows Workspace Stats (saved tabs, estimated RAM saved at 95 MB per tab, active and archived groups) and a GitHub card with the version.
+- **Collapsed:** an icon rail.
 
-**Header cluster**, left to right. Items appear only in the views noted:
+Toggle it with **⌘/Ctrl+B** or **⌘/Ctrl+\\**.
 
-1. Search (Dashboard, Archive, Recently Closed)
-2. Color-tag filter (Dashboard, Archive)
-3. Sort (Dashboard, Archive)
-4. **Restore All** (Dashboard)
-5. **Group Intelligently** (Dashboard)
-6. Theme picker
-7. Save split button
+### Header
 
-The current view, search text, filters and sort are **not** persisted; reloading returns to the Dashboard view.
+From left to right, the header holds:
+
+- search (⌘/Ctrl+K);
+- the color-tag filter;
+- sort;
+- **Restore All**;
+- **Group Intelligently** (disabled while a run is in progress);
+- the theme picker;
+- the save split button.
+
+The current view, search, filters and sort are not persisted.
 
 ---
 
 ## 4. Group cards
 
-### Layouts
+### Layouts and card contents
 
-The layout follows **Settings → Card Density**:
+- **Layouts.** Comfortable and Compact are virtualised grids; List shows full-width rows.
+- **Name.** Long names scroll on hover; with reduced motion they are truncated instead, and the full name appears in the tooltip.
+  - Rename with the pencil icon: **Enter** saves, **Esc** cancels.
+- **Color dot.** Shown in both grid and list layouts.
+- **Tab rows.** Each row shows the favicon (following *Favicon Style*) and a link. **✕** removes **that one tab** after you confirm.
 
-| Density | Layout | Virtualised |
-|---|---|---|
-| Comfortable | Grid, min 280 px wide | Yes |
-| Compact | Grid, min 240 px wide | Yes |
-| List | Full-width rows | No |
+### Card actions
 
-The number of grid columns adapts to the container width, including when the sidebar collapses.
+- **Delete** (with confirmation)
+- **Copy URLs**
+- **Archive** / **Unarchive**
+- **Inspect**
+- **Restore**
 
-### What a card shows and does
+To open the Inspector, click the title area, double-click the card, or press the expand button.
 
-- **Name.** Long names scroll as a marquee on hover. The pencil icon renames inline: Enter saves; ⚠️ Escape is not handled.
-- **Tab count and relative age**, e.g. "12 tabs • 3d ago".
-- **Color dot.** Grid layouts only.
-- **Tab rows** with a favicon (honours *Favicon Style*). The title opens the page in a new tab. A hover ✕ removes the tab after confirmation; ⚠️ this removes *every* tab with that URL in the group.
-- **Card actions:**
-  - **Delete**, with confirmation.
-  - **Copy URLs**: newline-separated.
-  - **Archive** (or **Unarchive** in the Archive view), with no confirmation.
-  - **Inspect**: opens the Inspector.
-  - **Restore**.
-- Clicking the title area, double-clicking the card, or pressing the expand button opens the **Inspector**.
+### During a search
 
-### Restoring a group
+While you search, a card shows only the tabs that match. **Inspect, Restore and Copy still act on the whole group.**
 
-Restoring follows **Settings → Tab Workflow & Restoration Rules**:
+### Restoring
 
-- **Destination:** a dedicated new window (default) or the current window.
-- **After restore:** keep the group (default) or remove it.
-- **Dormant (lazy) restore:** groups with more than 10 tabs restore as lightweight placeholders.
-  - In a new window, the first tab loads normally and the rest are placeholders.
-  - In the current window, every tab is a placeholder.
-  - Each placeholder loads its page the moment you switch to it, click it or type in it.
-  - The threshold and policy (`lazyLoadThreshold`, `lazyLoadRestoration`) exist in storage but have **no Settings UI**.
-- Internal URLs (`chrome://` etc.) are skipped.
-- **Restore All** in the header asks for confirmation, then restores every active group into a single destination.
+Restores follow **Settings → Tab Workflow & Restoration Rules**:
 
-> ⚠️ While a search is active, cards show only the matching tabs, and **Restore**/**Copy** act on that subset. With "Remove from TwoTab" enabled, the whole group is still deleted.
+- **Destination:** a new window (default) or the current window.
+- **After restoring:** keep the group (default) or remove it. Remove also works for archived groups.
+- **Dormant Tab Restoration:**
+  - **Large Groups Only** (the default): restores with more than 10 tabs (configurable to 5, 10, 15 or 20) open as dormant placeholders, which load their page as soon as you switch to them, click them or type.
+  - **Always.**
+  - **Never.**
+- **Restore All** in the header asks for confirmation first.
 
 ---
 
 ## 5. Inspector (Tab Group Workspace)
 
-The Inspector opens with a FLIP-style morph from the card's position. It opens in 420 ms and closes in 280 ms, and reduced-motion is not honoured.
+The Inspector is an accessible modal dialog: it traps focus, returns focus to the card when closed, and is labelled by the group name. It opens with a morph from the card, which is skipped when you prefer reduced motion.
 
-**Header**
-- Color dot menu: 9 colors; click the current one to clear it.
-- Click the title to rename (Enter saves, Escape cancels).
-- Tab count and age.
-- Search box: filters by title and URL, highlighting matches. Focus it with ⌘/Ctrl+F.
-- **Add Link**: URL plus an optional title; `https://` is added if the scheme is missing.
+### Header
 
-**Domain pills** (shown when the group has 2 or more domains)
-- "All (N)" plus one pill per hostname, with a favicon and count, sorted by count.
-- The row scrolls horizontally with the mouse wheel.
+- **Color dot:** pick one of 9 colors; click the current one to clear it.
+- **Title:** click it to rename (**Enter** saves, **Esc** cancels).
+- **Search:** filters this group (⌘/Ctrl+F).
+- **Add Link:** the address is validated; `https://` is added when no scheme is given.
 
-**Rows**
-- Drag a row to reorder it.
-- Click a row to select it; Shift+click selects a range.
-- Each row has a checkbox and hover actions: open, copy URL, delete.
+### Domain pills
 
-**Batch bar** (appears when tabs are selected)
-- **Open** opens the selected tabs in the background.
-- **Extract** creates a new group named `<name> (Extract)` with the same color.
-- **Copy** copies the URLs.
-- **Delete** removes the selected tabs.
-- Single deletes, batch deletes and extracts offer **Undo (⌘Z)** for 6 seconds.
+One pill per website, with a count. Click a pill to filter; click it again to show all.
 
-**Footer**
-- **Delete Group**: asks for confirmation inside the modal.
-- **Export**: Copy as Markdown, or Copy as Plain URLs (copies `url | title` lines). Clipboard only.
-- **Archive** / **Unarchive**.
-- Restore split button:
-  - **Restore All**: restores *this group* into the current window.
-  - **Restore in Current Window**.
-  - **Restore in New Window**.
-  - **Restore as Chrome Tab Group**: creates a native, titled and colored Chrome tab group, collapsed if it has 20 or more tabs.
+### Rows
 
-  ⚠️ Inspector restores ignore your restore preferences: they always keep the group and do not use lazy loading.
+- **Reorder:** drag a row, or focus it and press **Alt+↑ / Alt+↓**.
+- **Select:** click a row; **Shift+click** selects a range.
+- **Selection is preserved:** after a delete or a reorder, the same tabs stay selected.
 
-**Keyboard** (when focus is not in a text field)
+### Batch bar
+
+- **Open**, **Extract** (to `<name> (Extract)`), **Copy**, **Delete**.
+- Deletes and extracts can be undone for 6 seconds with the **Undo** button or **⌘/Ctrl+Z**. Undoing an extract also removes the group it created.
+
+### Footer
+
+- **Delete Group:** asks for confirmation inside the dialog.
+- **Export:** *Copy as Markdown* or *Copy as Text (URL | Title)*.
+- **Archive** / **Unarchive.**
+- **Restore** split button:
+  - **Restore** (current window)
+  - **Restore in New Window**
+  - **Restore as Chrome Tab Group**
+
+  These keep the group, use your dormant-restore settings, and report the result.
+
+### Keyboard
+
+These keys apply when focus is not in a text field, a button or a menu:
 
 | Key | Action |
 |---|---|
-| Esc | Close |
-| ↑ / ↓ | Move focus |
+| Esc | Close (or close the delete confirmation) |
+| ↑ / ↓ | Move focus (the list scrolls to follow) |
+| Alt+↑ / Alt+↓ | Move the focused tab |
 | Space | Toggle selection |
 | Enter | Open the focused tab |
 | ⌘/Ctrl+Z | Undo |
-| Delete / Backspace | Delete the selection, or the focused tab. No confirmation |
+| Delete / Backspace | Delete the selection, or the focused tab (undoable) |
 
-> ⚠️ Known Inspector data issues are tracked in [known_issues.md](known_issues.md):
-> - opening it while a dashboard search is active;
-> - editing an archived group;
-> - Extract followed by Undo.
+Edits work the same for archived groups.
 
 ---
 
 ## 6. Color tags, search and sorting
 
-**Color tags.** There are 9 tags, set only from the Inspector: Slate, Blue, Purple, Pink, Red, Orange, Amber, Emerald, Cyan. Groups without a tag count as **Untagged**.
-
-**Color filter** (header dropdown)
-- Multi-select, with a live count per color for the current view.
-- Includes a "Clear all" shortcut.
-
-**Search**
-- Case-insensitive substring match on tab titles, tab URLs and group names. There are no operators and no tag search.
-- A group whose tabs match is shown with **only the matching tabs**. A group that matches only by name is shown in full.
-- Escape or the ✕ button clears the search, and ⌘/Ctrl+K focuses the search box.
-
-**Sort**
-
-| Key | Label |
-|---|---|
-| `date-desc` | Newest First (default) |
-| `date-asc` | Oldest First |
-| `tabs-desc` | Most Tabs |
-| `tabs-asc` | Fewest Tabs |
-| `title-asc` | Name (A → Z) |
-| `title-desc` | Name (Z → A) |
-| `color` | Color Tag |
-
-The `color` sort uses this order: blue, cyan, green, yellow, orange, red, pink, purple, grey, untagged.
+- **Color tags.** There are 9 tags, set from the Inspector: Slate, Blue, Purple, Pink, Red, Orange, Amber, Emerald and Cyan. The color filter can combine several tags and adds an **Untagged** option.
+- **Search.** Case-insensitive; matches tab titles, URLs and group names.
+- **Sorting.** Newest First (default) · Oldest First · Most Tabs · Fewest Tabs · Name (A → Z) · Name (Z → A) · Color Tag.
 
 ---
 
 ## 7. Archive
 
-The **Archive** view shows `archivedGroups` with the same card UI. Archiving and unarchiving move a group between the two lists in a single atomic write.
-
-> ⚠️ Renaming, recoloring and tab edits on archived groups currently do nothing, even though a success toast appears.
+The Archive is a second list of groups, shown with the same cards as the dashboard. Archiving and unarchiving move a group between the lists in a single write. Rename, recolor, Inspector edits and restore all work on archived groups.
 
 ---
 
 ## 8. Recently Closed
 
-The background worker records every tab you close, except internal pages, including tabs TwoTab closes when saving.
+This list records tabs you close in Chrome. It does not record internal pages, or tabs that TwoTab closes after saving them.
 
-Each entry offers:
-- **Reopen Tab**: opens it and removes the entry.
-- **Delete**.
+- **Reopen Tab:** opens the tab and removes it from the list.
+- **Delete:** removes one entry.
+- **Clear History:** removes every entry, after you confirm.
 
-**Clear History** empties the list immediately, without confirmation. The list is capped by **Settings → Tab Workflow & Restoration Rules → Recently Closed Retention Limit** (10 / 25 / 50 / 100 / 250 / 500, default 50).
+The list is capped by **Recently Closed Retention Limit** (default 50).
 
 ---
 
 ## 9. Settings
 
-The Settings view has five cards.
-
 1. **Appearance & Curated Themes**
-   - **System** button, plus a grid of all 9 palettes.
-   - **Advanced Display & Interface Settings** (collapsible):
-     - Card Density: Comfortable / Compact Grid / List View
-     - Ambient Glow: Subtle / Vibrant / Off
-     - Favicon Style: Full Color / Monochrome / Hidden
-     - UI Scale: 90% / 100% / 110%
-     - OLED True Black
-     - Film Grain
+   - System, plus 9 palettes.
+   - **Advanced Display:** Card Density, Ambient Glow, Favicon Style, UI Scale, OLED True Black, Film Grain.
 2. **Tab Workflow & Restoration Rules**
    - Protect Pinned Tabs
    - Restore Destination
    - After-Restore Behavior
-   - Recently Closed limit
+   - Recently Closed Retention Limit
+   - **Dormant Tab Restoration**
 3. **Multi-Format Data Hub & Backup**
-   - **Export:** JSON, Markdown, OneTab TXT, HTML Bookmarks, CSV. Download or copy to the clipboard.
-   - **Import:** file or pasted text, in **Merge (Safe)** or **Replace All** mode. Formats are listed in [data_schema.md](data_schema.md#7-import-formats).
-   - **Automated Rolling Backups:** every 6 h, 5 kept. **Backup Now**, plus a per-snapshot **Restore** with confirmation.
+   - **Export:** JSON, Markdown, OneTab TXT, HTML Bookmarks or CSV. Download a file, or copy to the clipboard.
+   - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library. **Replace All** asks for confirmation and takes a snapshot first.
+   - **Automated Rolling Backups:** a snapshot every 6 hours and before every bulk change; the 10 most recent are kept. **Backup Now**; **Restore** asks for confirmation.
 4. **System & Storage Diagnostics**
-   - Runs the storage health check, showing validity, any errors and bytes used.
-   - "Inspect Link Health" jumps to Tools.
+   - Storage health check.
+   - **On-Device AI Model** status, with **Remove Model**.
+   - "Inspect Link Health".
 5. **Danger Zone**
-   - **Clear All Saved Data**, with confirmation. It removes active groups, archived groups and Recently Closed.
-   - Rolling snapshots survive, so you can restore from the Backups card.
-   - ⚠️ The dialog text says preferences are wiped too; they are not.
-
-Preferences sync live across open dashboard tabs through `chrome.storage.onChanged`.
+   - **Clear All Saved Data** removes active groups, archived groups, Recently Closed, and the cached Link Health and AI results.
+   - Preferences and theme are kept.
+   - A snapshot is saved first, so you can restore it from Rolling Backups.
 
 ---
 
 ## 10. Tools hub
 
-The **Tools** view contains four tools. Each mutating action takes a rolling snapshot first. Full details are in [tools.md](tools.md).
+Every mutating action reads fresh data and takes a snapshot first. Details are in [tools.md](tools.md).
 
-| Tool | What it does |
+| Tool | Summary |
 |---|---|
-| **Link Health** (default) | Checks every saved http(s) URL from the background worker and classifies it as Healthy / Redirected / Protected / Broken / Unreachable. Batch actions: Update Redirects, Quarantine Dead, Purge Dead. Wayback Machine lookup for broken links. Results are cached for 7 days |
-| **Duplicates** | Finds exact, canonical (tracking-stripped) and same-title duplicates. Strategies: keep first saved, most recent, or the copy in the largest group. Also finds and merges groups that overlap by 70% or more (Jaccard) |
-| **Domain Sorter** | Clusters tabs by root domain or subdomain. Consolidate a domain by moving or copying it into a new or existing group, delete a domain's tabs, or **Auto-Organize** the entire library by domain |
-| **Stale Tabs** | Reviews groups older than 30 / 90 / 180 / 365 days, measured from the save date. Archive them, delete them, bundle small groups, or copy them as Markdown |
+| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive group), **Purge**, and a Wayback lookup |
+| **Duplicates** | Exact, cleaned-URL and same-title matches; keep first / most recent / largest-group copy. **Clean** acts on what is shown; same-title matches are cleaned only on request. Merge overlapping groups (in either direction) |
+| **Domain Sorter** | Groups tabs by website (hosting platforms such as github.io are kept separate). Consolidate (move or copy) and delete. **Auto-Organize** rebuilds the active library by website (names and colors are replaced, ages are kept) |
+| **Stale Tabs** | Collections older than 30 / 90 / 180 / 365 days: archive, bundle the selected small ones into an Archive group, delete, or export as Markdown |
 
 ---
 
-## 11. Keyboard shortcuts (actual)
+## 11. Keyboard shortcuts
 
 | Context | Shortcut | Action |
 |---|---|---|
-| Dashboard | ⌘/Ctrl + B, ⌘/Ctrl + \\ | Toggle sidebar |
-| Dashboard | ⌘/Ctrl + K | Focus search (Dashboard, Archive, Recently Closed) |
-| Dashboard search | Esc | Clear search |
-| Card rename | Enter | Save name |
-| Inspector | ⌘/Ctrl + F, Esc, ↑/↓, Space, Enter, ⌘/Ctrl + Z, Delete/Backspace | See §5 |
-
-These are in-page handlers. There is no `chrome.commands` entry, so nothing works while the TwoTab dashboard is not focused.
+| Anywhere in Chrome | Alt+Shift+W / Alt+Shift+E / Alt+Shift+S (default, rebindable) | Save window / all windows / active tab |
+| Dashboard | ⌘/Ctrl+B, ⌘/Ctrl+\\ | Toggle sidebar |
+| Dashboard | ⌘/Ctrl+K | Focus search (Dashboard, Archive, Recently Closed) |
+| Search box | Esc | Clear |
+| Card rename | Enter / Esc | Save / cancel |
+| Inspector | See §5 | |
 
 ---
 
 ## 12. Intelligent Grouping (local AI)
 
-**Group Intelligently** in the dashboard header reorganises **all active groups** into topic-based groups:
+**Group Intelligently** reorganises **all active groups** by topic:
 
-1. **First run:** a consent dialog explains that the ~90 MB `Xenova/all-MiniLM-L6-v2` model will be downloaded.
-2. **Analysis:** tabs are normalised, embedded locally in a Web Worker, and clustered (complete linkage, cosine ≥ 0.70) on your machine.
-3. **Preview:** shows the proposed groups. You can rename, recolor, exclude tabs, dissolve groups, move ungrouped tabs, change granularity (Broad / Balanced / Focused), or re-scan.
-4. **Apply:**
-   - A rolling snapshot is taken first.
-   - All active groups are replaced by the proposed groups, plus an `Ungrouped Tabs` group.
-   - The original names, colors and dates are discarded; the archive is untouched.
-   - There is no Undo button. Recover from Settings → Rolling Backups.
+1. **First use:** a consent dialog explains the ~90 MB download of `Xenova/all-MiniLM-L6-v2` from huggingface.co.
+2. **Analysis:** tabs are embedded on your device in a Web Worker and clustered. Tab data never leaves the device. A run that stops responding fails after 2 minutes instead of hanging.
+3. **Preview:**
+   - rename or recolor groups;
+   - exclude tabs;
+   - dissolve groups;
+   - move ungrouped tabs;
+   - change granularity;
+   - re-scan.
 
-Results are cached for 24 h while your tabs are unchanged. Full pipeline: [semantic_grouping.md](semantic_grouping.md).
+   Ungrouped tabs become an `Ungrouped Tabs` group.
+4. **Apply:** a snapshot is taken first. If your tabs changed since the scan, nothing is changed and you are offered a re-scan. After applying, a toast offers **Undo**.
+
+Results are cached on this device for 24 h. You can remove the model in Settings. Full details are in [semantic_grouping.md](semantic_grouping.md).
 
 ---
 
@@ -309,10 +287,8 @@ The **Help** view is a searchable knowledge base with:
 
 - 7 categories
 - 16 guides
-- a keyboard-shortcut table
-- context-menu cards
+- the keyboard shortcuts
+- the context menus
 - 13 FAQs
 
-Its content is static, in `src/components/help/helpData.ts`.
-
-> ⚠️ Several Help Center statements are out of date with the code: the save shortcuts, the theme count, the lazy-load default and its setting, lock/notes features, settings section names, "Quick Links", and the privacy claims. The list is in [known_issues.md](known_issues.md#help-center-content-drift).
+The content lives in `src/components/help/helpData.ts`. Keep it in sync with behaviour changes. The Core Workflows card shows your live save shortcut.
