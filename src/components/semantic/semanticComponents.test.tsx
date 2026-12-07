@@ -3,9 +3,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ConsentDialog } from './ConsentDialog';
 import { ProgressDialog } from './ProgressDialog';
 import { GroupingPreviewDialog } from './GroupingPreviewDialog';
-import { CohesionRing } from './CohesionRing';
-import { VectorSpectrum } from './VectorSpectrum';
-import { SemanticConstellation } from './SemanticConstellation';
 import type { ClusterGroup } from '@/lib/semantic';
 import type { Tab } from '@/lib/storage';
 
@@ -559,105 +556,6 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       expect(screen.queryByText('Django REST Framework')).toBeNull();
       // Match summary in card footer
       expect(screen.getByText('1 of 2 tabs match')).toBeDefined();
-    });
-  });
-
-  describe('<CohesionRing />', () => {
-    it('renders circular activity ring with accurate percentage label', () => {
-      const { container } = render(<CohesionRing score={0.88} size={36} showLabel={true} />);
-      expect(screen.getByText('88% Cohesion')).toBeDefined();
-      const circle = container.querySelector('circle.stroke-emerald-500');
-      expect(circle).toBeDefined();
-    });
-  });
-
-  describe('<VectorSpectrum />', () => {
-    it('renders 12 energy bars for a given latent embedding', () => {
-      const dummyVec = new Float32Array(384);
-      for (let i = 0; i < 384; i++) dummyVec[i] = Math.sin(i * 0.1);
-
-      const { container } = render(<VectorSpectrum embedding={dummyVec} color="blue" height={16} />);
-      const bars = container.querySelectorAll('span.w-\\[3px\\]');
-      expect(bars.length).toBe(12);
-    });
-  });
-
-  describe('<SemanticConstellation />', () => {
-    it('renders star map with projected points, connection lines, and handles cluster selection', () => {
-      const handleSelect = vi.fn();
-      const mockPoints = [
-        {
-          id: 'pt-1',
-          tab: { title: 'React Hooks Guide', url: 'https://react.dev/reference/react' },
-          x: 0.3,
-          y: 0.4,
-          clusterId: 'c-react',
-          clusterName: 'React Documentation',
-          clusterColor: 'cyan' as const,
-          coherence: 0.92,
-        },
-        {
-          id: 'pt-2',
-          tab: { title: 'React useEffect', url: 'https://react.dev/reference/react/useEffect' },
-          x: 0.35,
-          y: 0.45,
-          clusterId: 'c-react',
-          clusterName: 'React Documentation',
-          clusterColor: 'cyan' as const,
-          coherence: 0.92,
-        },
-      ];
-
-      const { container } = render(
-        <SemanticConstellation
-          points={mockPoints}
-          selectedClusterId={null}
-          onSelectCluster={handleSelect}
-        />
-      );
-
-      expect(screen.getByText('Semantic Constellation Map')).toBeDefined();
-      expect(screen.getByText('2 nodes')).toBeDefined();
-
-      // Check SVG nodes rendered
-      const circles = container.querySelectorAll('circle');
-      expect(circles.length).toBeGreaterThan(0);
-
-      // Check line connecting nodes to centroid in canvas SVG
-      const canvasSvg = container.querySelector('svg[viewBox="0 0 800 560"]');
-      const lines = canvasSvg?.querySelectorAll('line');
-      expect(lines?.length).toBe(2);
-
-      // Click legend item or centroid to select cluster
-      const clusterLabels = screen.getAllByText('React Documentation');
-      expect(clusterLabels.length).toBeGreaterThan(0);
-      fireEvent.click(clusterLabels[0]);
-      expect(handleSelect).toHaveBeenCalledWith('c-react');
-    });
-
-    it('handles interactive zoom in and zoom out controls cleanly', () => {
-      render(
-        <SemanticConstellation
-          points={[
-            {
-              id: 'p1',
-              tab: { title: 'Node 1', url: 'https://example.com/1' },
-              x: 0.4,
-              y: 0.4,
-            },
-          ]}
-        />
-      );
-
-      const zoomInBtn = screen.getByTitle('Zoom in');
-      const zoomOutBtn = screen.getByTitle('Zoom out');
-
-      expect(screen.getByText('100%')).toBeDefined();
-      fireEvent.click(zoomInBtn);
-      expect(screen.getByText('125%')).toBeDefined();
-
-      fireEvent.click(zoomOutBtn);
-      expect(screen.getByText('100%')).toBeDefined();
     });
   });
 

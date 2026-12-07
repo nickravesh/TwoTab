@@ -10,7 +10,7 @@
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
   [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
   [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)
-  [![Tests](https://img.shields.io/badge/tests-936%20passed-brightgreen.svg)](vitest.config.ts)
+  [![Tests](https://img.shields.io/badge/tests-923%20passed-brightgreen.svg)](vitest.config.ts)
   [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
   [![Privacy](https://img.shields.io/badge/privacy-local--first-orange.svg)](#-privacy--offline-guarantee)
 
@@ -137,7 +137,7 @@ TwoTab/
 │   └── workers/                # Transformers.js embedding worker
 ├── tests/e2e/semantic/         # Semantic harness and real-world evaluation suites
 ├── package.json
-├── vitest.config.ts            # Vitest + happy-dom (50 files / 936 tests)
+├── vitest.config.ts            # Vitest + happy-dom (49 files / 923 tests)
 └── wxt.config.ts               # WXT config and Manifest V3 definition
 ```
 

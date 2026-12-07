@@ -275,12 +275,11 @@ The code comments describe this persistence accurately.
 
 ## 10. Unused but shipped code
 
-These components and functions are implemented and tested, but **not rendered or called** in production:
+One function is implemented and tested but **not called** in production:
 
-- `SemanticConstellation`, `VectorSpectrum`, `CohesionRing`
-- `projectEmbeddingsTo2D`: deterministic 2-D PCA via power iteration, plus force-based collision relaxation
-- `computeVectorSpectrum`
-- `computeSimilarityMatrix`
+- `computeSimilarityMatrix` (`similarity.ts`)
+
+The unused visualisations (`SemanticConstellation`, `VectorSpectrum`, `CohesionRing`) and their 2-D projection helpers (`projection.ts`) have been removed.
 
 (`rollbackReorganization` is now used by the Undo action.)
 
@@ -291,7 +290,7 @@ These components and functions are implemented and tested, but **not rendered or
 | Suite | Exercises production code? |
 |---|---|
 | `src/lib/semantic/*.test.ts` | Yes: unit tests per module (the provider is tested with an injected engine; the worker itself is untested) |
-| `src/components/semantic/semanticComponents.test.tsx` | Yes: mounts the dialogs and the unused visualisations |
+| `src/components/semantic/semanticComponents.test.tsx` | Yes: mounts the Consent, Progress and Preview dialogs |
 | `tests/e2e/semantic/tier1_features/*`, `tier2_boundaries/*`, `harness.test.ts` | **Mostly no.** Most test a reference implementation in `harness/oracle.ts`, an in-file mock provider, or storage helpers. Exceptions: `f28_real_world_clustering_quality.test.ts` calls production `clusterTabs` with synthetic angle vectors, and `f16_f17_f18_f19_ux_logging.test.tsx` renders the real Consent and Progress dialogs and checks the source code |
 | `tests/e2e/semantic/real_world_corpus_runner.test.ts` | Yes: production `clusterTabs` on an inline ~40-tab corpus with synthetic vectors. Asserts exact group names |
 | `tests/e2e/semantic/real_world_export_eval.test.ts` | Yes, end to end with **real** embeddings (details below) |

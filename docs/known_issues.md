@@ -32,13 +32,12 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
 | 2 | 🟡 | **Semantic clustering is O(N³) in the worst case and runs on the dashboard's main thread**, with no cap on tab count | Lance-Williams updates made it roughly 2.4× faster (7.3 s → 3.1 s on a 1,679-tab corpus). Moving clustering to the worker would remove UI jank on very large libraries |
 | 3 | 🟡 | **Most tier-1/tier-2 semantic "e2e" suites test a reference implementation** (`tests/e2e/semantic/harness/oracle.ts`) or in-file mocks, not production code | The tautological f16–f19 suite was rewritten. Production behaviour is covered by `src/lib/semantic/*.test.ts`, f28, and the corpus/export runners |
-| 4 | 🟡 | **Unused semantic visualisations ship in the source**: `SemanticConstellation`, `VectorSpectrum`, `CohesionRing`, `projection.ts` | They are tested but not rendered. Remove them, or wire them into the preview; this is a product decision |
-| 5 | 🟡 | **Naming heuristics are tuned to the author's own export** (brand lists, Persian prefixes, game titles) | Naming quality on other libraries is unvalidated |
-| 6 | 🟡 | **Link Health broadcasts the full results map on every progress tick** (O(n²) messaging), and a HEAD timeout is not retried with GET | Performance only |
-| 7 | 🟡 | **Single-item deletes inside the Tools run without confirmation** | Every one is snapshot-protected (Settings → Rolling Backups) |
-| 8 | 🟡 | **About 80 raw palette classes remain** (blue/purple/orange…), mostly in Link Health, Stale Tabs, Duplicates and `VectorSpectrum` | The status colours (emerald/amber/rose) were moved to tokens. The rest are category accents and could get their own tokens |
-| 9 | 🟡 | **The Help Center shortcut table shows the default capture keys**, not the user's live bindings | Only the Core Workflows card and the save menus read `chrome.commands` live |
-| 10 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
+| 4 | 🟡 | **Naming heuristics are tuned to the author's own export** (brand lists, Persian prefixes, game titles) | Naming quality on other libraries is unvalidated |
+| 5 | 🟡 | **Link Health broadcasts the full results map on every progress tick** (O(n²) messaging), and a HEAD timeout is not retried with GET | Performance only |
+| 6 | 🟡 | **Single-item deletes inside the Tools run without confirmation** | Every one is snapshot-protected (Settings → Rolling Backups) |
+| 7 | 🟡 | **About 65 raw palette classes remain** (blue/purple/orange…), in Link Health, Stale Tabs and Duplicates | The status colours (emerald/amber/rose) were moved to tokens. The rest are category accents and could get their own tokens |
+| 8 | 🟡 | **The Help Center shortcut table shows the default capture keys**, not the user's live bindings | Only the Core Workflows card and the save menus read `chrome.commands` live |
+| 9 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
 
 ### By design (documented, not bugs)
 
@@ -135,6 +134,7 @@ An independent review of the full branch diff found four defects in the new code
 | Selected/expanded state was not exposed | `menuitemradio`/`aria-checked`, `aria-pressed` and `aria-expanded` added. The Tools switcher is a `tablist` |
 | `shadow-xs`/`shadow-2xs`/`ease-out-apple` generated no CSS; `@tailwindcss/postcss` was unused | Defined in the Tailwind config; the package was removed |
 | Unused code and imports | `noUnusedLocals` enforced; about 80 unused symbols removed; dead CSS, handler and branches removed |
+| Semantic visualisations (`SemanticConstellation`, `VectorSpectrum`, `CohesionRing`, `projection.ts`) were tested but never rendered | Removed with their tests |
 | The colour palette was duplicated 5+ times | `src/lib/colors.ts` |
 | Raw emerald/amber/rose classes | Replaced by the `success`/`warning`/`destructive` tokens |
 | `web_accessible_resources: ort/*` exposed to every site; `sessions` permission unused | Both removed |

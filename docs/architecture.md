@@ -88,7 +88,7 @@ src/
 │   ├── ui/                        shadcn primitives
 │   ├── TabGroupInspectorModal.tsx Per-group workspace (accessible dialog, FLIP animation)
 │   ├── help/                      Help Center view + content (helpData.ts)
-│   ├── semantic/                  Consent / Progress / Preview dialogs (+ unused visualisations)
+│   ├── semantic/                  Consent / Progress / Preview dialogs
 │   └── tools/                     ToolsView + Link Health, Duplicates, Domain Sorter, Stale Tabs
 ├── entrypoints/                   background, popup, tabs (dashboard), dormant, __tests__
 ├── hooks/
@@ -100,7 +100,7 @@ src/
 │   ├── colors.ts                  The single group colour palette
 │   ├── theme.ts                   Theme registry and persistence
 │   ├── deduplication.ts · domainOrganizer.ts · linkHealth.ts · staleTabs.ts   Tool engines
-│   ├── semantic/                  Normalisation, provider, clustering, naming, projection, scan cache, reorganiser
+│   ├── semantic/                  Normalisation, provider, clustering, naming, scan cache, reorganiser
 │   ├── utils.ts · version.ts
 └── workers/embedding.worker.ts
 
