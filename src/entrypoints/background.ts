@@ -4,7 +4,6 @@ import {
   runHealthCheck,
   createRollingBackup,
   getUserPreferences,
-  safeStorageSet,
   unwrapDormantUrl,
   unwrapDormantTitle,
   appendTabGroup,
@@ -19,9 +18,46 @@ import {
   type LinkHealthScanState,
 } from '@/lib/linkHealth';
 
+/** Keyboard command ids declared in wxt.config.ts (manifest `commands`). */
+export const SAVE_COMMANDS = {
+  saveWindow: 'save-window',
+  saveAllWindows: 'save-all-windows',
+  saveActiveTab: 'save-active-tab',
+} as const;
+
+const INTERNAL_URL_PREFIXES = ['chrome-extension://', 'chrome://', 'about:', 'edge:', 'data:'];
+
+function isInternalUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return INTERNAL_URL_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function truncateGroupName(title: string | undefined, fallback: string): string {
+  if (!title) return fallback;
+  return title.length > 35 ? `${title.slice(0, 35)}...` : title;
+}
+
 export default defineBackground(() => {
   const getStorageSession = () => chrome.storage.session || chrome.storage.local;
   let activeHealthScanController: HealthScanController | null = null;
+
+  /**
+   * Tabs that TwoTab itself closes after saving them. Their removal must not
+   * be recorded in "Recently Closed" (they are already in the saved group).
+   */
+  const tabsClosedBySave = new Set<number>();
+
+  async function closeSavedTabs(tabIds: number[]): Promise<void> {
+    const ids = tabIds.filter((id) => id !== undefined && id !== chrome.tabs.TAB_ID_NONE);
+    if (ids.length === 0) return;
+    ids.forEach((id) => tabsClosedBySave.add(id));
+    try {
+      await chrome.tabs.remove(ids);
+    } catch (e) {
+      ids.forEach((id) => tabsClosedBySave.delete(id));
+      throw e;
+    }
+  }
 
   function showActionBadge(text: string, color: string, durationMs = 2500) {
     if (typeof chrome === 'undefined' || !chrome.action) return;
@@ -57,7 +93,29 @@ export default defineBackground(() => {
 
     // 5. Set up rolling backup alarm (every 6 hours)
     chrome.alarms.create('autoBackup', { periodInMinutes: 360 });
+
+    // 6. A fresh service worker has no running scan: clear a stale "scanning"
+    //    flag left behind if the previous worker was terminated mid-scan.
+    await recoverInterruptedLinkHealthScan();
   };
+
+  async function recoverInterruptedLinkHealthScan() {
+    try {
+      const state = await getLinkHealthScanState();
+      if (!activeHealthScanController && (state.isScanning || state.isWaitingForNetwork)) {
+        await saveLinkHealthScanState({
+          ...state,
+          isScanning: false,
+          isPaused: false,
+          isWaitingForNetwork: false,
+          velocity: 0,
+          lastUpdated: new Date().toISOString(),
+        });
+      }
+    } catch (e) {
+      console.warn('[TwoTab] Could not recover link health scan state:', e);
+    }
+  }
 
   onStartup();
 
@@ -187,6 +245,29 @@ export default defineBackground(() => {
   });
 
   // ==========================================================================
+  // Keyboard Commands (chrome.commands) — rebindable at chrome://extensions/shortcuts
+  // ==========================================================================
+
+  chrome.commands?.onCommand.addListener(async (command) => {
+    try {
+      let res: { status: string; count?: number } | undefined;
+      if (command === SAVE_COMMANDS.saveWindow) res = await saveCurrentWindowTabs();
+      else if (command === SAVE_COMMANDS.saveAllWindows) res = await saveAllWindowsTabs();
+      else if (command === SAVE_COMMANDS.saveActiveTab) res = await saveActiveTab();
+      else return;
+
+      if (res.status === 'success') {
+        showActionBadge(res.count === 1 ? '✓' : `${res.count}`, '#10b981');
+      } else {
+        showActionBadge('!', '#f59e0b');
+      }
+    } catch (e) {
+      console.error('[TwoTab] Error handling keyboard command:', e);
+      showActionBadge('!', '#f59e0b');
+    }
+  });
+
+  // ==========================================================================
   // Rolling Backup Alarm Handler
   // ==========================================================================
 
@@ -258,16 +339,7 @@ export default defineBackground(() => {
     if (tab.pinned && protectPinned) return null;
 
     const realUrl = unwrapDormantUrl(tab.url);
-    const lower = realUrl.toLowerCase();
-    if (
-      lower.startsWith('chrome-extension://') ||
-      lower.startsWith('chrome://') ||
-      lower.startsWith('about:') ||
-      lower.startsWith('edge:') ||
-      lower.startsWith('data:')
-    ) {
-      return null;
-    }
+    if (isInternalUrl(realUrl)) return null;
 
     const realTitle = unwrapDormantTitle(tab.title, tab.url) || realUrl;
     return { url: realUrl, title: realTitle };
@@ -284,20 +356,14 @@ export default defineBackground(() => {
       const cached = sessionData[key] as { url?: string; title?: string } | undefined;
       await getStorageSession().remove(key);
 
+      // Closed by TwoTab after saving: already preserved in a saved group.
+      if (tabsClosedBySave.delete(tabId)) return;
+
       if (!cached || !cached.url) return;
 
       const realUrl = unwrapDormantUrl(cached.url);
-      const lower = realUrl.toLowerCase();
       // Protocol filter: exclude internal system pages ONLY
-      if (
-        lower.startsWith('chrome-extension://') ||
-        lower.startsWith('chrome://') ||
-        lower.startsWith('about:') ||
-        lower.startsWith('edge:') ||
-        lower.startsWith('data:')
-      ) {
-        return;
-      }
+      if (isInternalUrl(realUrl)) return;
 
       const newItem = {
         id: `closed_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
@@ -399,6 +465,7 @@ export default defineBackground(() => {
           controller.scan(
             checkableTabs,
             (progress, currentRes, allResults) => {
+              if (activeHealthScanController !== controller) return;
               const scanState: LinkHealthScanState = {
                 isScanning: progress.isScanning,
                 isPaused: progress.isPaused,
@@ -433,7 +500,12 @@ export default defineBackground(() => {
               } catch (_) {}
             },
             { forceRefresh }
-          ).then(async (finalResults) => {
+          ).catch((e) => {
+            console.error('[TwoTab] Link health scan failed:', e);
+            return {} as Awaited<ReturnType<HealthScanController['scan']>>;
+          }).then(async (finalResults) => {
+            // A newer scan replaced this one: it owns the state and broadcasts.
+            if (activeHealthScanController !== controller) return;
             const finalState: LinkHealthScanState = {
               isScanning: false,
               isPaused: false,
@@ -449,7 +521,7 @@ export default defineBackground(() => {
               lastUpdated: new Date().toISOString(),
             };
             await saveLinkHealthScanState(finalState);
-            activeHealthScanController = null;
+            if (activeHealthScanController === controller) activeHealthScanController = null;
 
             try {
               chrome.runtime.sendMessage(
@@ -532,33 +604,18 @@ export default defineBackground(() => {
   }
 
   async function saveActiveTab() {
-    const prefs = await getUserPreferences();
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!activeTab || !activeTab.url) {
       return { status: 'no_tabs', reason: 'No active tab found' };
     }
-    const eligible = extractEligibleTab(activeTab, prefs.protectPinnedTabs);
-    if (!eligible) {
-      return { status: 'no_tabs', reason: activeTab.pinned && prefs.protectPinnedTabs ? 'Active tab is pinned and protected' : 'System pages cannot be saved' };
+    const prefs = await getUserPreferences();
+    if (!extractEligibleTab(activeTab, prefs.protectPinnedTabs)) {
+      return {
+        status: 'no_tabs',
+        reason: activeTab.pinned && prefs.protectPinnedTabs ? 'Active tab is pinned and protected' : 'System pages cannot be saved',
+      };
     }
-
-    const newGroup = {
-      id: Date.now() + Math.floor(Math.random() * 1000),
-      date: new Date().toISOString(),
-      name: eligible.title ? (eligible.title.length > 35 ? `${eligible.title.slice(0, 35)}...` : eligible.title) : 'Saved Tab',
-      tabs: [{ title: eligible.title, url: eligible.url }]
-    };
-    await appendTabGroup(newGroup);
-
-    if (activeTab.id !== undefined) {
-      const windowTabs = await chrome.tabs.query({ currentWindow: true });
-      if (windowTabs.length <= 1) {
-        await chrome.tabs.create({ url: 'chrome://newtab' });
-      }
-      await chrome.tabs.remove(activeTab.id);
-    }
-
-    return { status: 'success', count: 1 };
+    return saveSpecificTabs([activeTab], true);
   }
 
   async function saveAllWindowsTabs() {
@@ -587,13 +644,21 @@ export default defineBackground(() => {
     return { status: 'success', count: totalSaved };
   }
 
+  /**
+   * Saves the eligible tabs of one window as a "Window Group" and closes
+   * exactly those tabs. Protected pinned tabs and internal pages (chrome://,
+   * the TwoTab dashboard, ...) are neither saved nor closed. A New Tab page is
+   * opened first when nothing would remain in the window.
+   */
   async function processTabsForWindow(tabs: chrome.tabs.Tab[]) {
     const prefs = await getUserPreferences();
+    const savedTabs: chrome.tabs.Tab[] = [];
     const tabData: { title: string; url: string }[] = [];
 
     tabs.forEach((tab) => {
       const eligible = extractEligibleTab(tab, prefs.protectPinnedTabs);
       if (eligible) {
+        savedTabs.push(tab);
         tabData.push(eligible);
       }
     });
@@ -602,37 +667,37 @@ export default defineBackground(() => {
       return { status: 'no_tabs', reason: 'No eligible tabs in this window (all tabs are pinned or system pages)' };
     }
 
-    const windowId = tabs[0].windowId;
-
-    const newGroup = {
+    await appendTabGroup({
       id: Date.now() + Math.floor(Math.random() * 1000),
       date: new Date().toISOString(),
-      name: `Window Group`,
-      tabs: tabData
-    };
-    await appendTabGroup(newGroup);
+      name: 'Window Group',
+      tabs: tabData,
+    });
 
-    // Open a new blank tab in the window first
-    await chrome.tabs.create({ url: 'chrome://newtab', windowId });
-
-    // Close tabs (respecting protectPinnedTabs)
-    const tabIds = tabs
-      .filter(tab => !(tab.pinned && prefs.protectPinnedTabs))
-      .map(tab => tab.id)
-      .filter(id => id !== undefined && id !== chrome.tabs.TAB_ID_NONE);
-
-    await chrome.tabs.remove(tabIds as number[]);
+    const idsToClose = savedTabs.map((t) => t.id).filter((id): id is number => id !== undefined);
+    const remaining = tabs.filter((t) => t.id === undefined || !idsToClose.includes(t.id));
+    if (remaining.length === 0) {
+      await chrome.tabs.create({ url: 'chrome://newtab', windowId: tabs[0].windowId });
+    }
+    await closeSavedTabs(idsToClose);
 
     return { status: 'success', count: tabData.length };
   }
 
+  /**
+   * Saves the given tabs as one group. When `closeTabs` is set, closes the
+   * tabs that were saved (never protected pinned tabs or internal pages) and
+   * keeps the window open with a New Tab page if it would otherwise close.
+   */
   async function saveSpecificTabs(tabsToSave: chrome.tabs.Tab[], closeTabs: boolean = true) {
     const prefs = await getUserPreferences();
+    const savedTabs: chrome.tabs.Tab[] = [];
     const validTabs: { title: string; url: string }[] = [];
 
     tabsToSave.forEach((tab) => {
       const eligible = extractEligibleTab(tab, prefs.protectPinnedTabs);
       if (eligible) {
+        savedTabs.push(tab);
         validTabs.push(eligible);
       }
     });
@@ -642,32 +707,28 @@ export default defineBackground(() => {
     }
 
     const groupName = validTabs.length === 1
-      ? (validTabs[0].title ? (validTabs[0].title.length > 35 ? `${validTabs[0].title.slice(0, 35)}...` : validTabs[0].title) : 'Saved Tab')
+      ? truncateGroupName(validTabs[0].title, 'Saved Tab')
       : `Selected Tabs (${validTabs.length})`;
 
-    const newGroup = {
+    await appendTabGroup({
       id: Date.now() + Math.floor(Math.random() * 1000),
       date: new Date().toISOString(),
       name: groupName,
       tabs: validTabs,
-    };
-
-    await appendTabGroup(newGroup);
+    });
 
     if (closeTabs) {
-      const tabIds = tabsToSave
-        .filter(t => t.id !== undefined && !(t.pinned && prefs.protectPinnedTabs))
-        .map(t => t.id as number);
-
+      const tabIds = savedTabs.map((t) => t.id).filter((id): id is number => id !== undefined);
       if (tabIds.length > 0) {
-        if (tabsToSave[0]?.windowId !== undefined) {
-          const windowTabs = await chrome.tabs.query({ windowId: tabsToSave[0].windowId });
+        const windowId = savedTabs[0]?.windowId;
+        if (windowId !== undefined) {
+          const windowTabs = await chrome.tabs.query({ windowId });
           const remaining = windowTabs.filter(t => t.id !== undefined && !tabIds.includes(t.id));
           if (remaining.length === 0) {
-            await chrome.tabs.create({ url: 'chrome://newtab', windowId: tabsToSave[0].windowId });
+            await chrome.tabs.create({ url: 'chrome://newtab', windowId });
           }
         }
-        await chrome.tabs.remove(tabIds);
+        await closeSavedTabs(tabIds);
       }
     }
 

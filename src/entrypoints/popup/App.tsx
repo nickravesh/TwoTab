@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   getGroups,
-  saveGroups,
   deleteGroup,
   getRelativeTime,
   type TabGroup,
@@ -46,6 +45,7 @@ import {
   Palette,
 } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
+import { useCommandShortcuts } from '@/hooks/useCommandShortcuts';
 import { THEME_PALETTES } from '@/lib/theme';
 import { Separator } from '@/components/ui/separator';
 
@@ -105,6 +105,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 
 function PopupContent() {
   const { themeMode, resolvedTheme, setThemeMode } = useTheme();
+  const shortcuts = useCommandShortcuts();
   const [groups, setGroups] = useState<TabGroup[]>([]);
   const [userPreferences, setUserPreferencesState] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const [isSaving, setIsSaving] = useState(false);
@@ -146,103 +147,58 @@ function PopupContent() {
     chrome.tabs.create({ url: chrome.runtime.getURL('tabs.html') });
   };
 
-  const handleSaveCurrentTab = async () => {
-    setIsSaving(true);
-    try {
-      const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!activeTab || !activeTab.url) {
-        showMessage('No active tab found', 'error');
-        return;
-      }
-
-      const domain = getSafeDomain(activeTab.url);
-      if (!domain) {
-        showMessage('System pages cannot be saved', 'error');
-        return;
-      }
-
-      const currentGroups = await getGroups();
-      const newGroup: TabGroup = {
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        date: new Date().toISOString(),
-        name: activeTab.title ? (activeTab.title.length > 32 ? `${activeTab.title.slice(0, 32)}...` : activeTab.title) : 'Single Tab',
-        tabs: [{ title: activeTab.title || activeTab.url, url: activeTab.url }],
-      };
-
-      await saveGroups([newGroup, ...currentGroups]);
-
-      // If active tab exists, close it after saving (open newtab if single tab in window)
-      if (activeTab.id !== undefined) {
-        const windowTabs = await chrome.tabs.query({ currentWindow: true });
-        if (windowTabs.length <= 1) {
-          await chrome.tabs.create({ url: 'chrome://newtab' });
-        }
-        await chrome.tabs.remove(activeTab.id);
-      }
-
-      showMessage('Active tab saved!');
-      await loadData();
-    } catch (e) {
-      console.error('Error saving current tab:', e);
-      showMessage('Failed to save active tab', 'error');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleSaveCurrentWindow = async () => {
+  /**
+   * All saves go through the background service worker so that one code path
+   * applies the eligibility rules (protected pinned tabs, internal pages,
+   * dormant-tab unwrapping) and closes only the tabs that were saved.
+   */
+  const sendSaveMessage = async (
+    action: 'saveActiveTab' | 'saveTabs' | 'saveAllWindows',
+    successText: (count: number) => string,
+    fallbackError: string
+  ) => {
     setIsSaving(true);
     try {
       await new Promise<void>((resolve, reject) => {
-        chrome.runtime.sendMessage({ action: 'saveTabs' }, (response) => {
+        chrome.runtime.sendMessage({ action }, (response) => {
           if (chrome.runtime.lastError) {
             reject(chrome.runtime.lastError);
           } else if (response && response.status === 'success') {
-            showMessage(`Saved ${response.count} ${response.count === 1 ? 'tab' : 'tabs'}!`);
+            showMessage(successText(response.count ?? 0));
             resolve();
           } else if (response && response.status === 'no_tabs') {
             showMessage(response.reason || 'No eligible tabs to save', 'error');
             resolve();
           } else {
-            reject(new Error(response?.message || 'Failed to save window tabs'));
+            reject(new Error(response?.message || fallbackError));
           }
         });
       });
       await loadData();
     } catch (e: any) {
-      console.error('Error saving window:', e);
-      showMessage(e?.message || 'Error saving window', 'error');
+      console.error(`[TwoTab Popup] ${action} failed:`, e);
+      showMessage(e?.message || fallbackError, 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleSaveAllWindows = async () => {
-    setIsSaving(true);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        chrome.runtime.sendMessage({ action: 'saveAllWindows' }, (response) => {
-          if (chrome.runtime.lastError) {
-            reject(chrome.runtime.lastError);
-          } else if (response && response.status === 'success') {
-            showMessage(`Saved ${response.count} ${response.count === 1 ? 'tab' : 'tabs'} across windows!`);
-            resolve();
-          } else if (response && response.status === 'no_tabs') {
-            showMessage(response.reason || 'No eligible tabs to save', 'error');
-            resolve();
-          } else {
-            reject(new Error(response?.message || 'Failed to save all windows'));
-          }
-        });
-      });
-      await loadData();
-    } catch (e: any) {
-      console.error('Error saving all windows:', e);
-      showMessage(e?.message || 'Error saving all windows', 'error');
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const handleSaveCurrentTab = () =>
+    sendSaveMessage('saveActiveTab', () => 'Active tab saved!', 'Failed to save active tab');
+
+  const handleSaveCurrentWindow = () =>
+    sendSaveMessage(
+      'saveTabs',
+      (count) => `Saved ${count} ${count === 1 ? 'tab' : 'tabs'}!`,
+      'Failed to save window tabs'
+    );
+
+  const handleSaveAllWindows = () =>
+    sendSaveMessage(
+      'saveAllWindows',
+      (count) => `Saved ${count} ${count === 1 ? 'tab' : 'tabs'} across windows!`,
+      'Failed to save all windows'
+    );
 
   const handleConfirmDelete = async () => {
     if (!deleteConfirm) return;
@@ -455,7 +411,9 @@ function PopupContent() {
                     <Bookmark className="w-3.5 h-3.5 text-primary" />
                     <span>Save Current Window</span>
                   </div>
-                  <kbd className="text-[9px] bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">⌘S</kbd>
+                  {shortcuts['save-window'] && (
+                    <kbd className="text-[9px] bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-window']}</kbd>
+                  )}
                 </DropdownMenuItem>
 
                 <DropdownMenuItem
@@ -466,7 +424,9 @@ function PopupContent() {
                     <Layers className="w-3.5 h-3.5 text-primary" />
                     <span>Save All Windows</span>
                   </div>
-                  <kbd className="text-[9px] bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">⌘⇧S</kbd>
+                  {shortcuts['save-all-windows'] && (
+                    <kbd className="text-[9px] bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-all-windows']}</kbd>
+                  )}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

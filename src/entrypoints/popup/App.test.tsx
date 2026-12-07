@@ -182,57 +182,40 @@ describe('<PopupApp /> Extension Popup Integration Suite', () => {
     expect(screen.getByText(/Save your active tab or window above to clear clutter/i)).toBeDefined();
   });
 
-  it('saves the active tab successfully and closes the tab', async () => {
+  it('saves the active tab through the background worker', async () => {
     render(<App />);
 
     const saveTabBtn = screen.getByRole('button', { name: /Save Tab/i });
     fireEvent.click(saveTabBtn);
 
-    // Toast appears
     expect(await screen.findByText('Active tab saved!')).toBeDefined();
-
-    // Active tab removed via chrome.tabs.remove
-    expect(mockChrome.tabs.remove).toHaveBeenCalledWith(42);
-
-    // Newly saved tab appears in recent stashes
-    await waitFor(() => {
-      expect(mockStorageStore.tabGroups[0].name).toBe('Vite Next Gen Tooling');
-      expect(mockStorageStore.tabGroups[0].tabs[0].url).toBe('https://vite.dev/guide');
-    });
-  });
-
-  it('opens a new tab before closing active tab if window has only 1 tab', async () => {
-    mockWindowTabsQuery = [{ id: 42, title: 'Vite Next Gen Tooling', url: 'https://vite.dev/guide' }];
-    render(<App />);
-
-    const saveTabBtn = screen.getByRole('button', { name: /Save Tab/i });
-    fireEvent.click(saveTabBtn);
-
-    await waitFor(() => {
-      expect(mockChrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://newtab' });
-      expect(mockChrome.tabs.remove).toHaveBeenCalledWith(42);
-    });
-  });
-
-  it('rejects saving browser system internal URLs (chrome://) with warning toast', async () => {
-    mockActiveTabQuery = [{ id: 50, title: 'Extensions', url: 'chrome://extensions', active: true }];
-    render(<App />);
-
-    const saveTabBtn = screen.getByRole('button', { name: /Save Tab/i });
-    fireEvent.click(saveTabBtn);
-
-    expect(await screen.findByText('System pages cannot be saved')).toBeDefined();
+    expect(mockChrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveActiveTab' }, expect.any(Function));
+    // The popup no longer writes storage or closes tabs itself
     expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
   });
 
-  it('handles missing active tab gracefully', async () => {
-    mockActiveTabQuery = [];
+  it('shows the background reason when the active tab cannot be saved', async () => {
+    mockChrome.runtime.sendMessage.mockImplementationOnce((_msg: any, cb: (res: any) => void) => {
+      cb({ status: 'no_tabs', reason: 'System pages cannot be saved' });
+      return Promise.resolve();
+    });
     render(<App />);
 
-    const saveTabBtn = screen.getByRole('button', { name: /Save Tab/i });
-    fireEvent.click(saveTabBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
 
-    expect(await screen.findByText('No active tab found')).toBeDefined();
+    expect(await screen.findByText('System pages cannot be saved')).toBeDefined();
+  });
+
+  it('shows an error toast when the background reports a failure', async () => {
+    mockChrome.runtime.sendMessage.mockImplementationOnce((_msg: any, cb: (res: any) => void) => {
+      cb({ status: 'error', message: 'Storage write failed' });
+      return Promise.resolve();
+    });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
+
+    expect(await screen.findByText('Storage write failed')).toBeDefined();
   });
 
   it('saves current window via background message and reloads collections', async () => {
