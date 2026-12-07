@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { setupMockChromeStorage, MockLocalStorage } from '../harness/mockStorage';
 import {
   createRollingBackup,
+  MAX_BACKUP_SNAPSHOTS,
   restoreFromRollingBackup,
   getRollingBackupSnapshots,
   safeStorageSet,
@@ -79,8 +80,8 @@ describe('Tier 2 Boundary: Storage Safety & Backups (B05)', () => {
     expect(mockStorage.getTabGroups().length).toBe(3);
   });
 
-  it('B5.3 snapshot saturation: enforces FIFO retention limit of 5 snapshots across 10 creations', async () => {
-    for (let i = 0; i < 10; i++) {
+  it('B5.3 snapshot saturation: enforces FIFO retention limit of MAX_BACKUP_SNAPSHOTS across 15 creations', async () => {
+    for (let i = 0; i < 15; i++) {
       // Mutate slightly to bypass duplicate detection
       await chrome.storage.local.set({
         tabGroups: [
@@ -97,7 +98,9 @@ describe('Tier 2 Boundary: Storage Safety & Backups (B05)', () => {
     }
 
     const snapshots = await getRollingBackupSnapshots();
-    expect(snapshots.length).toBe(5);
+    expect(snapshots.length).toBe(MAX_BACKUP_SNAPSHOTS);
+    // FIFO: the newest snapshot holds the last mutation
+    expect((snapshots[0].data.tabGroups as any[])[0].name).toBe('Group 14');
   });
 
   it('B5.4 skips snapshot creation when library is empty and force = false', async () => {

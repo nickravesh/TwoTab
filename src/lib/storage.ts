@@ -2,11 +2,16 @@
 // TwoTab Storage Engine — Reliability-Hardened Architecture
 // =============================================================================
 // Features:
-//   - StorageQueue mutex: Serializes all write operations to prevent races
-//   - safeStorageSet: Wraps chrome.storage.local.set with error detection
-//   - Atomic multi-key writes: archiveGroup/unarchiveGroup write both keys atomically
+//   - StorageQueue: serialises read-modify-write operations within a context
+//     and, through the Web Locks API, across popup / dashboard / service worker
+//   - safeStorageSet: wraps chrome.storage.local.set with error detection
+//   - Group edits work on active AND archived groups (mutateGroupById)
+//   - Atomic multi-key writes: archive/unarchive/restore write both lists at once
+//   - Rolling snapshots before destructive writes (imports, Clear All, tools)
 //   - Schema versioning: _schemaVersion tag with deterministic migration runner
 // =============================================================================
+
+import { parseTextImport, type TextImportFormat } from './importParsers';
 
 export const CURRENT_SCHEMA_VERSION = 1;
 
@@ -198,38 +203,52 @@ export async function setUserPreferences(prefs: Partial<UserPreferences>): Promi
 }
 
 // =============================================================================
-// Storage Write Queue — Mutex / Serialized Write Operations
+// Storage Write Queue — Cross-Context Mutex for Read-Modify-Write Operations
 // =============================================================================
-// Prevents read-modify-write race conditions when multiple UI contexts
-// (Dashboard tab, Popup, background worker) mutate the same storage keys.
+// The popup, the dashboard and the background service worker are separate
+// JavaScript contexts that all mutate the same chrome.storage.local keys.
+//
+// Two layers of serialisation are applied:
+//   1. An in-context promise chain, so operations from the same context run in
+//      submission order.
+//   2. The Web Locks API (`navigator.locks`), which is shared by every context
+//      of the extension origin (pages, workers and the service worker). This is
+//      what prevents a popup save from interleaving with a dashboard write.
+//
+// Where Web Locks are unavailable (unit tests, very old browsers) only the
+// in-context chain applies.
+//
+// IMPORTANT: never call `storageQueue.enqueue()` from inside an operation that
+// is already running in the queue — it would wait on itself and deadlock. Use
+// the `*Unlocked` helpers inside queued operations instead.
+
+export const STORAGE_LOCK_NAME = 'twotab-storage-write';
+
+interface LockManagerLike {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+function getLockManager(): LockManagerLike | null {
+  try {
+    const locks = (globalThis as { navigator?: { locks?: LockManagerLike } }).navigator?.locks;
+    return locks && typeof locks.request === 'function' ? locks : null;
+  } catch {
+    return null;
+  }
+}
 
 class StorageQueue {
-  private queue: Array<() => Promise<void>> = [];
-  private processing = false;
+  private tail: Promise<unknown> = Promise.resolve();
 
-  async enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
-      this.queue.push(async () => {
-        try {
-          resolve(await operation());
-        } catch (e) {
-          reject(e);
-        }
-      });
-      this.processNext();
-    });
-  }
-
-  private async processNext(): Promise<void> {
-    if (this.processing || this.queue.length === 0) return;
-    this.processing = true;
-    const op = this.queue.shift()!;
-    try {
-      await op();
-    } finally {
-      this.processing = false;
-      this.processNext();
-    }
+  enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const run = (): Promise<T> => {
+      const locks = getLockManager();
+      return locks ? locks.request(STORAGE_LOCK_NAME, operation) : operation();
+    };
+    const result = this.tail.then(run, run);
+    // Keep the chain alive even when an operation rejects.
+    this.tail = result.catch(() => undefined);
+    return result;
   }
 }
 
@@ -383,31 +402,114 @@ export async function clearRecentlyClosedItems(): Promise<void> {
 }
 
 // =============================================================================
-// Tab Groups (Active)
+// Tab Groups — Shared Helpers
 // =============================================================================
 
-export async function getGroups(): Promise<TabGroup[]> {
-  const data = await chrome.storage.local.get('tabGroups');
-  const raw = (data.tabGroups as TabGroup[]) || [];
-  return raw.map((g) => ({
+type GroupListKey = 'tabGroups' | 'archivedGroups';
+
+function normaliseGroupList(raw: unknown): TabGroup[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as TabGroup[]).map((g) => ({
     ...g,
     tabs: Array.isArray(g?.tabs) ? g.tabs : [],
   }));
 }
 
-export async function appendTabGroup(newGroup: TabGroup): Promise<void> {
+/**
+ * Returns a group id that does not collide with any id in `taken`.
+ * Ids are millisecond timestamps by convention; collisions are resolved by
+ * incrementing, which keeps them sortable and readable.
+ */
+export function generateUniqueGroupId(taken: Iterable<number>, seed: number = Date.now()): number {
+  const used = taken instanceof Set ? taken : new Set(taken);
+  let id = Math.floor(seed);
+  while (used.has(id)) id++;
+  return id;
+}
+
+/**
+ * Applies `mutate` to the group with `id`, wherever it lives (active list or
+ * archive), inside the storage queue. Empty groups are pruned when
+ * `pruneEmpty` is set. Returns `true` when a group was found and written.
+ */
+async function mutateGroupById(
+  id: number,
+  mutate: (group: TabGroup) => TabGroup,
+  options: { pruneEmpty?: boolean } = {}
+): Promise<boolean> {
   return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    await safeStorageSet({ tabGroups: [newGroup, ...groups] });
+    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+    for (const key of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
+      const list = normaliseGroupList(data[key]);
+      const index = list.findIndex((g) => g.id === id);
+      if (index === -1) continue;
+
+      const updated = mutate({ ...list[index], tabs: [...list[index].tabs] });
+      const next = [...list];
+      if (options.pruneEmpty && updated.tabs.length === 0) {
+        next.splice(index, 1);
+      } else {
+        next[index] = updated;
+      }
+      await safeStorageSet({ [key]: next });
+      return true;
+    }
+    return false;
   });
 }
 
+// =============================================================================
+// Tab Groups (Active)
+// =============================================================================
+
+export async function getGroups(): Promise<TabGroup[]> {
+  const data = await chrome.storage.local.get('tabGroups');
+  return normaliseGroupList(data.tabGroups);
+}
+
+/** Prepends a group to the active list, re-keying it if its id is taken. */
+export async function appendTabGroup(newGroup: TabGroup): Promise<TabGroup> {
+  return storageQueue.enqueue(async () => {
+    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+    const groups = normaliseGroupList(data.tabGroups);
+    const archived = normaliseGroupList(data.archivedGroups);
+    const taken = new Set([...groups, ...archived].map((g) => g.id));
+    const stored = taken.has(newGroup.id)
+      ? { ...newGroup, id: generateUniqueGroupId(taken, newGroup.id) }
+      : newGroup;
+    await safeStorageSet({ tabGroups: [stored, ...groups] });
+    return stored;
+  });
+}
+
+/**
+ * Overwrites the whole active list. Prefer `updateGroups()` for
+ * read-modify-write changes so the read happens inside the queue.
+ */
 export async function saveGroups(groups: TabGroup[]): Promise<void> {
   return storageQueue.enqueue(async () => {
     await safeStorageSet({ tabGroups: groups });
   });
 }
 
+/**
+ * Atomic read-modify-write of the active list: `transform` receives the
+ * current stored groups (read inside the queue) and returns the new list.
+ * Returning `null` leaves storage untouched.
+ */
+export async function updateGroups(
+  transform: (current: TabGroup[]) => TabGroup[] | null | Promise<TabGroup[] | null>
+): Promise<TabGroup[] | null> {
+  return storageQueue.enqueue(async () => {
+    const current = await getGroups();
+    const next = await transform(current);
+    if (next === null) return null;
+    await safeStorageSet({ tabGroups: next });
+    return next;
+  });
+}
+
+/** Removes a group from the active list only. */
 export async function deleteGroup(id: number): Promise<void> {
   return storageQueue.enqueue(async () => {
     const groups = await getGroups();
@@ -418,105 +520,114 @@ export async function deleteGroup(id: number): Promise<void> {
   });
 }
 
-export async function deleteTabFromGroup(groupId: number, tabUrl: string): Promise<void> {
+/** Removes a group from whichever list (active or archive) contains it. */
+export async function deleteGroupFromAnyList(id: number): Promise<boolean> {
   return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    let found = false;
-    const updatedGroups = groups.map(g => {
-      if (g.id === groupId) {
-        g.tabs = g.tabs.filter(t => t.url !== tabUrl);
-        found = true;
+    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+    for (const key of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
+      const list = normaliseGroupList(data[key]);
+      const next = list.filter((g) => g.id !== id);
+      if (next.length !== list.length) {
+        await safeStorageSet({ [key]: next });
+        return true;
       }
-      return g;
-    }).filter(g => g.tabs.length > 0);
-
-    if (found) {
-      await safeStorageSet({ tabGroups: updatedGroups });
     }
+    return false;
   });
+}
+
+/**
+ * Removes ONE tab from a group (active or archived). When `tabIndex` points at
+ * a tab with the same URL that exact tab is removed; otherwise the first tab
+ * with `tabUrl` is removed. Groups left empty are deleted.
+ */
+export async function deleteTabFromGroup(groupId: number, tabUrl: string, tabIndex?: number): Promise<void> {
+  await mutateGroupById(
+    groupId,
+    (group) => {
+      const index =
+        typeof tabIndex === 'number' && group.tabs[tabIndex]?.url === tabUrl
+          ? tabIndex
+          : group.tabs.findIndex((t) => t.url === tabUrl);
+      if (index === -1) return group;
+      const tabs = [...group.tabs];
+      tabs.splice(index, 1);
+      return { ...group, tabs };
+    },
+    { pruneEmpty: true }
+  );
 }
 
 export async function renameGroup(id: number, newName: string): Promise<void> {
   const trimmed = newName.trim();
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const updated = groups.map(g => g.id === id ? { ...g, name: trimmed || g.name } : g);
-    await safeStorageSet({ tabGroups: updated });
-  });
+  if (!trimmed) return;
+  await mutateGroupById(id, (g) => ({ ...g, name: trimmed }));
 }
 
 export async function setGroupColor(id: number, color?: TabGroupColor): Promise<void> {
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const updated = groups.map(g => g.id === id ? { ...g, color } : g);
-    await safeStorageSet({ tabGroups: updated });
-  });
+  await mutateGroupById(id, (g) => ({ ...g, color }));
 }
 
 export async function reorderTabsInGroup(groupId: number, fromIndex: number, toIndex: number): Promise<void> {
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const updated = groups.map(g => {
-      if (g.id === groupId) {
-        const newTabs = [...g.tabs];
-        if (fromIndex >= 0 && fromIndex < newTabs.length && toIndex >= 0 && toIndex < newTabs.length) {
-          const [moved] = newTabs.splice(fromIndex, 1);
-          newTabs.splice(toIndex, 0, moved);
-        }
-        return { ...g, tabs: newTabs };
-      }
-      return g;
-    });
-    await safeStorageSet({ tabGroups: updated });
+  await mutateGroupById(groupId, (g) => {
+    const newTabs = [...g.tabs];
+    if (fromIndex >= 0 && fromIndex < newTabs.length && toIndex >= 0 && toIndex < newTabs.length) {
+      const [moved] = newTabs.splice(fromIndex, 1);
+      newTabs.splice(toIndex, 0, moved);
+    }
+    return { ...g, tabs: newTabs };
   });
 }
 
 export async function deleteMultipleTabsFromGroup(groupId: number, tabIndices: number[]): Promise<void> {
   const indexSet = new Set(tabIndices);
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const updated = groups.map(g => {
-      if (g.id === groupId) {
-        const newTabs = g.tabs.filter((_, idx) => !indexSet.has(idx));
-        return { ...g, tabs: newTabs };
-      }
-      return g;
-    }).filter(g => g.tabs.length > 0);
-    await safeStorageSet({ tabGroups: updated });
-  });
+  await mutateGroupById(
+    groupId,
+    (g) => ({ ...g, tabs: g.tabs.filter((_, idx) => !indexSet.has(idx)) }),
+    { pruneEmpty: true }
+  );
+}
+
+/** Replaces the tab list of a group (active or archived). Used by undo. */
+export async function setGroupTabs(groupId: number, tabs: Tab[]): Promise<boolean> {
+  return mutateGroupById(groupId, (g) => ({ ...g, tabs: tabs.map((t) => ({ title: t.title, url: t.url })) }));
 }
 
 export async function addTabToGroup(groupId: number, tab: Tab): Promise<void> {
   if (!tab.url || !tab.url.trim()) return;
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const updated = groups.map(g => {
-      if (g.id === groupId) {
-        return { ...g, tabs: [...g.tabs, { title: tab.title.trim() || tab.url.trim(), url: tab.url.trim() }] };
-      }
-      return g;
-    });
-    await safeStorageSet({ tabGroups: updated });
-  });
+  const url = tab.url.trim();
+  const title = (tab.title || '').trim() || url;
+  await mutateGroupById(groupId, (g) => ({ ...g, tabs: [...g.tabs, { title, url }] }));
 }
 
+/**
+ * Moves the tabs at `tabIndices` out of the source group into a new group that
+ * is placed in the same list (active or archive) as the source.
+ */
 export async function extractTabsToNewGroup(
   sourceGroupId: number,
   tabIndices: number[],
   newGroupName?: string
 ): Promise<number | null> {
   const indexSet = new Set(tabIndices);
-  let newGroupId: number | null = null;
 
-  await storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const sourceGroup = groups.find(g => g.id === sourceGroupId);
-    if (!sourceGroup) return;
+  return storageQueue.enqueue(async () => {
+    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+    const lists: Record<GroupListKey, TabGroup[]> = {
+      tabGroups: normaliseGroupList(data.tabGroups),
+      archivedGroups: normaliseGroupList(data.archivedGroups),
+    };
+    const key = (['tabGroups', 'archivedGroups'] as GroupListKey[]).find((k) =>
+      lists[k].some((g) => g.id === sourceGroupId)
+    );
+    if (!key) return null;
 
+    const sourceGroup = lists[key].find((g) => g.id === sourceGroupId)!;
     const extractedTabs = sourceGroup.tabs.filter((_, idx) => indexSet.has(idx));
-    if (extractedTabs.length === 0) return;
+    if (extractedTabs.length === 0) return null;
 
-    newGroupId = Date.now();
+    const taken = new Set([...lists.tabGroups, ...lists.archivedGroups].map((g) => g.id));
+    const newGroupId = generateUniqueGroupId(taken);
     const newGroup: TabGroup = {
       id: newGroupId,
       date: new Date().toISOString(),
@@ -525,18 +636,13 @@ export async function extractTabsToNewGroup(
       color: sourceGroup.color,
     };
 
-    const updatedGroups = groups.map(g => {
-      if (g.id === sourceGroupId) {
-        const remainingTabs = g.tabs.filter((_, idx) => !indexSet.has(idx));
-        return { ...g, tabs: remainingTabs };
-      }
-      return g;
-    }).filter(g => g.tabs.length > 0);
+    const updatedList = lists[key]
+      .map((g) => (g.id === sourceGroupId ? { ...g, tabs: g.tabs.filter((_, idx) => !indexSet.has(idx)) } : g))
+      .filter((g) => g.tabs.length > 0);
 
-    await safeStorageSet({ tabGroups: [newGroup, ...updatedGroups] });
+    await safeStorageSet({ [key]: [newGroup, ...updatedList] });
+    return newGroupId;
   });
-
-  return newGroupId;
 }
 
 export function exportSingleGroupAsMarkdown(group: TabGroup): string {
@@ -588,6 +694,84 @@ export function getDormantUrl(targetUrl: string, title?: string): string {
   return targetUrl;
 }
 
+// =============================================================================
+// Tab Restoration Engine (respects UserPreferences)
+// =============================================================================
+
+const NON_RESTORABLE_PREFIXES = ['chrome-extension://', 'chrome://', 'about:', 'edge:', 'data:'];
+
+/** True when a URL can be reopened by the extension (not an internal page). */
+export function isRestorableUrl(url?: string): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return !NON_RESTORABLE_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function filterRestorableTabs(tabs: Tab[] | undefined): Tab[] {
+  return (tabs || []).filter((t) => t && isRestorableUrl(t.url));
+}
+
+/** Whether a restore of `count` tabs should open dormant placeholders. */
+export function shouldLazyLoadRestore(count: number, prefs: UserPreferences): boolean {
+  if (prefs.lazyLoadRestoration === 'always') return true;
+  if (prefs.lazyLoadRestoration === 'never') return false;
+  return count > (prefs.lazyLoadThreshold ?? DEFAULT_USER_PREFERENCES.lazyLoadThreshold ?? 10);
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Opens `tabs` in a new window or the current window, honouring the lazy-load
+ * preference. Returns the ids of the created tabs (best effort).
+ */
+async function openTabsForRestore(
+  tabs: Tab[],
+  destination: 'new_window' | 'current_window',
+  prefs: UserPreferences
+): Promise<number[]> {
+  const createdTabIds: number[] = [];
+  if (tabs.length === 0 || typeof chrome === 'undefined' || !chrome.tabs) return createdTabIds;
+
+  const lazy = shouldLazyLoadRestore(tabs.length, prefs);
+  const throttle = async (i: number) => {
+    if (i % 5 === 0 && tabs.length > 15) await pause(15);
+  };
+
+  if (destination === 'new_window' && chrome.windows) {
+    if (lazy) {
+      const win = await chrome.windows.create({ url: tabs[0].url, focused: true });
+      if (win) {
+        if (win.tabs && win.tabs[0]?.id) createdTabIds.push(win.tabs[0].id);
+        for (let i = 1; i < tabs.length; i++) {
+          const tab = await chrome.tabs.create({
+            url: getDormantUrl(tabs[i].url, tabs[i].title),
+            windowId: win.id,
+            active: false,
+          });
+          if (tab?.id) createdTabIds.push(tab.id);
+          await throttle(i);
+        }
+      }
+    } else {
+      const win = await chrome.windows.create({ url: tabs.map((t) => t.url), focused: true });
+      if (win?.tabs && win.tabs.length > 0) {
+        for (const t of win.tabs) if (t.id) createdTabIds.push(t.id);
+      } else if (win?.id && chrome.tabs.query) {
+        for (const t of await chrome.tabs.query({ windowId: win.id })) if (t.id) createdTabIds.push(t.id);
+      }
+    }
+    return createdTabIds;
+  }
+
+  for (let i = 0; i < tabs.length; i++) {
+    const url = lazy ? getDormantUrl(tabs[i].url, tabs[i].title) : tabs[i].url;
+    const tab = await chrome.tabs.create({ url, active: false });
+    if (tab?.id) createdTabIds.push(tab.id);
+    await throttle(i);
+  }
+  return createdTabIds;
+}
+
 export async function restoreTabsAsChromeGroup(
   groupName: string,
   tabs: Tab[],
@@ -596,72 +780,12 @@ export async function restoreTabsAsChromeGroup(
   prefs?: UserPreferences
 ): Promise<{ count: number }> {
   const userPrefs = prefs || (await getUserPreferences());
-  const validTabs = (tabs || []).filter((t) => {
-    if (!t || !t.url) return false;
-    const lower = t.url.toLowerCase();
-    return !(
-      lower.startsWith('chrome-extension://') ||
-      lower.startsWith('chrome://') ||
-      lower.startsWith('about:') ||
-      lower.startsWith('edge:') ||
-      lower.startsWith('data:')
-    );
-  });
-
+  const validTabs = filterRestorableTabs(tabs);
   if (validTabs.length === 0 || typeof chrome === 'undefined' || !chrome.tabs) {
     return { count: 0 };
   }
 
-  const shouldLazyLoad =
-    userPrefs.lazyLoadRestoration === 'always' ||
-    (userPrefs.lazyLoadRestoration !== 'never' && validTabs.length > (userPrefs.lazyLoadThreshold ?? 10));
-
-  const createdTabIds: number[] = [];
-
-  if (destination === 'new_window' && chrome.windows) {
-    if (shouldLazyLoad) {
-      const win = await chrome.windows.create({ url: validTabs[0].url, focused: true });
-      if (win) {
-        if (win.tabs && win.tabs[0]?.id) {
-          createdTabIds.push(win.tabs[0].id);
-        }
-        const winId = win.id;
-        for (let i = 1; i < validTabs.length; i++) {
-          const dormantUrl = getDormantUrl(validTabs[i].url, validTabs[i].title);
-          const tab = await chrome.tabs.create({ url: dormantUrl, windowId: winId, active: false });
-          if (tab.id) createdTabIds.push(tab.id);
-          if (i % 5 === 0 && validTabs.length > 15) {
-            await new Promise((r) => setTimeout(r, 15));
-          }
-        }
-      }
-    } else {
-      const win = await chrome.windows.create({ url: validTabs.map((t) => t.url), focused: true });
-      if (win) {
-        if (win.tabs && win.tabs.length > 0) {
-          for (const t of win.tabs) {
-            if (t.id) createdTabIds.push(t.id);
-          }
-        } else if (win.id && chrome.tabs.query) {
-          const windowTabs = await chrome.tabs.query({ windowId: win.id });
-          for (const t of windowTabs) {
-            if (t.id) createdTabIds.push(t.id);
-          }
-        }
-      }
-    }
-  } else {
-    for (let i = 0; i < validTabs.length; i++) {
-      const tabUrl = shouldLazyLoad
-        ? getDormantUrl(validTabs[i].url, validTabs[i].title)
-        : validTabs[i].url;
-      const tab = await chrome.tabs.create({ url: tabUrl, active: false });
-      if (tab.id) createdTabIds.push(tab.id);
-      if (i % 5 === 0 && validTabs.length > 15) {
-        await new Promise((r) => setTimeout(r, 15));
-      }
-    }
-  }
+  const createdTabIds = await openTabsForRestore(validTabs, destination, userPrefs);
 
   if (createdTabIds.length > 0 && chrome.tabs.group) {
     try {
@@ -671,7 +795,7 @@ export async function restoreTabsAsChromeGroup(
           title: groupName || 'TwoTab Group',
         };
         if (groupColor) {
-          updateProps.color = groupColor as any;
+          updateProps.color = groupColor as chrome.tabGroups.UpdateProperties['color'];
         }
         if (validTabs.length >= 20) {
           updateProps.collapsed = true;
@@ -686,67 +810,31 @@ export async function restoreTabsAsChromeGroup(
   return { count: validTabs.length };
 }
 
-// =============================================================================
-// Tab Group Restoration Engine (respects UserPreferences)
-// =============================================================================
+export interface RestoreOverrides {
+  /** Overrides `prefs.restoreDestination` for this call. */
+  destination?: 'new_window' | 'current_window';
+  /** Overrides `prefs.restoreBehavior` for this call. */
+  behavior?: 'keep' | 'remove';
+}
 
+/**
+ * Restores one group. With restoreBehavior 'remove' the group is deleted from
+ * whichever list (active or archive) holds it.
+ */
 export async function restoreTabGroup(
   group: TabGroup,
-  prefs?: UserPreferences
+  prefs?: UserPreferences,
+  overrides: RestoreOverrides = {}
 ): Promise<{ count: number; removed: boolean }> {
   const userPrefs = prefs || (await getUserPreferences());
-  const validTabs = (group.tabs || []).filter((t) => {
-    if (!t || !t.url) return false;
-    const lower = t.url.toLowerCase();
-    return !(
-      lower.startsWith('chrome-extension://') ||
-      lower.startsWith('chrome://') ||
-      lower.startsWith('about:') ||
-      lower.startsWith('edge:') ||
-      lower.startsWith('data:')
-    );
-  });
-
+  const validTabs = filterRestorableTabs(group.tabs);
   if (validTabs.length === 0) return { count: 0, removed: false };
 
-  const shouldLazyLoad =
-    userPrefs.lazyLoadRestoration === 'always' ||
-    (userPrefs.lazyLoadRestoration !== 'never' && validTabs.length > (userPrefs.lazyLoadThreshold ?? 10));
-
-  if (typeof chrome !== 'undefined' && chrome.tabs) {
-    if (userPrefs.restoreDestination === 'new_window' && chrome.windows) {
-      if (shouldLazyLoad) {
-        const win = await chrome.windows.create({ url: validTabs[0].url, focused: true });
-        if (win) {
-          const winId = win.id;
-          for (let i = 1; i < validTabs.length; i++) {
-            const dormantUrl = getDormantUrl(validTabs[i].url, validTabs[i].title);
-            await chrome.tabs.create({ url: dormantUrl, windowId: winId, active: false });
-            if (i % 5 === 0 && validTabs.length > 15) {
-              await new Promise((r) => setTimeout(r, 15));
-            }
-          }
-        }
-      } else {
-        await chrome.windows.create({ url: validTabs.map((t) => t.url), focused: true });
-      }
-    } else {
-      for (let i = 0; i < validTabs.length; i++) {
-        const tabUrl = shouldLazyLoad
-          ? getDormantUrl(validTabs[i].url, validTabs[i].title)
-          : validTabs[i].url;
-        await chrome.tabs.create({ url: tabUrl, active: false });
-        if (i % 5 === 0 && validTabs.length > 15) {
-          await new Promise((r) => setTimeout(r, 15));
-        }
-      }
-    }
-  }
+  await openTabsForRestore(validTabs, overrides.destination ?? userPrefs.restoreDestination, userPrefs);
 
   let removed = false;
-  if (userPrefs.restoreBehavior === 'remove') {
-    await deleteGroup(group.id);
-    removed = true;
+  if ((overrides.behavior ?? userPrefs.restoreBehavior) === 'remove') {
+    removed = await deleteGroupFromAnyList(group.id);
   }
 
   return { count: validTabs.length, removed };
@@ -757,73 +845,25 @@ export async function restoreAllTabGroups(
   prefs?: UserPreferences
 ): Promise<{ count: number; groupsCount: number; removed: boolean }> {
   const userPrefs = prefs || (await getUserPreferences());
-  let totalCount = 0;
-  const allTabs: Tab[] = [];
-
-  for (const group of groups) {
-    const validTabs = (group.tabs || []).filter((t) => {
-      if (!t || !t.url) return false;
-      const lower = t.url.toLowerCase();
-      return !(
-        lower.startsWith('chrome-extension://') ||
-        lower.startsWith('chrome://') ||
-        lower.startsWith('about:') ||
-        lower.startsWith('edge:') ||
-        lower.startsWith('data:')
-      );
-    });
-    allTabs.push(...validTabs);
-    totalCount += validTabs.length;
-  }
-
+  const allTabs = groups.flatMap((g) => filterRestorableTabs(g.tabs));
   if (allTabs.length === 0) return { count: 0, groupsCount: 0, removed: false };
 
-  const shouldLazyLoad =
-    userPrefs.lazyLoadRestoration === 'always' ||
-    (userPrefs.lazyLoadRestoration !== 'never' && allTabs.length > (userPrefs.lazyLoadThreshold ?? 10));
-
-  if (typeof chrome !== 'undefined' && chrome.tabs) {
-    if (userPrefs.restoreDestination === 'new_window' && chrome.windows) {
-      if (shouldLazyLoad) {
-        const win = await chrome.windows.create({ url: allTabs[0].url, focused: true });
-        if (win) {
-          const winId = win.id;
-          for (let i = 1; i < allTabs.length; i++) {
-            const dormantUrl = getDormantUrl(allTabs[i].url, allTabs[i].title);
-            await chrome.tabs.create({ url: dormantUrl, windowId: winId, active: false });
-            if (i % 5 === 0 && allTabs.length > 15) {
-              await new Promise((r) => setTimeout(r, 15));
-            }
-          }
-        }
-      } else {
-        await chrome.windows.create({ url: allTabs.map((t) => t.url), focused: true });
-      }
-    } else {
-      for (let i = 0; i < allTabs.length; i++) {
-        const tabUrl = shouldLazyLoad
-          ? getDormantUrl(allTabs[i].url, allTabs[i].title)
-          : allTabs[i].url;
-        await chrome.tabs.create({ url: tabUrl, active: false });
-        if (i % 5 === 0 && allTabs.length > 15) {
-          await new Promise((r) => setTimeout(r, 15));
-        }
-      }
-    }
-  }
+  await openTabsForRestore(allTabs, userPrefs.restoreDestination, userPrefs);
 
   let removed = false;
   if (userPrefs.restoreBehavior === 'remove') {
     const restoredIds = new Set(groups.map((g) => g.id));
     await storageQueue.enqueue(async () => {
-      const current = await getGroups();
-      const remaining = current.filter((g) => !restoredIds.has(g.id));
-      await safeStorageSet({ tabGroups: remaining });
+      const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+      await safeStorageSet({
+        tabGroups: normaliseGroupList(data.tabGroups).filter((g) => !restoredIds.has(g.id)),
+        archivedGroups: normaliseGroupList(data.archivedGroups).filter((g) => !restoredIds.has(g.id)),
+      });
     });
     removed = true;
   }
 
-  return { count: totalCount, groupsCount: groups.length, removed };
+  return { count: allTabs.length, groupsCount: groups.length, removed };
 }
 
 // =============================================================================
@@ -832,11 +872,7 @@ export async function restoreAllTabGroups(
 
 export async function getArchivedGroups(): Promise<TabGroup[]> {
   const data = await chrome.storage.local.get('archivedGroups');
-  const raw = (data.archivedGroups as TabGroup[]) || [];
-  return raw.map((g) => ({
-    ...g,
-    tabs: Array.isArray(g?.tabs) ? g.tabs : [],
-  }));
+  return normaliseGroupList(data.archivedGroups);
 }
 
 export async function saveArchivedGroups(groups: TabGroup[]): Promise<void> {
@@ -1141,54 +1177,116 @@ export async function exportAsCsv(): Promise<string> {
   return rows.join('\n');
 }
 
+const VALID_GROUP_COLORS: ReadonlySet<string> = new Set<TabGroupColor>([
+  'grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange',
+]);
+
+export const MAX_JSON_IMPORT_BYTES = 50 * 1024 * 1024;
+export const MAX_TEXT_IMPORT_BYTES = 10 * 1024 * 1024;
+
+function isValidImportedGroup(g: unknown): g is TabGroup {
+  if (typeof g !== 'object' || g === null) return false;
+  const group = g as Record<string, unknown>;
+  return (
+    typeof group.id === 'number' &&
+    Number.isFinite(group.id) &&
+    Array.isArray(group.tabs) &&
+    group.tabs.every((t) => typeof t === 'object' && t !== null && typeof (t as Tab).url === 'string')
+  );
+}
+
+/** Copies only known fields and repairs optional ones (date, name, color, titles). */
+function sanitiseImportedGroup(g: TabGroup): TabGroup {
+  const date = typeof g.date === 'string' && !Number.isNaN(new Date(g.date).getTime())
+    ? g.date
+    : new Date().toISOString();
+  const group: TabGroup = {
+    id: g.id,
+    date,
+    tabs: g.tabs.map((t) => ({ title: typeof t.title === 'string' && t.title ? t.title : t.url, url: t.url })),
+  };
+  if (typeof g.name === 'string' && g.name.trim()) group.name = g.name;
+  if (typeof g.color === 'string' && VALID_GROUP_COLORS.has(g.color)) group.color = g.color;
+  return group;
+}
+
+/** Writes a forced snapshot of the current library. Must run inside the queue. */
+async function snapshotBeforeDestructiveWriteUnlocked(): Promise<void> {
+  await writeRollingSnapshotUnlocked({ force: true });
+}
+
+/**
+ * Imports a TwoTab JSON backup.
+ *
+ * Accepted shapes:
+ *   - `{ tabGroups?: TabGroup[], archivedGroups?: TabGroup[], _metadata?: ... }`
+ *     with at least one of the two arrays present
+ *   - a bare `TabGroup[]` (legacy backups), imported as active groups
+ *
+ * Payloads with nothing to import are rejected, so 'replace' can never wipe the
+ * library by accident. 'replace' snapshots the current library first.
+ */
 export async function importData(
-  jsonString: string, 
+  jsonString: string,
   mode: 'merge' | 'replace' = 'replace'
 ): Promise<boolean> {
-  // Size guard: reject files > 50 MB to prevent memory allocation crashes
-  if (jsonString.length > 50 * 1024 * 1024) {
+  if (jsonString.length > MAX_JSON_IMPORT_BYTES) {
     console.warn('[TwoTab] Import rejected: file exceeds 50 MB size limit');
     return false;
   }
 
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(jsonString);
-    if (!parsed || typeof parsed !== 'object') return false;
+    parsed = JSON.parse(jsonString);
+  } catch (e) {
+    console.warn('[TwoTab] Import rejected: invalid JSON', e);
+    return false;
+  }
 
-    const isValidGroup = (g: any) => (
-      typeof g === 'object' &&
-      g !== null &&
-      typeof g.id === 'number' &&
-      Array.isArray(g.tabs) &&
-      g.tabs.every((t: any) => typeof t === 'object' && t !== null && typeof t.url === 'string')
-    );
-
-    const importedTabGroups: TabGroup[] = Array.isArray(parsed.tabGroups) ? parsed.tabGroups : [];
-    const importedArchivedGroups: TabGroup[] = Array.isArray(parsed.archivedGroups) ? parsed.archivedGroups : [];
-
-    if (!importedTabGroups.every(isValidGroup) || !importedArchivedGroups.every(isValidGroup)) {
+  let rawActive: unknown[];
+  let rawArchived: unknown[];
+  if (Array.isArray(parsed)) {
+    rawActive = parsed;
+    rawArchived = [];
+  } else if (parsed && typeof parsed === 'object') {
+    const obj = parsed as Record<string, unknown>;
+    const hasActive = Array.isArray(obj.tabGroups);
+    const hasArchived = Array.isArray(obj.archivedGroups);
+    if (!hasActive && !hasArchived) {
+      console.warn('[TwoTab] Import rejected: no tabGroups or archivedGroups array found');
       return false;
     }
+    rawActive = hasActive ? (obj.tabGroups as unknown[]) : [];
+    rawArchived = hasArchived ? (obj.archivedGroups as unknown[]) : [];
+  } else {
+    return false;
+  }
 
+  if (!rawActive.every(isValidImportedGroup) || !rawArchived.every(isValidImportedGroup)) {
+    console.warn('[TwoTab] Import rejected: one or more groups are malformed');
+    return false;
+  }
+  if (rawActive.length + rawArchived.length === 0) {
+    console.warn('[TwoTab] Import rejected: backup contains no groups');
+    return false;
+  }
+
+  const importedTabGroups = (rawActive as TabGroup[]).map(sanitiseImportedGroup);
+  const importedArchivedGroups = (rawArchived as TabGroup[]).map(sanitiseImportedGroup);
+
+  try {
     if (mode === 'replace') {
-      // Duplicate ID detection within import payload
       const ids = new Set<number>();
-      for (const g of importedTabGroups) {
+      for (const g of [...importedTabGroups, ...importedArchivedGroups]) {
         if (ids.has(g.id)) {
           console.warn(`[TwoTab] Import rejected: duplicate group id ${g.id}`);
           return false;
         }
         ids.add(g.id);
       }
-      for (const g of importedArchivedGroups) {
-        if (ids.has(g.id)) {
-          console.warn(`[TwoTab] Import rejected: duplicate group id ${g.id} in archivedGroups`);
-          return false;
-        }
-        ids.add(g.id);
-      }
 
-      return storageQueue.enqueue(async () => {
+      return await storageQueue.enqueue(async () => {
+        await snapshotBeforeDestructiveWriteUnlocked();
         await safeStorageSet({
           tabGroups: importedTabGroups,
           archivedGroups: importedArchivedGroups,
@@ -1197,38 +1295,23 @@ export async function importData(
       });
     }
 
-    return storageQueue.enqueue(async () => {
-      // Merge mode: re-key colliding IDs and append to existing groups
+    return await storageQueue.enqueue(async () => {
       const currentTabGroups = await getGroups();
       const currentArchivedGroups = await getArchivedGroups();
-      const existingIds = new Set<number>([
+      const taken = new Set<number>([
         ...currentTabGroups.map(g => g.id),
         ...currentArchivedGroups.map(g => g.id),
       ]);
 
-      let maxId = Math.max(0, ...Array.from(existingIds), Date.now());
-
-      const rekeyedTabGroups = importedTabGroups.map(g => {
-        if (existingIds.has(g.id)) {
-          maxId++;
-          return { ...g, id: maxId };
-        }
-        existingIds.add(g.id);
-        return g;
-      });
-
-      const rekeyedArchivedGroups = importedArchivedGroups.map(g => {
-        if (existingIds.has(g.id)) {
-          maxId++;
-          return { ...g, id: maxId };
-        }
-        existingIds.add(g.id);
-        return g;
-      });
+      const rekey = (g: TabGroup): TabGroup => {
+        const id = taken.has(g.id) ? generateUniqueGroupId(taken) : g.id;
+        taken.add(id);
+        return id === g.id ? g : { ...g, id };
+      };
 
       await safeStorageSet({
-        tabGroups: [...currentTabGroups, ...rekeyedTabGroups],
-        archivedGroups: [...currentArchivedGroups, ...rekeyedArchivedGroups],
+        tabGroups: [...currentTabGroups, ...importedTabGroups.map(rekey)],
+        archivedGroups: [...currentArchivedGroups, ...importedArchivedGroups.map(rekey)],
       });
       return true;
     });
@@ -1238,119 +1321,127 @@ export async function importData(
   }
 }
 
+export interface TextImportResult {
+  success: boolean;
+  importedGroupsCount: number;
+  importedTabsCount: number;
+  format?: TextImportFormat;
+}
+
+/**
+ * Imports non-JSON text: Netscape HTML bookmarks, CSV, Markdown link outlines
+ * or OneTab / plain URL lists (format is auto-detected).
+ *
+ * 'merge' appends the imported groups. 'replace' snapshots the current library,
+ * then replaces BOTH the active list and the archive with the imported groups
+ * (groups marked archived in TwoTab's own exports go back to the archive).
+ */
 export async function importOneTabOrPlainText(
   text: string,
   mode: 'merge' | 'replace' = 'merge'
-): Promise<{ success: boolean; importedGroupsCount: number; importedTabsCount: number }> {
-  if (!text || !text.trim()) {
-    return { success: false, importedGroupsCount: 0, importedTabsCount: 0 };
-  }
+): Promise<TextImportResult> {
+  const failure: TextImportResult = { success: false, importedGroupsCount: 0, importedTabsCount: 0 };
+  if (!text || !text.trim()) return failure;
 
-  // Size guard: 10 MB limit for text imports
-  if (text.length > 10 * 1024 * 1024) {
+  if (text.length > MAX_TEXT_IMPORT_BYTES) {
     console.warn('[TwoTab] Text import rejected: input exceeds 10 MB limit');
-    return { success: false, importedGroupsCount: 0, importedTabsCount: 0 };
+    return failure;
   }
 
   try {
-    const rawBlocks = text.split(/\n\s*\n/);
-    const parsedGroups: TabGroup[] = [];
-    let baseTime = Date.now();
+    const { format, groups: parsed } = parseTextImport(text);
+    if (parsed.length === 0) return { ...failure, format };
 
-    for (let i = 0; i < rawBlocks.length; i++) {
-      const block = rawBlocks[i];
-      const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
-      const tabs: Tab[] = [];
+    const totalTabsCount = parsed.reduce((sum, g) => sum + g.tabs.length, 0);
+    const baseTime = Date.now();
 
-      for (const line of lines) {
-        let url = '';
-        let title = '';
+    return await storageQueue.enqueue(async () => {
+      const currentTabGroups = mode === 'replace' ? [] : await getGroups();
+      const currentArchivedGroups = mode === 'replace' ? [] : await getArchivedGroups();
+      const taken = new Set<number>([...currentTabGroups, ...currentArchivedGroups].map((g) => g.id));
 
-        // Check for Markdown Link: [Title](URL) or - [Title](URL)
-        const mdMatch = line.match(/^[-*•]?\s*\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/);
-        if (mdMatch && mdMatch[1] && mdMatch[2]) {
-          title = mdMatch[1].trim();
-          url = mdMatch[2].trim();
-        } else if (line.includes(' | ')) {
-          const parts = line.split(' | ');
-          url = parts[0].trim();
-          title = parts.slice(1).join(' | ').trim();
-        } else if (line.includes('|')) {
-          const parts = line.split('|');
-          url = parts[0].trim();
-          title = parts.slice(1).join('|').trim();
-        } else {
-          url = line.trim();
-          title = line.trim();
-        }
+      const active: TabGroup[] = [];
+      const archived: TabGroup[] = [];
+      parsed.forEach((g, i) => {
+        const id = generateUniqueGroupId(taken, baseTime + i);
+        taken.add(id);
+        const parsedDate = g.date && !Number.isNaN(new Date(g.date).getTime()) ? new Date(g.date).toISOString() : null;
+        const unnamedIndex = active.length + archived.length;
+        const group: TabGroup = {
+          id,
+          // Preserve block order when sorted newest-first: earlier blocks are "newer".
+          date: parsedDate ?? new Date(baseTime - i * 60000).toISOString(),
+          name: g.name || (unnamedIndex === 0 ? 'Imported Tabs' : `Imported Group ${unnamedIndex + 1}`),
+          tabs: g.tabs,
+        };
+        if (g.color) group.color = g.color;
+        (g.archived ? archived : active).push(group);
+      });
 
-        // Basic URL validation
-        if (url && (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('chrome://') || url.startsWith('edge://') || url.includes('.'))) {
-          if (!url.startsWith('http://') && !url.startsWith('https://') && !url.startsWith('chrome://') && !url.startsWith('edge://')) {
-            url = `https://${url}`;
-          }
-          tabs.push({
-            url,
-            title: title || url,
-          });
-        }
-      }
-
-      if (tabs.length > 0) {
-        parsedGroups.push({
-          id: baseTime + i + Math.floor(Math.random() * 1000),
-          date: new Date(baseTime - (rawBlocks.length - i) * 60000).toISOString(),
-          name: parsedGroups.length === 0 ? 'Imported Tabs' : `Imported Group ${parsedGroups.length + 1}`,
-          tabs,
-        });
-      }
-    }
-
-    if (parsedGroups.length === 0) {
-      return { success: false, importedGroupsCount: 0, importedTabsCount: 0 };
-    }
-
-    const totalTabsCount = parsedGroups.reduce((sum, g) => sum + g.tabs.length, 0);
-
-    return storageQueue.enqueue(async () => {
       if (mode === 'replace') {
-        await safeStorageSet({ tabGroups: parsedGroups });
+        await snapshotBeforeDestructiveWriteUnlocked();
+        await safeStorageSet({ tabGroups: active, archivedGroups: archived });
       } else {
-        const currentGroups = await getGroups();
-        await safeStorageSet({ tabGroups: [...currentGroups, ...parsedGroups] });
+        const update: Record<string, TabGroup[]> = { tabGroups: [...currentTabGroups, ...active] };
+        if (archived.length > 0) update.archivedGroups = [...currentArchivedGroups, ...archived];
+        await safeStorageSet(update);
       }
 
       return {
         success: true,
-        importedGroupsCount: parsedGroups.length,
+        importedGroupsCount: parsed.length,
         importedTabsCount: totalTabsCount,
+        format,
       };
     });
   } catch (e) {
-    console.error('[TwoTab] OneTab / Plain Text import failed:', e);
-    return { success: false, importedGroupsCount: 0, importedTabsCount: 0 };
+    console.error('[TwoTab] Text import failed:', e);
+    return failure;
   }
 }
 
 // =============================================================================
-// Clear All Data — with Emergency Pre-Clear Backup
+// Clear All Data — with a restorable pre-clear snapshot
 // =============================================================================
 
+/**
+ * Keys that hold data derived from the library (caches). They are removed by
+ * Clear All Data. Kept in sync with linkHealth.ts and semantic/scanCache.ts
+ * (verified by unit tests).
+ */
+export const DERIVED_DATA_KEYS = [
+  'twotab_link_health_cache',
+  'twotab_link_health_scan_state',
+  'twotab_semantic_scan_cache',
+] as const;
+
+/** Legacy key written by clearAllData() before v1.18; it had no restore path. */
+const LEGACY_EMERGENCY_BACKUP_KEY = '_emergencyBackup';
+
+/**
+ * Removes saved tab data: active groups, archived groups, Recently Closed and
+ * derived caches. A rolling snapshot is taken first, so the library can be
+ * restored from Settings → Rolling Backups. Preferences, theme and the
+ * snapshots themselves are kept.
+ */
 export async function clearAllData(): Promise<void> {
   return storageQueue.enqueue(async () => {
-    // Create emergency backup before clearing so data can be recovered
-    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
-    await safeStorageSet({
-      _emergencyBackup: { timestamp: Date.now(), data },
-    });
-    // Remove user data keys but preserve emergency backup and schema version
-    await chrome.storage.local.remove(['tabGroups', 'archivedGroups', 'recentlyClosed']);
+    await writeRollingSnapshotUnlocked({ force: false });
+    await chrome.storage.local.remove([
+      'tabGroups',
+      'archivedGroups',
+      'recentlyClosed',
+      LEGACY_EMERGENCY_BACKUP_KEY,
+      ...DERIVED_DATA_KEYS,
+    ]);
   });
 }
 
 // =============================================================================
-// Rolling Backup Helpers (used by background.ts alarms and Settings UI)
+// Rolling Backup Helpers (used by background.ts alarms, tools and Settings UI)
 // =============================================================================
+
+export const MAX_BACKUP_SNAPSHOTS = 10;
 
 export interface BackupSnapshot {
   timestamp: number;
@@ -1364,59 +1455,69 @@ export async function getRollingBackupSnapshots(): Promise<BackupSnapshot[]> {
   if (typeof chrome === 'undefined' || !chrome.storage?.local) return [];
   const res = await chrome.storage.local.get('_backupSnapshots');
   const snapshots = (res._backupSnapshots as BackupSnapshot[]) || [];
-  return snapshots.sort((a: BackupSnapshot, b: BackupSnapshot) => b.timestamp - a.timestamp);
+  return [...snapshots].sort((a: BackupSnapshot, b: BackupSnapshot) => b.timestamp - a.timestamp);
 }
 
-export async function createRollingBackup(force = false): Promise<boolean> {
-  const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+/**
+ * Appends a snapshot of the current library to the rolling ring. Must run
+ * inside the storage queue.
+ *
+ * - An empty library is skipped unless `force` is set.
+ * - A snapshot identical to the most recent one is never duplicated, so the
+ *   newest snapshot always reflects the current state and repeated safety
+ *   snapshots do not evict older history.
+ */
+async function writeRollingSnapshotUnlocked({ force }: { force: boolean }): Promise<boolean> {
+  const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups', '_backupSnapshots']);
   const currentTabGroups = (data.tabGroups as TabGroup[]) || [];
   const currentArchivedGroups = (data.archivedGroups as TabGroup[]) || [];
 
-  // Skip empty backups unless explicitly forced
   if (!force && currentTabGroups.length === 0 && currentArchivedGroups.length === 0) {
     return false;
   }
 
-  const existing = await chrome.storage.local.get('_backupSnapshots');
-  const existingSnapshots: BackupSnapshot[] = (existing._backupSnapshots as BackupSnapshot[]) || [];
-
-  // Deduplication: If no data changes have occurred since the last snapshot, skip creation
-  if (!force && existingSnapshots.length > 0) {
-    const latest = existingSnapshots[existingSnapshots.length - 1];
-    if (latest && latest.data) {
-      const latestTabGroupsStr = JSON.stringify(latest.data.tabGroups || []);
-      const currentTabGroupsStr = JSON.stringify(currentTabGroups);
-      const latestArchivedStr = JSON.stringify(latest.data.archivedGroups || []);
-      const currentArchivedStr = JSON.stringify(currentArchivedGroups);
-
-      if (latestTabGroupsStr === currentTabGroupsStr && latestArchivedStr === currentArchivedStr) {
-        console.log('[TwoTab] Rolling backup skipped: no data changes since last snapshot');
-        return false;
-      }
-    }
+  const existingSnapshots = [...((data._backupSnapshots as BackupSnapshot[]) || [])].sort(
+    (a, b) => a.timestamp - b.timestamp
+  );
+  const latest = existingSnapshots[existingSnapshots.length - 1];
+  if (
+    latest?.data &&
+    JSON.stringify(latest.data.tabGroups || []) === JSON.stringify(currentTabGroups) &&
+    JSON.stringify(latest.data.archivedGroups || []) === JSON.stringify(currentArchivedGroups)
+  ) {
+    return false;
   }
 
-  const snapshot: BackupSnapshot = {
-    timestamp: Date.now(),
-    data: {
-      tabGroups: currentTabGroups,
-      archivedGroups: currentArchivedGroups,
-    },
-  };
-
-  const snapshots: BackupSnapshot[] = existingSnapshots.slice(-4); // Keep last 4 + new 1 = 5
-  snapshots.push(snapshot);
+  const timestamp = Math.max(Date.now(), (latest?.timestamp ?? 0) + 1);
+  const snapshots = [
+    ...existingSnapshots.slice(-(MAX_BACKUP_SNAPSHOTS - 1)),
+    { timestamp, data: { tabGroups: currentTabGroups, archivedGroups: currentArchivedGroups } },
+  ];
   await safeStorageSet({ _backupSnapshots: snapshots });
-  console.log(`[TwoTab] Rolling backup created at ${new Date().toISOString()} (${snapshots.length} snapshots stored)`);
+  console.log(`[TwoTab] Rolling backup created at ${new Date(timestamp).toISOString()} (${snapshots.length} snapshots stored)`);
   return true;
 }
 
-export async function restoreFromRollingBackup(timestamp: number): Promise<boolean> {
-  const snapshots = await getRollingBackupSnapshots();
-  const target = snapshots.find(s => s.timestamp === timestamp);
-  if (!target || !target.data) return false;
+/**
+ * Takes a rolling snapshot of active and archived groups.
+ * Returns true when a new snapshot was written; false when the library is
+ * empty (and `force` is false) or unchanged since the latest snapshot.
+ */
+export async function createRollingBackup(force = false): Promise<boolean> {
+  return storageQueue.enqueue(() => writeRollingSnapshotUnlocked({ force }));
+}
 
+/**
+ * Restores a snapshot over the current library. The current state is
+ * snapshotted first, so a restore can itself be undone.
+ */
+export async function restoreFromRollingBackup(timestamp: number): Promise<boolean> {
   return storageQueue.enqueue(async () => {
+    const snapshots = await getRollingBackupSnapshots();
+    const target = snapshots.find(s => s.timestamp === timestamp);
+    if (!target || !target.data) return false;
+
+    await writeRollingSnapshotUnlocked({ force: false });
     await safeStorageSet({
       tabGroups: target.data.tabGroups || [],
       archivedGroups: target.data.archivedGroups || [],
