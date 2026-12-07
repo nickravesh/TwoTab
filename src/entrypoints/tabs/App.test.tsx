@@ -424,7 +424,7 @@ describe('React Component Rendering & Regression Smoke Test Suite', () => {
     if (staleBtn) fireEvent.click(staleBtn);
 
     expect(screen.getByText('Inactive Collections Review')).toBeDefined();
-    expect(screen.getByText(/100% Reversible • Safe/i)).toBeDefined();
+    expect(screen.getByText(/Snapshot before every change/i)).toBeDefined();
   });
 
   it('mounts <StaleTabsTool /> and verifies metrics, filtering, and accordion expand/collapse', () => {

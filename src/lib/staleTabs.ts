@@ -5,8 +5,8 @@
 // - Multi-tier age categorization: Fresh (<30d), Aging (30-90d), Stale (90-180d), Ancient (>180d)
 // - Abandoned fragment detection (<= 3 tabs dormant for >= 90 days)
 // - Non-destructive Cold Storage archiving (moves to archivedGroups with 1-click restore)
-// - Fragment consolidation into unified quarterly collections
-// - Pruning with rolling backup safeguards (createRollingBackup)
+// - Bundling small groups into one "Cold Storage Archive" group in the Archive
+// - All mutations: fresh storage + rolling snapshot in one queued operation
 // - Clean Markdown export for external preservation
 // =============================================================================
 
@@ -14,11 +14,9 @@ import {
   type TabGroup,
   type Tab,
   type TabGroupColor,
-  createRollingBackup,
-  getGroups,
-  saveGroups,
-  archiveMultipleGroups,
-  deleteMultipleGroups,
+  updateLibrary,
+  removeTabsByRef,
+  generateUniqueGroupId,
   getSafeDomain,
 } from './storage';
 
@@ -311,126 +309,141 @@ export function analyzeStaleLibrary(
 // =============================================================================
 
 /**
- * Batch moves target groups to TwoTab's Cold Storage (archivedGroups).
- * Guaranteed atomic write protected by a rolling backup.
+ * Moves the given active groups to the Archive in one atomic write, after a
+ * rolling snapshot.
  */
 export async function archiveStaleGroups(
   groupIds: number[]
 ): Promise<{ count: number; tabsArchived: number }> {
-  if (!groupIds || groupIds.length === 0) {
-    return { count: 0, tabsArchived: 0 };
-  }
+  const empty = { count: 0, tabsArchived: 0 };
+  if (!groupIds || groupIds.length === 0) return empty;
+  const idSet = new Set(groupIds);
 
-  await createRollingBackup(true);
-  return archiveMultipleGroups(groupIds);
+  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+    const targets = tabGroups.filter((g) => idSet.has(g.id));
+    if (targets.length === 0) return null;
+    return {
+      next: {
+        tabGroups: tabGroups.filter((g) => !idSet.has(g.id)),
+        archivedGroups: [...archivedGroups, ...targets],
+      },
+      result: { count: targets.length, tabsArchived: targets.reduce((sum, g) => sum + g.tabs.length, 0) },
+    };
+  }, { snapshot: true });
+
+  return outcome ?? empty;
+}
+
+/** URL identity for bundling: host is case-insensitive, the path is not. */
+function bundleKey(url: string): string {
+  try {
+    return new URL(url.trim()).href;
+  } catch {
+    return url.trim();
+  }
 }
 
 /**
- * Consolidates small stale fragments into a single organized archive collection.
- * Removes empty source groups and deduplicates identical URLs.
+ * Bundles the given small active groups into ONE group placed in the Archive
+ * (identical URLs are kept once). The source groups are removed. The bundle
+ * keeps the newest save date of its sources so its age stays meaningful.
  */
 export async function consolidateStaleFragments(
   groupIds: number[],
   options?: { groupName?: string; groupColor?: TabGroupColor }
 ): Promise<{ newGroupId: number; consolidatedTabsCount: number; prunedGroupsCount: number }> {
-  if (!groupIds || groupIds.length === 0) {
-    return { newGroupId: 0, consolidatedTabsCount: 0, prunedGroupsCount: 0 };
-  }
-
-  await createRollingBackup(true);
-
+  const empty = { newGroupId: 0, consolidatedTabsCount: 0, prunedGroupsCount: 0 };
+  if (!groupIds || groupIds.length === 0) return empty;
   const idSet = new Set(groupIds);
-  const currentGroups = await getGroups();
 
-  const targetGroups = currentGroups.filter((g) => idSet.has(g.id));
-  if (targetGroups.length === 0) {
-    return { newGroupId: 0, consolidatedTabsCount: 0, prunedGroupsCount: 0 };
-  }
+  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+    const targetGroups = tabGroups.filter((g) => idSet.has(g.id));
+    if (targetGroups.length === 0) return null;
 
-  // Aggregate tabs and deduplicate by URL
-  const seenUrls = new Set<string>();
-  const consolidatedTabs: Tab[] = [];
-
-  for (const group of targetGroups) {
-    for (const tab of group.tabs || []) {
-      if (!tab || !tab.url) continue;
-      const normalizedUrl = tab.url.trim().toLowerCase();
-      if (!seenUrls.has(normalizedUrl)) {
-        seenUrls.add(normalizedUrl);
-        consolidatedTabs.push({
-          title: tab.title?.trim() || tab.url,
-          url: tab.url.trim(),
-        });
+    const seen = new Set<string>();
+    const consolidatedTabs: Tab[] = [];
+    let newest = 0;
+    for (const group of targetGroups) {
+      const t = new Date(group.date).getTime();
+      if (Number.isFinite(t)) newest = Math.max(newest, t);
+      for (const tab of group.tabs) {
+        if (!tab || !tab.url) continue;
+        const key = bundleKey(tab.url);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        consolidatedTabs.push({ title: tab.title?.trim() || tab.url, url: tab.url.trim() });
       }
     }
-  }
 
-  const newGroupId = Date.now();
-  const dateStr = new Date().toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-  const newGroupName = options?.groupName?.trim() || `Cold Storage Archive (${dateStr})`;
-  const newGroupColor = options?.groupColor || 'purple';
+    const dateStr = new Date().toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+    const newGroupId = generateUniqueGroupId([...tabGroups, ...archivedGroups].map((g) => g.id));
+    const bundle: TabGroup = {
+      id: newGroupId,
+      date: new Date(newest > 0 ? newest : Date.now()).toISOString(),
+      name: options?.groupName?.trim() || `Cold Storage Archive (${dateStr})`,
+      color: options?.groupColor || 'purple',
+      tabs: consolidatedTabs,
+    };
 
-  const newGroup: TabGroup = {
-    id: newGroupId,
-    date: new Date().toISOString(),
-    name: newGroupName,
-    color: newGroupColor,
-    tabs: consolidatedTabs,
-  };
+    return {
+      next: {
+        tabGroups: tabGroups.filter((g) => !idSet.has(g.id)),
+        archivedGroups: [bundle, ...archivedGroups],
+      },
+      result: { newGroupId, consolidatedTabsCount: consolidatedTabs.length, prunedGroupsCount: targetGroups.length },
+    };
+  }, { snapshot: true });
 
-  // Remove source groups and prepend new consolidated group
-  const remainingGroups = currentGroups.filter((g) => !idSet.has(g.id));
-  await saveGroups([newGroup, ...remainingGroups]);
-
-  return {
-    newGroupId,
-    consolidatedTabsCount: consolidatedTabs.length,
-    prunedGroupsCount: targetGroups.length,
-  };
+  return outcome ?? empty;
 }
 
 /**
- * Permanently deletes specified groups with a mandatory rolling backup safeguard.
+ * Permanently deletes the given active groups after a rolling snapshot.
  */
 export async function deleteStaleGroups(
   groupIds: number[]
 ): Promise<{ count: number; tabsDeleted: number }> {
-  if (!groupIds || groupIds.length === 0) {
-    return { count: 0, tabsDeleted: 0 };
-  }
+  const empty = { count: 0, tabsDeleted: 0 };
+  if (!groupIds || groupIds.length === 0) return empty;
+  const idSet = new Set(groupIds);
 
-  await createRollingBackup(true);
-  return deleteMultipleGroups(groupIds);
+  const outcome = await updateLibrary(({ tabGroups }) => {
+    const targets = tabGroups.filter((g) => idSet.has(g.id));
+    if (targets.length === 0) return null;
+    return {
+      next: { tabGroups: tabGroups.filter((g) => !idSet.has(g.id)) },
+      result: { count: targets.length, tabsDeleted: targets.reduce((sum, g) => sum + g.tabs.length, 0) },
+    };
+  }, { snapshot: true });
+
+  return outcome ?? empty;
 }
 
 /**
- * Deletes a single tab from a group.
- * Automatically cleans up the parent group if it becomes empty.
+ * Deletes one tab (verified by URL, so a stale index cannot remove a
+ * different tab) and prunes the group if it becomes empty.
  */
 export async function deleteSingleStaleTab(
   groupId: number,
-  tabIndex: number
-): Promise<{ groupPruned: boolean; remainingTabsCount: number }> {
-  await createRollingBackup(true);
+  tabIndex: number,
+  url: string
+): Promise<{ groupPruned: boolean; remainingTabsCount: number; removed: boolean }> {
+  const outcome = await updateLibrary(({ tabGroups }) => {
+    const result = removeTabsByRef(tabGroups, [{ groupId, tabIndex, url }]);
+    if (result.removedCount === 0) return null;
+    const remaining = result.groups.find((g) => g.id === groupId)?.tabs.length ?? 0;
+    return {
+      next: { tabGroups: result.groups },
+      result: { groupPruned: result.prunedGroupIds.includes(groupId), remainingTabsCount: remaining, removed: true },
+    };
+  }, { snapshot: true });
 
-  const groups = await getGroups();
-  const targetGroup = groups.find((g) => g.id === groupId);
-  if (!targetGroup || !targetGroup.tabs || tabIndex < 0 || tabIndex >= targetGroup.tabs.length) {
-    return { groupPruned: false, remainingTabsCount: 0 };
-  }
+  return outcome ?? { groupPruned: false, remainingTabsCount: 0, removed: false };
+}
 
-  // Remove tab
-  targetGroup.tabs.splice(tabIndex, 1);
-
-  if (targetGroup.tabs.length === 0) {
-    // Prune empty group
-    const remaining = groups.filter((g) => g.id !== groupId);
-    await saveGroups(remaining);
-    return { groupPruned: true, remainingTabsCount: 0 };
-  } else {
-    await saveGroups(groups);
-    return { groupPruned: false, remainingTabsCount: targetGroup.tabs.length };
-  }
+/** Makes a URL safe inside Markdown link parentheses. */
+export function escapeMarkdownUrl(url: string): string {
+  return url.replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/ /g, '%20').replace(/</g, '%3C').replace(/>/g, '%3E');
 }
 
 /**
@@ -449,7 +462,7 @@ export function exportStaleTabsToMarkdown(groups: StaleGroupInfo[]): string {
 
     for (const tab of group.tabs) {
       const title = tab.title || tab.url;
-      md += `- [${title.replace(/[[\]]/g, '')}](${tab.url})\n`;
+      md += `- [${title.replace(/[[\]]/g, '')}](${escapeMarkdownUrl(tab.url)})\n`;
     }
 
     md += `\n`;

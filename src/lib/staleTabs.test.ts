@@ -11,6 +11,7 @@ import {
   deleteSingleStaleTab,
   exportStaleTabsToMarkdown,
   getInactiveImpactSummary,
+  escapeMarkdownUrl,
 } from './staleTabs';
 import { type TabGroup, getGroups, getArchivedGroups } from './storage';
 
@@ -367,17 +368,20 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
       expect(res.consolidatedTabsCount).toBe(2);
 
       const active = await getGroups();
-      expect(active.length).toBe(2); // 1 new consolidated + 1 fresh active
+      expect(active.length).toBe(1); // only the fresh active group remains
 
-      const consolidated = active.find((g) => g.id === res.newGroupId);
+      // The bundle lives in the Archive, matching its "Cold Storage" purpose
+      const archived = (mockStorageStore.archivedGroups || []) as TabGroup[];
+      const consolidated = archived.find((g) => g.id === res.newGroupId);
       expect(consolidated).toBeDefined();
       expect(consolidated?.name).toBe('Consolidated Test Archive');
       expect(consolidated?.color).toBe('purple');
       expect(consolidated?.tabs.length).toBe(2);
 
-      // Verify source groups were removed
+      // Verify source groups were removed and a snapshot was taken
       expect(active.find((g) => g.id === 101)).toBeUndefined();
       expect(active.find((g) => g.id === 102)).toBeUndefined();
+      expect(mockStorageStore._backupSnapshots.length).toBeGreaterThan(0);
     });
 
     it('deleteStaleGroups prunes target groups and records a backup snapshot', async () => {
@@ -393,7 +397,7 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
 
     it('deleteSingleStaleTab removes a single tab and prunes parent group when it becomes empty', async () => {
       // 101 has 1 tab. Deleting index 0 should prune group 101
-      const res = await deleteSingleStaleTab(101, 0);
+      const res = await deleteSingleStaleTab(101, 0, 'https://tab1.com');
       expect(res.groupPruned).toBe(true);
 
       const active = await getGroups();
@@ -424,5 +428,47 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
       expect(md).toContain('- [Article 1](https://example.com/art1)');
       expect(md).toContain('- [Article 2](https://example.com/art2)');
     });
+  });
+});
+
+describe('Stale Tabs audit remediation', () => {
+  beforeEach(() => {
+    for (const k in mockStorageStore) delete mockStorageStore[k];
+  });
+
+  it('escapes parentheses and spaces in Markdown link URLs', () => {
+    expect(escapeMarkdownUrl('https://en.wikipedia.org/wiki/React_(software)')).toBe('https://en.wikipedia.org/wiki/React_%28software%29');
+    const md = exportStaleTabsToMarkdown([
+      {
+        id: 1, name: 'G', color: 'blue', date: '2026-01-01', ageDays: 100, ageLabel: '3 months', category: 'stale',
+        tabCount: 1, tabs: [{ title: 'React', url: 'https://en.wikipedia.org/wiki/React_(software)' }], isFragment: false, topDomains: [],
+      } as any,
+    ]);
+    expect(md).toContain('- [React](https://en.wikipedia.org/wiki/React_%28software%29)');
+  });
+
+  it('deleteSingleStaleTab verifies the URL and never removes a different tab', async () => {
+    mockStorageStore.tabGroups = [
+      { id: 1, date: '2026-01-01', tabs: [{ title: 'Keep', url: 'https://keep.com' }, { title: 'Del', url: 'https://del.com' }] },
+    ];
+    const first = await deleteSingleStaleTab(1, 0, 'https://del.com');
+    expect(first.removed).toBe(true);
+    expect(mockStorageStore.tabGroups[0].tabs).toEqual([{ title: 'Keep', url: 'https://keep.com' }]);
+
+    const second = await deleteSingleStaleTab(1, 0, 'https://del.com');
+    expect(second.removed).toBe(false);
+    expect(mockStorageStore.tabGroups[0].tabs).toHaveLength(1);
+  });
+
+  it('bundling keeps paths that differ only in case and uses the newest source date', async () => {
+    mockStorageStore.tabGroups = [
+      { id: 1, date: '2026-01-01T00:00:00.000Z', tabs: [{ title: 'A', url: 'https://Site.com/Path' }] },
+      { id: 2, date: '2026-02-01T00:00:00.000Z', tabs: [{ title: 'a', url: 'https://site.com/path' }, { title: 'Dup', url: 'https://site.com/Path' }] },
+    ];
+    const res = await consolidateStaleFragments([1, 2]);
+    expect(res.consolidatedTabsCount).toBe(2);
+    const bundle = mockStorageStore.archivedGroups[0];
+    expect(bundle.date).toBe('2026-02-01T00:00:00.000Z');
+    expect(bundle.tabs.map((t: any) => t.url)).toEqual(['https://Site.com/Path', 'https://site.com/path']);
   });
 });

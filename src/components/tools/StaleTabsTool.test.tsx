@@ -205,7 +205,10 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
       expect(onDataMutated).toHaveBeenCalled();
     });
 
-    expect(await screen.findByText(/Bundled 2 small collections into 1 consolidated archive/i)).toBeTruthy();
+    // Only the selected, visible small collections are bundled
+    const bundledIds = bundleSpy.mock.calls[0][0];
+    expect(bundledIds.length).toBeGreaterThan(0);
+    expect(await screen.findByText(/Bundled 2 small collections \(3 tabs\) into one group in your Archive/i)).toBeTruthy();
   });
 
   it('opens delete confirmation modal and permanently deletes selected collections', async () => {
@@ -242,6 +245,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     const deleteTabSpy = vi.spyOn(staleTabsLib, 'deleteSingleStaleTab').mockResolvedValue({
       groupPruned: false,
       remainingTabsCount: 1,
+      removed: true,
     });
 
     render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);

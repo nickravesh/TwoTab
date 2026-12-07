@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { type TabGroup, type TabGroupColor, copyToClipboardSafe } from '@/lib/storage';
+import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain } from '@/lib/storage';
 import {
   calculateAgeInDays,
   formatAgeLabel,
@@ -88,7 +88,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
   // Loading & status feedback
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   // Modals state
@@ -185,8 +185,18 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
     return selectedGroupsList.reduce((acc, g) => acc + g.tabCount, 0);
   }, [selectedGroupsList]);
 
+  // Bundling acts on what the user selected (and can see), never on hidden groups.
+  const bundleCandidates = useMemo(
+    () => selectedGroupsList.filter((g) => g.tabCount <= 2),
+    [selectedGroupsList]
+  );
+  const bundleCandidateTabs = useMemo(
+    () => bundleCandidates.reduce((acc, g) => acc + g.tabCount, 0),
+    [bundleCandidates]
+  );
+
   // Notification helper
-  const showFeedback = (text: string, type: 'success' | 'info' = 'success') => {
+  const showFeedback = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
     setStatusMessage({ text, type });
     setTimeout(() => {
       setStatusMessage((current) => (current?.text === text ? null : current));
@@ -251,23 +261,22 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       showFeedback(
         `Moved ${res.count} ${res.count === 1 ? 'collection' : 'collections'} (${res.tabsArchived} ${
           res.tabsArchived === 1 ? 'tab' : 'tabs'
-        }) to Archive. Reversible anytime from the Archive view.`
+        }) to Archive. Unarchive them anytime from the Archive view.`
       );
       if (onDataMutated) onDataMutated();
     } catch (err) {
       console.error('[TwoTab] Failed to archive collections:', err);
-      showFeedback('Failed to archive collections. Please try again.', 'info');
+      showFeedback('Failed to archive collections. Nothing was changed.', 'error');
     } finally {
       setIsPerformingAction(false);
     }
   };
 
   const handleBundleConfirm = async () => {
-    const smallGroups = matchingInactiveGroups.filter((g) => g.tabCount <= 2);
-    if (smallGroups.length === 0) return;
+    if (bundleCandidates.length === 0) return;
     setIsPerformingAction(true);
     try {
-      const ids = smallGroups.map((g) => g.id);
+      const ids = bundleCandidates.map((g) => g.id);
       const res = await consolidateStaleFragments(ids, {
         groupName: bundleCustomName.trim() || undefined,
         groupColor: bundleCustomColor,
@@ -277,12 +286,14 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       setSelectedGroupIds(new Set());
       setHasManuallyChangedSelection(false);
       showFeedback(
-        `Bundled ${res.prunedGroupsCount} small collections into 1 consolidated archive (${res.consolidatedTabsCount} tabs). Backup created.`
+        `Bundled ${res.prunedGroupsCount} small ${res.prunedGroupsCount === 1 ? 'collection' : 'collections'} (${res.consolidatedTabsCount} ${
+          res.consolidatedTabsCount === 1 ? 'tab' : 'tabs'
+        }) into one group in your Archive. A backup snapshot was saved first.`
       );
       if (onDataMutated) onDataMutated();
     } catch (err) {
       console.error('[TwoTab] Failed to bundle small collections:', err);
-      showFeedback('Failed to bundle collections. Please try again.', 'info');
+      showFeedback('Failed to bundle collections. Nothing was changed.', 'error');
     } finally {
       setIsPerformingAction(false);
     }
@@ -305,24 +316,27 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       if (onDataMutated) onDataMutated();
     } catch (err) {
       console.error('[TwoTab] Failed to delete collections:', err);
-      showFeedback('Failed to delete collections. Please try again.', 'info');
+      showFeedback('Failed to delete collections. Nothing was changed.', 'error');
     } finally {
       setIsPerformingAction(false);
     }
   };
 
-  const handleDeleteSingleTab = async (groupId: number, tabIndex: number) => {
+  const handleDeleteSingleTab = async (groupId: number, tabIndex: number, url: string) => {
     setIsPerformingAction(true);
     try {
-      const res = await deleteSingleStaleTab(groupId, tabIndex);
-      if (res.groupPruned) {
-        showFeedback('Tab removed and empty collection pruned.');
+      const res = await deleteSingleStaleTab(groupId, tabIndex, url);
+      if (!res.removed) {
+        showFeedback('That tab no longer exists.', 'info');
+      } else if (res.groupPruned) {
+        showFeedback('Tab removed and the empty collection deleted.');
       } else {
         showFeedback('Tab removed from collection.');
       }
       if (onDataMutated) onDataMutated();
     } catch (err) {
       console.error('[TwoTab] Failed to delete tab:', err);
+      showFeedback('Failed to remove the tab.', 'error');
     } finally {
       setIsPerformingAction(false);
     }
@@ -354,8 +368,12 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
     }
   };
 
-  const copyUrl = (url: string) => {
-    copyToClipboardSafe(url);
+  const copyUrl = async (url: string) => {
+    const ok = await copyToClipboardSafe(url);
+    if (!ok) {
+      showFeedback('Could not copy the URL.', 'error');
+      return;
+    }
     setCopiedUrl(url);
     setTimeout(() => {
       setCopiedUrl((prev) => (prev === url ? null : prev));
@@ -395,12 +413,12 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                     className="text-[10px] px-2 py-0.5 h-4.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10 flex items-center gap-1 font-medium"
                   >
                     <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                    <span>100% Reversible • Safe</span>
+                    <span>Snapshot before every change</span>
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Declutter your daily workspace by moving older, untouched collections to Archive.
-                  Everything stays safe and can be restored anytime.
+                  Review collections saved a while ago and move them to the Archive, bundle small ones, or delete them.
+                  Ages are measured from the date a collection was saved.
                 </p>
               </div>
             </div>
@@ -541,6 +559,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               <Button
                 variant="outline"
                 size="sm"
+                disabled={bundleCandidates.length === 0}
+                title={bundleCandidates.length === 0 ? 'Select at least one small collection to bundle' : undefined}
                 onClick={() => {
                   setBundleCustomName(
                     `Cold Storage Archive (${new Date().toLocaleDateString(undefined, {
@@ -564,7 +584,14 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       {/* 3. Feedback notification toast                                            */}
       {/* ========================================================================= */}
       {statusMessage && (
-        <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-primary/10 border border-primary/25 text-xs text-foreground shadow-xs animate-in fade-in duration-200">
+        <div
+          role={statusMessage.type === 'error' ? 'alert' : 'status'}
+          className={`shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs shadow-xs animate-in fade-in duration-200 ${
+            statusMessage.type === 'error'
+              ? 'bg-destructive/10 border-destructive/30 text-destructive'
+              : 'bg-primary/10 border-primary/25 text-foreground'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
             <span>{statusMessage.text}</span>
@@ -603,7 +630,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
           <span className="text-muted-foreground text-xs">•</span>
 
           <Badge variant="secondary" className="text-[11px] font-normal px-2 py-0.5">
-            {selectedGroupIds.size} of {displayedGroups.length} selected ({selectedTabsCount} tabs)
+            {selectedGroupsList.length} of {displayedGroups.length} selected ({selectedTabsCount} {selectedTabsCount === 1 ? 'tab' : 'tabs'})
           </Badge>
         </div>
 
@@ -847,7 +874,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                   <CardContent className="p-3 bg-card/60 divide-y divide-border/40">
                     <div className="space-y-1 max-h-[240px] overflow-y-auto custom-scrollbar pr-1">
                       {group.tabs.map((tab, idx) => {
-                        const domain = tab.url ? new URL(tab.url).hostname.replace(/^www\./, '') : '';
+                        const domain = (getSafeDomain(tab.url) || '').replace(/^www\./, '');
                         const isCopied = copiedUrl === tab.url;
 
                         return (
@@ -894,7 +921,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                               </a>
 
                               <button
-                                onClick={() => handleDeleteSingleTab(group.id, idx)}
+                                onClick={() => handleDeleteSingleTab(group.id, idx, tab.url)}
                                 className="w-5 h-5 rounded hover:bg-destructive/20 flex items-center justify-center text-muted-foreground hover:text-destructive transition-colors"
                                 title="Remove tab"
                               >
@@ -992,7 +1019,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               <span>Bundle Small Collections into One</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Combine your scattered 1–2 tab older collections into a single organized archive.
+              Combine the {bundleCandidates.length} selected {bundleCandidates.length === 1 ? 'collection' : 'collections'} with 1–2 tabs ({bundleCandidateTabs} {bundleCandidateTabs === 1 ? 'tab' : 'tabs'}) into one group in your Archive. The original collections are removed.
             </DialogDescription>
           </DialogHeader>
 
