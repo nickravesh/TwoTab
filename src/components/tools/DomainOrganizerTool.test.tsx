@@ -163,6 +163,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     const autoOrganizeSpy = vi.spyOn(domainOrganizerLib, 'autoOrganizeLibraryByDomain').mockResolvedValue({
       organizedTabsCount: 6,
       createdGroupsCount: 2,
+      duplicatesRemoved: 0,
     });
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
@@ -177,16 +178,16 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     const thresholdBtn = screen.getByRole('button', { name: /At least 5 tabs/i });
     fireEvent.click(thresholdBtn);
 
-    // Click Proceed & Organize
-    const proceedBtn = screen.getByRole('button', { name: /Proceed & Organize/i });
+    // Click Replace & Organize
+    const proceedBtn = screen.getByRole('button', { name: /Replace & Organize/i });
     fireEvent.click(proceedBtn);
 
     await waitFor(() => {
-      expect(autoOrganizeSpy).toHaveBeenCalledWith(mockTabGroups, { minTabsThreshold: 5 });
+      expect(autoOrganizeSpy).toHaveBeenCalledWith({ minTabsThreshold: 5 });
       expect(onDataMutated).toHaveBeenCalled();
     });
 
-    expect(await screen.findByText(/Organized library into 2 domain collections/i)).toBeTruthy();
+    expect(await screen.findByText(/Organized 6 tabs into 2 collections/i)).toBeTruthy();
   });
 
   it('opens delete domain confirmation dialog and executes permanent deletion', async () => {
@@ -215,7 +216,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
       expect(onDataMutated).toHaveBeenCalled();
     });
 
-    expect(await screen.findByText(/Removed all 3 tabs from "GitHub"/i)).toBeTruthy();
+    expect(await screen.findByText(/Removed 3 tabs from "GitHub"/i)).toBeTruthy();
   });
 
   it('deletes a single tab instance directly from domain card', async () => {

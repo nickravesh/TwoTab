@@ -1,13 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe } from '@/lib/storage';
 import {
-  extractDomainInfo,
   getLibraryDomainClusters,
   getDomainOrganizerSummary,
   consolidateDomain,
   autoOrganizeLibraryByDomain,
   deleteDomainTabs,
   deleteSingleTabInstance,
+  planAutoOrganize,
   type DomainCluster,
   type DomainTabInstance,
 } from '@/lib/domainOrganizer';
@@ -101,7 +101,11 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
   const [copiedTabUrl, setCopiedTabUrl] = useState<string | null>(null);
 
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' } | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const flashStatus = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
+    setStatusMessage({ text, type });
+    setTimeout(() => setStatusMessage(null), type === 'error' ? 6000 : 4000);
+  };
 
   // Compute domain clusters
   const clusters = useMemo(() => {
@@ -207,49 +211,21 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     }
   };
 
+  // The same planner the action uses, so the preview matches the result exactly.
   const autoOrganizePreview = useMemo(() => {
     if (!confirmAutoOrganizeModalOpen) return null;
-
-    const domainTabsMap = new Map<
-      string,
-      { rootDomain: string; displayName: string; suggestedColor: TabGroupColor; count: number }
-    >();
-    let totalTabs = 0;
-
-    for (const g of tabGroups) {
-      for (const t of g.tabs || []) {
-        if (!t?.url) continue;
-        totalTabs++;
-        const info = extractDomainInfo(t.url);
-        const rootDomain = info?.rootDomain || 'other';
-
-        const existing = domainTabsMap.get(rootDomain);
-        if (existing) {
-          existing.count++;
-        } else {
-          domainTabsMap.set(rootDomain, {
-            rootDomain,
-            displayName: info?.displayName || 'Web Pages',
-            suggestedColor: info?.suggestedColor || 'blue',
-            count: 1,
-          });
-        }
-      }
-    }
-
-    const qualified = Array.from(domainTabsMap.values())
-      .filter((d) => d.count >= minThreshold && d.rootDomain !== 'other')
-      .sort((a, b) => b.count - a.count);
-
-    const qualifiedTabsCount = qualified.reduce((acc, d) => acc + d.count, 0);
-    const miscTabsCount = totalTabs - qualifiedTabsCount;
-
+    const plan = planAutoOrganize(tabGroups, { minTabsThreshold: minThreshold });
+    const qualified = plan.groups
+      .filter((g) => g.rootDomain !== null)
+      .map((g) => ({ rootDomain: g.rootDomain as string, displayName: g.name, count: g.tabs.length }));
     return {
-      totalTabs,
+      totalTabs: plan.totalTabs,
       qualified,
-      miscTabsCount,
-      hasMisc: miscTabsCount > 0,
-      totalGroups: qualified.length + (miscTabsCount > 0 ? 1 : 0),
+      qualifiedTabsCount: qualified.reduce((a, q) => a + q.count, 0),
+      miscTabsCount: plan.miscTabsCount,
+      hasMisc: plan.miscTabsCount > 0,
+      duplicatesRemoved: plan.duplicatesRemoved,
+      totalGroups: plan.groups.length,
     };
   }, [tabGroups, minThreshold, confirmAutoOrganizeModalOpen]);
 
@@ -257,17 +233,14 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     if (isPerformingAction) return;
     setIsPerformingAction(true);
     try {
-      await deleteSingleTabInstance(instance.groupId, instance.tabIndex, tabGroups);
-      setStatusMessage({
-        text: `Removed "${instance.title}"`,
-        type: 'success',
-      });
+      const res = await deleteSingleTabInstance(instance.groupId, instance.tabIndex, instance.url);
+      flashStatus(res.success ? `Removed "${instance.title}"` : 'That tab no longer exists.', res.success ? 'success' : 'info');
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to delete tab:', err);
+      flashStatus(`Could not remove the tab: ${err?.message || 'unknown error'}`, 'error');
     } finally {
       setIsPerformingAction(false);
-      setTimeout(() => setStatusMessage(null), 3000);
     }
   };
 
@@ -282,7 +255,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     const finalName = isExisting && targetGroup ? targetGroup.name || 'Existing Collection' : customGroupName;
 
     try {
-      const result = await consolidateDomain(cluster.rootDomain, cluster.instances, tabGroups, {
+      const result = await consolidateDomain(cluster.rootDomain, cluster.instances, {
         mode: consolidateMode,
         targetGroupId: isExisting ? selectedExistingGroupId : undefined,
         targetGroupName: isExisting ? undefined : customGroupName,
@@ -292,19 +265,26 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
       setJustConsolidatedDomain(cluster.rootDomain);
       setTimeout(() => setJustConsolidatedDomain(null), 8000);
 
-      setStatusMessage({
-        text: `Consolidated ${result.consolidatedCount} ${cluster.displayName} ${
-          result.consolidatedCount === 1 ? 'tab' : 'tabs'
-        } into "${finalName}"${result.prunedGroupsCount > 0 ? ` (pruned ${result.prunedGroupsCount} empty groups)` : ''}`,
-        type: 'success',
-      });
+      if (result.newGroupId === 0) {
+        flashStatus('Nothing was consolidated: the destination collection no longer exists.', 'error');
+      } else {
+        flashStatus(
+          `Consolidated ${result.consolidatedCount} ${cluster.displayName} ${
+            result.consolidatedCount === 1 ? 'tab' : 'tabs'
+          } into "${finalName}"${
+            result.prunedGroupsCount > 0
+              ? ` (removed ${result.prunedGroupsCount} empty ${result.prunedGroupsCount === 1 ? 'group' : 'groups'})`
+              : ''
+          }`
+        );
+      }
 
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to consolidate domain:', err);
+      flashStatus(`Could not consolidate: ${err?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
-      setTimeout(() => setStatusMessage(null), 4000);
     }
   };
 
@@ -312,21 +292,22 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     setConfirmAutoOrganizeModalOpen(false);
     setIsPerformingAction(true);
     try {
-      const result = await autoOrganizeLibraryByDomain(tabGroups, {
+      const result = await autoOrganizeLibraryByDomain({
         minTabsThreshold: minThreshold,
       });
 
-      setStatusMessage({
-        text: `Organized library into ${result.createdGroupsCount} domain collections (${result.organizedTabsCount} total tabs)`,
-        type: 'success',
-      });
+      flashStatus(
+        `Organized ${result.organizedTabsCount} ${result.organizedTabsCount === 1 ? 'tab' : 'tabs'} into ${result.createdGroupsCount} ${
+          result.createdGroupsCount === 1 ? 'collection' : 'collections'
+        }${result.duplicatesRemoved > 0 ? ` and merged ${result.duplicatesRemoved} duplicate ${result.duplicatesRemoved === 1 ? 'link' : 'links'}` : ''}`
+      );
 
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to auto-organize library:', err);
+      flashStatus(`Could not organize the library: ${err?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
-      setTimeout(() => setStatusMessage(null), 4000);
     }
   };
 
@@ -337,17 +318,14 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     setConfirmDeleteCluster(null);
 
     try {
-      const result = await deleteDomainTabs(cluster.rootDomain, cluster.instances, tabGroups);
-      setStatusMessage({
-        text: `Removed all ${result.deletedCount} tabs from "${cluster.displayName}"`,
-        type: 'success',
-      });
+      const result = await deleteDomainTabs(cluster.instances);
+      flashStatus(`Removed ${result.deletedCount} ${result.deletedCount === 1 ? 'tab' : 'tabs'} from "${cluster.displayName}"`);
       if (onDataMutated) onDataMutated();
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to delete domain tabs:', err);
+      flashStatus(`Could not delete tabs: ${err?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
-      setTimeout(() => setStatusMessage(null), 4000);
     }
   };
 
@@ -355,7 +333,12 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     <div className="flex flex-col h-full space-y-4">
       {/* Toast Notification */}
       {statusMessage && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-2xl bg-card border border-primary/40 text-foreground flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div
+          role={statusMessage.type === 'error' ? 'alert' : 'status'}
+          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-2xl bg-card border text-foreground flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 duration-200 ${
+            statusMessage.type === 'error' ? 'border-destructive/40 text-destructive' : 'border-primary/40'
+          }`}
+        >
           <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center">
             <Sparkles className="w-3 h-3" />
           </div>
@@ -1087,7 +1070,10 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             <DialogDescription asChild className="text-muted-foreground text-xs leading-relaxed pt-2 space-y-2">
               <div>
                 <p>
-                  TwoTab will scan your entire active library of <strong className="text-foreground">{summary.totalTabs} tabs</strong> and automatically group them into clean, domain-based collections.
+                  TwoTab will rebuild your active library of <strong className="text-foreground">{summary.totalTabs} {summary.totalTabs === 1 ? 'tab' : 'tabs'}</strong> as domain-based collections.
+                </p>
+                <p className="text-destructive font-medium">
+                  All current active groups are replaced: their names and color tags are not kept. Archived groups are not touched.
                 </p>
 
                 <div className="p-3 bg-muted/30 rounded-xl border border-border/70 space-y-2 text-xs">
@@ -1122,8 +1108,9 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                       </span>
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      Creates <strong>{autoOrganizePreview.qualified.length} dedicated {autoOrganizePreview.qualified.length === 1 ? 'collection' : 'collections'}</strong> ({autoOrganizePreview.qualified.reduce((a, b) => a + b.count, 0)} tabs)
-                      {autoOrganizePreview.hasMisc ? ` and 1 miscellaneous collection (${autoOrganizePreview.miscTabsCount} tabs).` : '.'}
+                      Creates <strong>{autoOrganizePreview.qualified.length} dedicated {autoOrganizePreview.qualified.length === 1 ? 'collection' : 'collections'}</strong> ({autoOrganizePreview.qualifiedTabsCount} {autoOrganizePreview.qualifiedTabsCount === 1 ? 'tab' : 'tabs'})
+                      {autoOrganizePreview.hasMisc ? ` and 1 miscellaneous collection (${autoOrganizePreview.miscTabsCount} ${autoOrganizePreview.miscTabsCount === 1 ? 'tab' : 'tabs'}).` : '.'}
+                      {autoOrganizePreview.duplicatesRemoved > 0 && ` ${autoOrganizePreview.duplicatesRemoved} duplicate ${autoOrganizePreview.duplicatesRemoved === 1 ? 'link is' : 'links are'} merged.`}
                     </p>
                     {autoOrganizePreview.qualified.length > 0 && (
                       <div className="flex items-center gap-1.5 flex-wrap pt-1">
@@ -1148,11 +1135,11 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
                 <div className="p-2.5 bg-muted/40 rounded-xl border border-border/70 space-y-1">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
                     Automatic Rolling Backup Snapshot
                   </div>
                   <p className="text-[10px] text-muted-foreground">
-                    A timestamped restore snapshot is automatically created before any changes. You can restore your previous structure anytime in Settings.
+                    A snapshot is created first, so you can restore your previous groups from Settings → Rolling Backups.
                   </p>
                 </div>
               </div>
@@ -1162,8 +1149,8 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             <Button variant="outline" size="sm" onClick={() => setConfirmAutoOrganizeModalOpen(false)} className="text-xs cursor-pointer">
               Cancel
             </Button>
-            <Button variant="default" size="sm" onClick={executeAutoOrganize} className="text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer">
-              Proceed & Organize
+            <Button variant="destructive" size="sm" onClick={executeAutoOrganize} className="text-xs font-semibold cursor-pointer">
+              Replace & Organize
             </Button>
           </DialogFooter>
         </DialogContent>

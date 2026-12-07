@@ -396,7 +396,7 @@ describe('React Component Rendering & Regression Smoke Test Suite', () => {
 
     expect(screen.getByText('Auto-Organize Entire Library by Domain')).toBeDefined();
     expect(screen.getByText(/Grouping Threshold/i)).toBeDefined();
-    expect(screen.getByText('Proceed & Organize')).toBeDefined();
+    expect(screen.getByText('Replace & Organize')).toBeDefined();
 
     const cancelBtn = screen.getByText('Cancel');
     fireEvent.click(cancelBtn);

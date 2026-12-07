@@ -8,6 +8,8 @@ import {
   autoOrganizeLibraryByDomain,
   deleteDomainTabs,
   deleteSingleTabInstance,
+  getRootDomain,
+  planAutoOrganize,
 } from './domainOrganizer';
 import { type TabGroup } from './storage';
 
@@ -235,7 +237,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       const clusters = getLibraryDomainClusters(groups);
       const ghCluster = clusters.find((c) => c.rootDomain === 'github.com')!;
 
-      const result = await consolidateDomain('github.com', ghCluster.instances, groups, {
+      const result = await consolidateDomain('github.com', ghCluster.instances, {
         mode: 'move',
         targetGroupName: 'My GitHub Repos',
         targetGroupColor: 'purple',
@@ -280,7 +282,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       const clusters = getLibraryDomainClusters(groups);
       const ghCluster = clusters.find((c) => c.rootDomain === 'github.com')!;
 
-      const result = await consolidateDomain('github.com', ghCluster.instances, groups, {
+      const result = await consolidateDomain('github.com', ghCluster.instances, {
         mode: 'copy',
         targetGroupName: 'Copied GitHub',
       });
@@ -322,7 +324,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       ];
       mockStorageStore.tabGroups = [...messyGroups];
 
-      const result = await autoOrganizeLibraryByDomain(messyGroups, {
+      const result = await autoOrganizeLibraryByDomain({
         minTabsThreshold: 3,
         miscGroupName: 'Other Websites',
       });
@@ -377,7 +379,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       const clusters = getLibraryDomainClusters(groups);
       const spamCluster = clusters.find((c) => c.rootDomain === 'spam.com')!;
 
-      const result = await deleteDomainTabs('spam.com', spamCluster.instances, groups);
+      const result = await deleteDomainTabs(spamCluster.instances);
       expect(result.deletedCount).toBe(2);
       expect(result.cleanedGroupsCount).toBe(1); // G2 emptied and pruned
 
@@ -413,7 +415,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       const clusters = getLibraryDomainClusters(groups);
       const ghCluster = clusters.find((c) => c.rootDomain === 'github.com')!;
 
-      const result = await consolidateDomain('github.com', ghCluster.instances, groups, {
+      const result = await consolidateDomain('github.com', ghCluster.instances, {
         mode: 'move',
         targetGroupId: 101,
       });
@@ -452,7 +454,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       mockStorageStore.tabGroups = [...groups];
 
       // Remove from multi tab group
-      const res1 = await deleteSingleTabInstance(51, 1, groups);
+      const res1 = await deleteSingleTabInstance(51, 1, 'https://remove2.com');
       expect(res1.success).toBe(true);
       expect(res1.remainingTabsCount).toBe(1);
 
@@ -460,12 +462,83 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(updated.find((g) => g.id === 51)?.tabs.length).toBe(1);
 
       // Remove from solo tab group -> should prune the group
-      const res2 = await deleteSingleTabInstance(50, 0, updated);
+      const res2 = await deleteSingleTabInstance(50, 0, 'https://example.com');
       expect(res2.success).toBe(true);
       expect(res2.remainingTabsCount).toBe(0);
 
       updated = mockStorageStore.tabGroups as TabGroup[];
       expect(updated.find((g) => g.id === 50)).toBeUndefined();
     });
+  });
+});
+
+// =============================================================================
+// Audit remediation regressions
+// =============================================================================
+describe('Domain Sorter audit remediation', () => {
+  beforeEach(() => {
+    for (const k in mockStorageStore) delete mockStorageStore[k];
+  });
+
+  it('treats hosting-platform subdomains as separate sites', () => {
+    expect(getRootDomain('alice.github.io')).toBe('alice.github.io');
+    expect(getRootDomain('docs.my-app.vercel.app')).toBe('my-app.vercel.app');
+    expect(getRootDomain('foo.blogspot.com')).toBe('foo.blogspot.com');
+    expect(getRootDomain('api.github.com')).toBe('github.com');
+    expect(getRootDomain('news.bbc.co.uk')).toBe('bbc.co.uk');
+    expect(extractDomainInfo('https://alice.github.io/blog')?.rootDomain).toBe('alice.github.io');
+  });
+
+  it('planAutoOrganize counts unique tabs and keeps the newest source date', () => {
+    const groups: TabGroup[] = [
+      { id: 1, date: '2026-01-01T00:00:00.000Z', tabs: [
+        { title: 'A', url: 'https://github.com/a' },
+        { title: 'A again', url: 'https://github.com/a' },
+        { title: 'B', url: 'https://github.com/b' },
+      ] },
+      { id: 2, date: '2026-03-01T00:00:00.000Z', tabs: [{ title: 'C', url: 'https://github.com/c' }, { title: 'X', url: 'https://x.org' }] },
+    ];
+    const plan = planAutoOrganize(groups, { minTabsThreshold: 3 });
+    expect(plan.totalTabs).toBe(5);
+    expect(plan.duplicatesRemoved).toBe(1);
+    expect(plan.domainGroupsCount).toBe(1);
+    expect(plan.groups[0]).toMatchObject({ rootDomain: 'github.com', date: '2026-03-01T00:00:00.000Z' });
+    expect(plan.groups[0].tabs).toHaveLength(3);
+    expect(plan.groups[1]).toMatchObject({ rootDomain: null, date: '2026-03-01T00:00:00.000Z' });
+  });
+
+  it('autoOrganizeLibraryByDomain writes exactly the planned groups from fresh storage', async () => {
+    mockStorageStore.tabGroups = [
+      { id: 1, date: '2026-01-01T00:00:00.000Z', name: 'Old', tabs: [
+        { title: 'A', url: 'https://github.com/a' },
+        { title: 'B', url: 'https://github.com/b' },
+        { title: 'C', url: 'https://github.com/c' },
+      ] },
+    ];
+    const result = await autoOrganizeLibraryByDomain({ minTabsThreshold: 3 });
+    expect(result).toEqual({ createdGroupsCount: 1, organizedTabsCount: 3, duplicatesRemoved: 0 });
+    expect(mockStorageStore.tabGroups[0]).toMatchObject({ name: 'GitHub (github.com)', date: '2026-01-01T00:00:00.000Z' });
+    expect(mockStorageStore._backupSnapshots).toHaveLength(1);
+  });
+
+  it('deleteSingleTabInstance verifies the URL and skips stale references', async () => {
+    mockStorageStore.tabGroups = [
+      { id: 1, date: '2026-01-01', tabs: [{ title: 'Keep', url: 'https://keep.com' }, { title: 'Del', url: 'https://del.com' }] },
+    ];
+    // Index 0 now holds a different URL: the matching tab (index 1) is removed instead.
+    expect((await deleteSingleTabInstance(1, 0, 'https://del.com')).success).toBe(true);
+    expect(mockStorageStore.tabGroups[0].tabs).toEqual([{ title: 'Keep', url: 'https://keep.com' }]);
+    // Nothing matches any more: no change.
+    expect((await deleteSingleTabInstance(1, 0, 'https://del.com')).success).toBe(false);
+    expect(mockStorageStore.tabGroups[0].tabs).toHaveLength(1);
+  });
+
+  it('consolidating into a collection that no longer exists changes nothing', async () => {
+    mockStorageStore.tabGroups = [{ id: 1, date: '2026-01-01', tabs: [{ title: 'A', url: 'https://github.com/a' }] }];
+    const res = await consolidateDomain('github.com', [
+      { groupId: 1, groupName: 'G', groupDate: '2026-01-01', tabIndex: 0, title: 'A', url: 'https://github.com/a' },
+    ], { mode: 'move', targetGroupId: 999 });
+    expect(res.newGroupId).toBe(0);
+    expect(mockStorageStore.tabGroups[0].tabs).toHaveLength(1);
   });
 });
