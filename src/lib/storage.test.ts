@@ -8,11 +8,9 @@ import {
   archiveGroup,
   unarchiveGroup,
   deleteArchivedGroup,
-  getArchivedGroups,
   migrateIfNeeded,
   importData,
   importOneTabOrPlainText,
-  exportAsJson,
   exportAsMarkdown,
   exportAsPlainText,
   exportAsHtmlBookmarks,
@@ -57,7 +55,6 @@ import {
   generateUniqueGroupId,
   updateGroups,
   type TabGroup,
-  type TabGroupColor,
 } from './storage';
 
 // In-memory store to simulate chrome.storage.local

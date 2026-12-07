@@ -481,13 +481,6 @@ export function synthesizeClusterConcepts(
 
   const titles = metas.map((m) => (m.cleanTitle || '').toLowerCase());
   const domains = metas.map((m) => (m.domain || '').toLowerCase());
-  const allText =
-    titles.join(' ') +
-    ' ' +
-    metas.flatMap((m) => m.pathSegments).join(' ') +
-    ' ' +
-    tabs.map((t) => (t.url || '').toLowerCase()).join(' ');
-
   // 1. Media Music / Ambience / Soundtracks
   const isResearch = isResearchCluster(tabs, metas);
   const minMediaMatch = Math.max(2, Math.ceil(totalTabs * 0.5));

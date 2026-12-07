@@ -40,7 +40,6 @@ import {
   Globe,
   FileText,
   Copy,
-  Info,
   Sparkles,
 } from 'lucide-react';
 

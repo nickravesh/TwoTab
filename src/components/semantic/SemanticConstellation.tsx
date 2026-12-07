@@ -16,11 +16,10 @@
 // =============================================================================
 
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import type { Tab, TabGroupColor } from '@/lib/storage';
+import type { TabGroupColor } from '@/lib/storage';
 import {
   type ProjectedPoint,
   computeClusterCentroids2D,
-  type ClusterCentroid2D,
 } from '@/lib/semantic/projection';
 import { CohesionRing } from './CohesionRing';
 import { VectorSpectrum } from './VectorSpectrum';

@@ -81,7 +81,6 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
   const mockOnGroupUpdated = vi.fn();
   const mockOnDeleteGroup = vi.fn();
   const mockOnArchiveGroup = vi.fn();
-  const mockOnUnarchiveGroup = vi.fn();
 
   const testGroup: storage.TabGroup = {
     id: 101,

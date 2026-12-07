@@ -1,11 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   type TabGroup,
-  type TabGroupColor,
   SORT_OPTIONS,
   COLOR_FILTER_ITEMS,
   filterAndSortTabGroups,
-  type SortOption,
 } from './storage';
 
 describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {

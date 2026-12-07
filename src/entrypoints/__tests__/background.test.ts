@@ -538,6 +538,7 @@ describe('Manifest V3 Background Service Worker Comprehensive Test Suite', () =>
 
       expect(mockLocalStorage.tabGroups[0].tabs).toHaveLength(2);
       expect(actionBadgeText).toBe('2');
+      expect(actionBadgeColor).toBe('#10b981');
     });
 
     it('save-active-tab shows a warning badge when nothing can be saved', async () => {

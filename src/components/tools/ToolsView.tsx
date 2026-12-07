@@ -1,18 +1,15 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { type TabGroup } from '@/lib/storage';
 import { LinkHealthTool } from './LinkHealthTool';
 import { DuplicateCleanerTool } from './DuplicateCleanerTool';
 import { DomainOrganizerTool } from './DomainOrganizerTool';
 import { StaleTabsTool } from './StaleTabsTool';
-import { Button } from '@/components/ui/button';
 import {
   Activity,
   Copy,
   FolderTree,
   Clock,
   Sparkles,
-  Wrench,
-  Layers,
 } from 'lucide-react';
 
 interface ToolsViewProps {

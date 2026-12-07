@@ -1,4 +1,3 @@
-import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ConsentDialog } from './ConsentDialog';
@@ -637,7 +636,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
     });
 
     it('handles interactive zoom in and zoom out controls cleanly', () => {
-      const { container } = render(
+      render(
         <SemanticConstellation
           points={[
             {

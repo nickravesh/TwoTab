@@ -39,8 +39,6 @@ import {
   Clock,
   Sparkles,
   Bookmark,
-  Sun,
-  Moon,
   Monitor,
   Palette,
 } from 'lucide-react';

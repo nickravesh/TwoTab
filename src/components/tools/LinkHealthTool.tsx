@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   type TabGroup,
-  type Tab,
 } from '@/lib/storage';
 import {
   type LinkHealthResult,
@@ -22,7 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardFooter } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
@@ -50,7 +49,6 @@ import {
   History,
   Zap,
   WifiOff,
-  SquareCheck,
 } from 'lucide-react';
 
 interface LinkHealthToolProps {

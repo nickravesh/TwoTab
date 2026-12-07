@@ -6,7 +6,6 @@ import {
   CONTEXT_MENU_GUIDES,
   FAQ_ITEMS,
   searchHelpContent,
-  type HelpCategoryKey,
 } from './helpData';
 
 describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {

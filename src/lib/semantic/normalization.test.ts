@@ -11,7 +11,6 @@ import {
   buildSemanticPrompt,
   hashString,
   isTrackingParameter,
-  calculateTabInformativeness,
 } from './normalization';
 
 describe('Normalization Engine (src/lib/semantic/normalization.ts)', () => {

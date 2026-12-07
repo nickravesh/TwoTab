@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 describe('Dormant Tab Engine (dormant/main.ts)', () => {
-  let originalLocation: Location;
 
   beforeEach(() => {
     vi.resetModules();

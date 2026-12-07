@@ -4,24 +4,13 @@ import {
   Search,
   Zap,
   Maximize2,
-  Tag,
-  ArrowUpDown,
-  Layers,
   MousePointerClick,
   Sparkles,
   Keyboard,
   Cpu,
   Lock,
-  RefreshCw,
-  FileText,
-  Palette,
   HelpCircle,
-  Activity,
-  Copy,
-  Globe,
-  Clock,
   ArrowRight,
-  ExternalLink,
   ShieldCheck,
   CheckCircle2,
   Info,
@@ -31,10 +20,9 @@ import {
   ChevronUp,
   Lightbulb,
   CornerDownRight,
-  ListFilter,
   Check,
 } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -47,14 +35,8 @@ import {
 import { getAppVersion } from '@/lib/version';
 import {
   HELP_CATEGORIES,
-  HELP_GUIDES,
-  KEYBOARD_SHORTCUTS,
-  CONTEXT_MENU_GUIDES,
-  FAQ_ITEMS,
   searchHelpContent,
   type HelpCategoryKey,
-  type HelpGuide,
-  type ShortcutItem,
 } from './helpData';
 
 interface HelpCenterViewProps {

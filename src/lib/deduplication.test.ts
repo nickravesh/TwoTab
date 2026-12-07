@@ -4,7 +4,6 @@ import {
   normalizeTitle,
   findDuplicateClusters,
   findDuplicateGroups,
-  getDeduplicationSummary,
   cleanAllDuplicates,
   removeSpecificInstances,
   mergeGroups,

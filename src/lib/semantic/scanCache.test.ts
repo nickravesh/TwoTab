@@ -4,7 +4,6 @@ import {
   getCachedSemanticScan,
   saveSemanticScanCache,
   clearSemanticScanCache,
-  SCAN_CACHE_TTL_MS,
   SCAN_CACHE_STORAGE_KEY,
 } from './scanCache';
 import type { Tab } from '../storage';

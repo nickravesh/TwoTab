@@ -567,7 +567,7 @@ function runCompleteLinkageHAC(
           // If no substantive candidate spans across distinct domains, and pairwise coherence across domains isn't >= 0.85:
           if (!hasCrossDomainCandidate && metrics.minPairwiseSimilarity < 0.85) {
             // Partition tabs by domain so coherent single-domain cores are preserved
-            for (const [dom, domIndices] of remainingDomainMap.entries()) {
+            for (const domIndices of remainingDomainMap.values()) {
               let totalDomTabs = domIndices.length;
               for (const idx of domIndices) {
                 totalDomTabs += (dedupMap.get(idx)?.length || 0);

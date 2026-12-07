@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe } from '@/lib/storage';
 import {
   getLibraryDomainClusters,
@@ -31,16 +31,13 @@ import {
   ChevronDown,
   ChevronsUpDown,
   RotateCcw,
-  Clock,
   Check,
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
   Trash2,
   Layers,
-  ArrowRight,
   Globe,
-  Plus,
   Copy,
   FolderPlus,
 } from 'lucide-react';
@@ -648,7 +645,6 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
         {filteredClusters.map((cluster) => {
           const isExpanded = searchQuery.trim() ? true : expandedDomains[cluster.id] !== false;
           const isJustConsolidated = justConsolidatedDomain === cluster.rootDomain;
-          const isOrganized = cluster.groupsCount === 1;
 
           return (
             <Card

@@ -4,6 +4,7 @@
     "jsx": "react-jsx",
     "types": ["@types/chrome"],
     "noUncheckedIndexedAccess": false,
+    "noUnusedLocals": true,
     "skipLibCheck": true,
     "strict": true
   },

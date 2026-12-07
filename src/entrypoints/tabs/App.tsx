@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useMemo, useDeferredValue, useCallback, useLayoutEffect } from 'react';
+import React, { useEffect, useState, useRef, useMemo, useDeferredValue, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { 
   getGroups, 
@@ -57,24 +57,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog';
 import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -86,34 +72,32 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import { 
-  Search, 
-  Trash2, 
-  Archive, 
-  LayoutDashboard, 
-  Settings, 
-  HelpCircle, 
-  Plus, 
-  RotateCcw, 
-  Download, 
-  Upload, 
-  Edit2, 
-  Check, 
-  X, 
-  History, 
-  Sparkles, 
-  Info, 
-  Layers, 
-  ChevronDown, 
-  BookOpen, 
-  ShieldAlert, 
-  Globe, 
-  Sun, 
+import {
+  Search,
+  Trash2,
+  Archive,
+  LayoutDashboard,
+  Settings,
+  HelpCircle,
+  Plus,
+  RotateCcw,
+  Download,
+  Upload,
+  Edit2,
+  Check,
+  X,
+  History,
+  Sparkles,
+  Info,
+  Layers,
+  ChevronDown,
+  ShieldAlert,
+  Globe,
   SunMedium,
-  Moon, 
-  Monitor, 
-  Copy, 
-  Bookmark, 
+  Moon,
+  Monitor,
+  Copy,
+  Bookmark,
   Palette,
   Pin,
   PinOff,
@@ -126,12 +110,7 @@ import {
   Code,
   FileSpreadsheet,
   Keyboard,
-  MousePointerClick,
   RefreshCw,
-  Cpu,
-  Lock,
-  CheckCircle2,
-  AlertCircle,
   Activity,
   HardDrive,
   ShieldCheck,
@@ -139,18 +118,15 @@ import {
   List,
   Type,
   Maximize2,
-  Grid,
   Tag,
   ArrowUpDown,
-  SlidersHorizontal,
-  Filter,
   Wrench,
   PanelLeft,
   PanelLeftClose,
 } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
 import { useCommandShortcuts, SHORTCUTS_SETTINGS_URL } from '@/hooks/useCommandShortcuts';
-import { THEME_PALETTES, type ThemePalette } from '@/lib/theme';
+import { THEME_PALETTES } from '@/lib/theme';
 import {
   ConsentDialog,
   ProgressDialog,
@@ -184,10 +160,6 @@ interface DeleteConfirmState {
 // Virtualized Card Grid — renders only visible rows for 60 FPS at 10,000+ tabs
 // =============================================================================
 
-const CARD_HEIGHT = 220;
-const CARD_GAP = 20; // gap-5 = 20px
-const MIN_CARD_WIDTH = 280;
-const ROW_HEIGHT = CARD_HEIGHT + CARD_GAP;
 const GRID_PADDING = 32; // p-8 = 32px
 
 function useContainerColumnCount(
@@ -1896,10 +1868,6 @@ function AppContent() {
     loadData();
   };
 
-  const handleCancelRename = () => {
-    setEditingGroupId(null);
-    setEditingName('');
-  };
 
   const handleRemoveClosedItem = async (id: string) => {
     await removeRecentlyClosedItem(id);
