@@ -1,0 +1,296 @@
+# Intelligent Tab Grouping (On-Device Semantic Subsystem)
+
+> Verified against **v1.17.0** (commit `e9a416c`).
+>
+> **Code locations:**
+> - `src/lib/semantic/`
+> - `src/workers/embedding.worker.ts`
+> - `src/components/semantic/`
+> - the integration in `src/entrypoints/tabs/App.tsx` (`handleOpenIntelligentGrouping`, `executeIntelligentGrouping`, `handleApplySemanticGrouping`)
+
+Intelligent Grouping reorganises all active saved tabs into topic-based groups. It uses a sentence-embedding model running locally in a Web Worker, deterministic clustering, and lexical group naming. No tab data is sent anywhere. The only network activity is the one-time model download from huggingface.co (see [privacy_and_network.md](privacy_and_network.md)).
+
+---
+
+## 1. Pipeline overview
+
+```mermaid
+graph LR
+    BTN["Group Intelligently<br/>(Dashboard header)"] --> SC{"24 h scan cache<br/>hit?"}
+    SC -- yes --> PV
+    SC -- no --> MC{"Model in<br/>CacheStorage?"}
+    MC -- no --> CD[ConsentDialog]
+    CD --> RUN
+    MC -- yes --> RUN
+    subgraph RUN [executeIntelligentGrouping]
+      INIT["provider.initialize()<br/>worker INIT"] --> NORM["normalizeTab()<br/>semantic prompt"]
+      NORM --> EMB["worker EMBED<br/>384-d vectors"]
+      EMB --> CL["clusterTabs()<br/>complete-linkage HAC 0.70"]
+      CL --> NM["generateGroupName()"]
+      NM --> SAVE["saveSemanticScanCache()"]
+    end
+    SAVE --> PV[GroupingPreviewDialog]
+    PV -- Apply --> RE["applyReorganization()<br/>snapshot → replace tabGroups"]
+```
+
+**Scope**
+- Every **active** group is included, regardless of the current search or filter.
+- Archived groups are never touched.
+
+**Guards**
+- With no groups, or fewer than 2 tabs in total, the flow stops with a toast.
+
+**Re-entrancy**
+- The button is not disabled while a run is in progress.
+
+---
+
+## 2. Model and runtime
+
+| Item | Value |
+|---|---|
+| Library | `@huggingface/transformers` 4.3 (bundles `onnxruntime-web`) |
+| Model | `Xenova/all-MiniLM-L6-v2`, task `feature-extraction`, `pooling: 'mean'`, `normalize: true` |
+| Precision | `dtype: 'fp32'`, unquantised (`onnx/model.onnx`, about 90 MB) |
+| Output | 384-dimensional unit vectors |
+| Download source | `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (library default host) |
+| Model cache | Browser CacheStorage `transformers-cache` (`env.useBrowserCache = true`, `env.allowLocalModels = false`) |
+| ORT runtime | Bundled at `public/ort/ort-wasm-simd-threaded.asyncify.{mjs,wasm}` and loaded through `wasmPaths` from `chrome.runtime.getURL('ort/')` |
+| Threads | `numThreads = 1`, `proxy = false` |
+| WASM cache | `env.useWasmCache = false`, because MV3's CSP blocks `blob:` module imports |
+| Context | Dedicated module Worker created by the dashboard page (not the service worker, and not an offscreen document) |
+
+### Worker protocol
+
+Requests take the form `{ id, type, payload }`.
+
+| Request | Payload | Reply |
+|---|---|---|
+| `INIT` | `{ wasmBaseUrl }` | `INIT_SUCCESS` |
+| `EMBED` | `{ texts }` | `EMBED_SUCCESS { embeddings: Float32Array[] }` |
+| `DISPOSE` | — | `DISPOSE_SUCCESS` |
+| (any failure) | — | `ERROR { error }` |
+
+The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Transformers.js download events, plus `{status:'embedding', loaded, total}` after each text.
+
+### How EMBED processes texts
+
+- Texts are embedded **one at a time**. This avoids an ORT `SafeIntOnOverflow` crash seen with batching.
+- An empty text is replaced with `'Untitled'`.
+- A failing item is retried once, truncated to 120 characters. If the retry also fails, the whole request fails.
+- Output tensors are disposed after each item.
+
+### Page-side provider
+
+`SemanticEmbeddingProvider` (`embeddingProvider.ts`) is a lazy singleton.
+
+**Initialisation**
+- `initialize()` is idempotent and can be retried after an error.
+
+**In-memory cache**
+- Prompts are cached in memory, keyed by a 32-bit FNV-1a hash.
+
+**Fallbacks**
+- With no `Worker` available (Node/tests), it returns zero vectors.
+- A test engine can be injected with `setTestInferenceEngine`.
+
+**Cancellation**
+- `terminate()` sends `DISPOSE`, terminates the worker, and drops pending requests without rejecting them.
+
+**Timeouts**
+- There are none anywhere in the pipeline.
+
+**Model-cached check**
+- `isModelCached()` looks for any CacheStorage cache whose name contains `transformers` or `huggingface`.
+- Within it, it looks for any request URL containing `all-MiniLM-L6-v2` or `model.onnx`.
+- A partially downloaded model therefore counts as cached.
+
+---
+
+## 3. Normalisation (`normalization.ts`)
+
+`normalizeTab(tab)` produces `NormalizedTabMetadata` in these steps:
+
+1. **Dormant unwrap.** Up to 5 levels of `dormant.html?url=…&title=…`, handling double-encoded URLs. Placeholder titles such as "Loading dormant…" are ignored.
+2. **URL sanitising.**
+   - The hash is dropped.
+   - Query keys are removed when they are tracking parameters: 106 exact keys in `EXTENDED_TRACKING_PARAMS`, plus the prefixes `utm_ hsa_ pk_ mtm_ matomo_ piwik_ at_ aff_ _hs _ga`.
+   - A 29-key `FUNCTIONAL_PARAMS_SAFELIST` (`q`, `page`, `v`, `t`, `id`, `lang`, …) always wins.
+   - Remaining keys are sorted, and default ports are stripped.
+3. **Domain.**
+   - The host is lowercased, and `www.`/`m.` are stripped.
+   - The root domain comes from the same multi-part TLD list used by the Domain Sorter.
+   - Special schemes (`chrome://`, `about:`, `file:`, …) get labels.
+4. **Title cleaning.**
+   - Strips bidi marks, HTML entities, notification badges like `(3)`, brand suffixes and prefixes, and e-commerce/tutorial prefixes in English and Persian.
+   - Turns URL-like titles into their last path slug.
+5. **Path segments.**
+   - Decoded and stripped of extensions, routing tokens (`watch`, `dp`, `p`, …), IDs, UUIDs, hex strings and language codes.
+   - At most 6 segments are kept.
+   - Semantic query values (`q`, `search`, `tag`, …) are appended.
+6. **Prompt.**
+   - Format: `Title: <title>. Domain: <host>. Path: <segments>.`
+   - The Domain part is omitted for multi-topic platforms (YouTube, Google, Reddit, ChatGPT, Amazon, Medium, …).
+   - The prompt is truncated to 512 characters.
+7. **`hash`.** `cyrb53(cleanUrl::cleanTitle)`, used for exact-duplicate collapsing.
+8. **Informativeness score (SIQ, 0–1).**
+   - Error pages, homepages and generic titles score low.
+   - A score below 0.35 marks the tab `isLowInformation`, which sends it straight to "Ungrouped".
+
+---
+
+## 4. Clustering (`clustering.ts`)
+
+`clusterTabs(items, { similarityThreshold: 0.70, minimumGroupSize: 2 })` runs **synchronously on the dashboard's main thread**.
+
+1. **Tiering.** Low-information tabs are set aside as ungrouped.
+2. **Deduplication.** Tabs are collapsed by `hash`. Duplicates follow their primary into its cluster.
+3. **Complete-linkage agglomerative clustering.**
+   - Builds the full cosine matrix. Vectors are already unit-normalised, so the dot product is used.
+   - Repeatedly merges the best pair of clusters while their *minimum* pairwise similarity is at least the threshold. Requiring the minimum, not the average, is the anti-chaining guarantee.
+4. **Per-cluster checks**, for clusters of at least the minimum size:
+   - **Centroid:** compute it.
+   - **Name:** generate one.
+   - **Purity:** measure mean/min pairwise similarity and domain diversity.
+   - **Grab-bag quarantine:** disband the cluster when there is no shared phrase and either it sits on one multi-topic host, spans 2 or more hosts, or has a mean similarity below 0.85.
+   - **Cross-domain cleanup:** prune cross-domain outliers, then split by root domain when the minimum similarity is below 0.85 and there is no cross-domain phrase support.
+5. **Second-stage merge** of fragmented clusters whose names match or are compatible. It uses these centroid / cross-mean / cross-min thresholds:
+
+   | Case | Centroid | Cross-mean | Cross-min |
+   |---|---|---|---|
+   | Identical specific names | 0.65 | 0.58 | 0.45 |
+   | Compatible topics | 0.68 | 0.58 | 0.45 |
+   | Otherwise | 0.80 | threshold | 0.60 |
+
+6. **Ordering.** Clusters are sorted by size and get IDs of the form `semantic-group-<rank>-<index>`. `coherenceScore` is the mean pairwise similarity.
+
+The algorithm is a naive O(N³) agglomerative clustering with **no cap on the number of tabs**. Very large libraries can block the dashboard for a while.
+
+---
+
+## 5. Naming (`naming.ts`)
+
+Naming is deterministic and purely lexical: there is no LLM and no extra embedding calls.
+
+1. **Color.** From the branded-domain table, otherwise `blue`.
+2. **Special names.** Clusters whose titles are all block or error pages are named `Domain Blocked` or `Error 403` and colored grey.
+3. **Candidate phrases.**
+   - 1–4-grams drawn from title chunks, split on `| • · — – :`.
+   - Prepositional inversion (e.g. "X for Y" becomes "Y X").
+   - Cross-tab phrase frequency.
+   - Synthesised concepts from hard-coded heuristics (music/ambience, Mac software, AI models, shopping categories, …).
+4. **Scoring.** Candidates are scored on coverage, document frequency, centroid alignment and a medoid bonus. Boilerplate and platform-only phrases are penalised.
+5. **Fallbacks** when no phrase is shared: the medoid tab's best phrase, then the brand name, then the host label, then `Saved Collection`.
+6. **Post-processing.** Brand prefixes for boilerplate words, and a ` Research` suffix for academic clusters.
+
+> Several heuristics were tuned against the author's own browsing export. Naming quality on other libraries is not separately validated.
+
+---
+
+## 6. Preview dialog (`GroupingPreviewDialog.tsx`)
+
+**Editing proposals**
+- Rename a group.
+- Pick one of 9 colors.
+- Exclude a tab. A group left with fewer than 2 tabs is dissolved.
+- Dissolve a group.
+- **Move to** another group, for an ungrouped tab.
+- **New Group** from an ungrouped tab, which creates a 1-tab group.
+- Search.
+
+**Re-clustering**
+- **Granularity** offers Broad (0.64), Balanced (0.70) and Focused (0.76). It re-clusters in memory from the stored embeddings and does not update the cache.
+- **Re-scan** forces a fresh run.
+- Both ask for confirmation if you have made edits.
+- Each group shows a "% Cohesion" badge, the coherence score.
+
+> ⚠️ The ungrouped section says those tabs are "Preserved in your active window as individual tabs". In reality they are saved into a grey `Ungrouped Tabs` group.
+
+---
+
+## 7. Applying (`reorganizer.ts`)
+
+`applyReorganization({ originalGroups, proposedGroups, ungroupedTabs })`:
+
+1. `createRollingBackup(true)`. If this throws, the apply aborts.
+2. Read the current `tabGroups` (outside the storage queue).
+3. Sanitise the proposed groups to `{id, date, name, color, tabs:[{title,url}]}`. Proposed IDs are `Date.now() + index`.
+4. Append `Ungrouped Tabs` (grey) if any tabs were left ungrouped.
+5. Insert all proposed groups where the first original group was. Drop the other originals, and keep groups that were not part of the scan (e.g. saved meanwhile).
+6. `storageQueue.enqueue(safeStorageSet({ tabGroups }))`.
+
+**On success** the scan cache is cleared and the dashboard reloads.
+
+**Undoing**
+- `rollbackReorganization()` exists but is **not wired to the UI**.
+- Users recover through Settings → Rolling Backups.
+
+Because App passes **all** active groups as `originalGroups`, applying replaces the whole active library. Original names, colors and dates are not preserved.
+
+---
+
+## 8. Scan cache (`scanCache.ts`)
+
+Results are cached in `chrome.storage.local` under `twotab_semantic_scan_cache`.
+
+**What is stored**
+- The clusters.
+- The ungrouped tabs.
+- Every tab together with its **384-float embedding**, as a JSON number array.
+
+**When it is reused**
+- For 24 h, while the fingerprint of all `url:::title` strings is unchanged.
+
+**When it is removed**
+- Only after a successful Apply.
+- Not on Cancel, not when it expires, and not by Clear All Data.
+
+> Some code comments claim embeddings are never persisted. That is not accurate; see [known_issues.md](known_issues.md).
+
+---
+
+## 9. Consent and revocation
+
+**No consent flag is stored.**
+- The ConsentDialog appears whenever `isModelCached()` is false.
+- After the model has downloaded, the dialog never appears again.
+
+**The dialog**
+- States: "~90 MB One-Time Download", "100% Local & Private", "Works Offline".
+- Does not name the download host.
+
+**Revoking**
+- There is no in-app way to delete the model or revoke consent.
+- Clear the extension's site data, or uninstall the extension.
+
+---
+
+## 10. Unused but shipped code
+
+These components and functions are implemented and tested, but **not rendered or called** in production:
+
+- `SemanticConstellation`, `VectorSpectrum`, `CohesionRing`
+- `projectEmbeddingsTo2D`: deterministic 2-D PCA via power iteration, plus force-based collision relaxation
+- `computeVectorSpectrum`
+- `computeSimilarityMatrix`
+- `rollbackReorganization`
+
+---
+
+## 11. Tests
+
+| Suite | Exercises production code? |
+|---|---|
+| `src/lib/semantic/*.test.ts` | Yes: unit tests per module (the provider is tested with an injected engine; the worker itself is untested) |
+| `src/components/semantic/semanticComponents.test.tsx` | Yes: mounts the dialogs and the unused visualisations |
+| `tests/e2e/semantic/tier1_features/*`, `tier2_boundaries/*`, `harness.test.ts` | **Mostly no.** They test a reference implementation in `harness/oracle.ts`, an in-file mock provider, storage helpers, or literal assertions. Only `f28_real_world_clustering_quality.test.ts` calls production `clusterTabs`, using synthetic angle vectors |
+| `tests/e2e/semantic/real_world_corpus_runner.test.ts` | Yes: production `clusterTabs` on an inline ~40-tab corpus with synthetic vectors. Asserts exact group names |
+| `tests/e2e/semantic/real_world_export_eval.test.ts` | Yes, end to end with **real** embeddings (details below) |
+
+Details of `real_world_export_eval.test.ts`:
+
+- **Input.** Reads `twotab-export-2026-10-02.json` from the repo root. The file is gitignored, and the tests are skipped when it is absent.
+- **Embeddings cache.** Caches embeddings in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real model in Node, which downloads it from huggingface.co on first use.
+- **Output.** Writes `eval_results/optimized_grouping.json` and compares it with `eval_results/baseline_grouping.json`.
+
+See [development.md](development.md#real-world-semantic-evaluation) for how to run it.

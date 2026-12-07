@@ -6,13 +6,13 @@
 
   **A privacy-first, ultra-lightweight tab manager and OneTab alternative for modern Chromium browsers.**
 
-  [![Version](https://img.shields.io/badge/version-1.11.1-blue.svg)](package.json)
+  [![Version](https://img.shields.io/badge/version-1.17.0-blue.svg)](package.json)
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
   [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
   [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)
-  [![Tests](https://img.shields.io/badge/tests-132%20passed-brightgreen.svg)](vitest.config.ts)
+  [![Tests](https://img.shields.io/badge/tests-833%20passed-brightgreen.svg)](vitest.config.ts)
   [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-  [![Privacy](https://img.shields.io/badge/privacy-100%25%20local%20offline-orange.svg)](#-privacy--offline-guarantee)
+  [![Privacy](https://img.shields.io/badge/privacy-local--first-orange.svg)](#-privacy--offline-guarantee)
 
 </div>
 
@@ -20,7 +20,7 @@
 
 ## 📖 Overview
 
-**TwoTab** is a high-performance, open-source Google Chrome extension designed to replace legacy tab hoarders. It instantly converts sprawling windows of open tabs into structured, searchable collections—saving up to **95% of system memory** while giving you powerful tools to inspect, organize, verify, and export your tabs.
+**TwoTab** is a high-performance, open-source Google Chrome extension designed to replace legacy tab hoarders. It turns sprawling windows of open tabs into structured, searchable collections, freeing the memory those tabs used. It also gives you tools to inspect, organize, verify and export your tabs.
 
 TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 19**, **TypeScript**, **Tailwind CSS**, and **shadcn/ui (Radix primitives)**.
 
@@ -28,60 +28,68 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 
 ## ✨ Key Features
 
-### ⚡ 1-Click Capture & Dormant Tab Restoration
-- **Instant Memory Relief**: Condense dozens or hundreds of tabs into clean collections with a single click or keyboard shortcut.
-- **Zero-Bandwidth Dormant Restores**: Restore massive tab collections instantly as lightweight placeholder tabs that load zero network resources and consume virtually zero RAM until you activate them.
+### ⚡ Capture & Dormant Restoration
+- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
+- **Protect Pinned Tabs** (on by default) keeps pinned tabs open and out of saved groups.
+- **Dormant restores:** large groups (more than 10 tabs) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
 
-### 🔍 Link Health & Dead Link Inspector
-- **Background Crawler Engine**: Proactively scans saved collections to discover broken URLs (404s, DNS failures, expired hostnames) and redirects.
-- **Rate-Limited Scheduler**: Gentle background queue throttles network traffic to prevent server rate limiting.
-- **Offline Network Guardian**: Automatically pauses link scanning during network dropouts and seamlessly resumes when connectivity is re-established.
-- **Batch Resolution**: One-click actions to automatically update redirected URLs, quarantine broken links into dedicated archive groups, or permanently purge dead tabs.
+### 🗂️ Dashboard & Inspector Workspace
+- Collapsible sidebar with a compact icon rail.
+- Comfortable, Compact and List densities, with a virtualized grid.
+- Search, a multi-select color filter (9 tags + Untagged) and 7 sort modes.
+- **Inspector** modal (FLIP morph from the card): domain filter pills, drag-and-drop reordering, multi-select with Open / Extract / Copy / Delete, 6-second undo, add link, Markdown copy, and **Restore as native Chrome Tab Group**.
+- **Archive** and **Recently Closed** views. Recently Closed tracks tabs you close in the browser, up to a configurable limit.
 
-### 🧹 Intelligent Deduplication Engine
-- **Fuzzy URL Normalization**: Strips tracking tokens, anchor fragments, trailing slashes, and protocol differences to detect true duplicate links.
-- **Batch Deduplication**: Clear identical tabs across collections in seconds with configurable strategies (*Keep Oldest* vs. *Keep Newest*).
-- **Safety Snapshots**: Every deduplication or batch action captures an automated safety snapshot before executing.
+### 🧰 Tools Hub
+- **Link Health:** user-started background scan of every saved URL, sorting each into Healthy, Redirected, Protected, Broken or Unreachable. Rate-limited per host, pauses automatically while offline, and offers batch Update / Quarantine / Purge plus Wayback lookup.
+- **Duplicates:** exact, canonical (tracking-stripped) and same-title detection. Keep the first-saved, most-recent or largest-group copy, and merge groups that overlap by 70% or more.
+- **Domain Sorter:** cluster tabs by root domain or subdomain, consolidate (move or copy), delete by domain, or auto-organize the whole library.
+- **Stale Tabs:** review groups older than 30 / 90 / 180 / 365 days, then archive, delete, bundle or export them.
+- A rolling safety snapshot is taken before every mutating tool action.
 
-### 🏷️ Native Chrome Tab Groups & Organization
-- **Native Group Restoration**: Reopen saved collections directly as native colored Chrome Tab Groups.
-- **Color Tagging Spectrum**: Categorize collections with 10 distinct color hues (Slate, Blue, Purple, Pink, Red, Orange, Amber, Emerald, Cyan, or Untagged).
-- **Multi-Filter & 7-Mode Sorting**: Filter dynamically by one or multiple color tags, or sort collections by Date (Newest/Oldest), Tab Count, Title (A-Z/Z-A), or Color Spectrum.
+### 🧠 Intelligent Grouping (on-device AI)
+- Groups saved tabs by topic using `Xenova/all-MiniLM-L6-v2` embeddings, computed locally in a Web Worker with WebAssembly.
+- Uses complete-linkage clustering and deterministic group naming.
+- An editable preview comes before anything is applied, and a snapshot is taken first.
+- The ~90 MB model is downloaded once from Hugging Face after you consent. Tab data never leaves the device.
 
-### 🗂️ Card Workspace & Spatial FLIP Animations
-- **Morphing Inspector Modal**: Cards seamlessly expand into centered modal workspaces with Apple-grade spatial FLIP animations.
-- **Domain Filter Chips**: Scrollable domain pills with live counters to isolate tabs from specific domains (e.g. `github.com`, `youtube.com`).
-- **Drag & Drop Reordering**: Rearrange tabs smoothly within a group.
-- **Batch Selection**: Select multiple tabs to delete or extract into a brand-new tab group atomically.
+### 📦 Import, Export & Backups
+- **Export:** JSON (full fidelity), Markdown, HTML bookmarks, CSV and OneTab text. Download a file or copy to the clipboard.
+- **Import:** TwoTab JSON, plus OneTab / plain-text / Markdown link lists, in **Merge** or **Replace** mode.
+- **Rolling snapshots:** taken every 6 hours (the 5 most recent are kept), restorable from Settings.
 
-### 📦 Multi-Format Data Hub (Import & Export)
-- **Export Formats**:
-  - **JSON**: Full-fidelity state backup including groups, archives, recently closed tabs, and settings.
-  - **Markdown (`.md`)**: Formatted hierarchical outlines with clickable links ready for Obsidian, Notion, or Bear.
-  - **HTML Bookmarks (`.html`)**: Standard Netscape bookmark file format compatible with Chrome, Firefox, Safari, and Edge.
-  - **CSV Spreadsheet (`.csv`)**: Tabular exports for Excel or Google Sheets.
-  - **OneTab Plain Text (`.txt`)**: URL and title lists compatible with OneTab.
-- **Smart Importer**: Schema validation, automatic group ID deduplication, and safe migration handling.
+### 🎨 Themes & Appearance
+- **9 themes:**
+  - *Dark:* macOS Midnight, Raycast Obsidian, Nordic Aurora, Cyber Ocean, Sunset Charcoal
+  - *Light:* macOS Studio, Warm Linen, Glacial Mist, Porcelain Rosé
+  - Plus a System option
+- Circular view-transition ripple when switching themes. It respects reduced motion.
+- Also available: OLED black, UI scale, ambient glow, favicon style and film grain.
 
-### 🎨 Curated Design System & View Transitions
-- **7 Hand-Crafted Themes**:
-  - *Dark*: Studio Indigo, Midnight Obsidian, Cyber Emerald.
-  - *Light*: Paper Linen, Glacier Frost, Porcelain Rosé, Sunset Amber.
-- **Circular Ripple Transitions**: Smooth circular clip-path wave reveals when toggling themes, driven by modern browser View Transitions.
-
-### 🛡️ Privacy & Offline Guarantee
-- **100% Local**: TwoTab runs entirely inside your browser using `chrome.storage.local`.
-- **Zero Telemetry**: No external analytics, no user tracking, no third-party scripts, and no external servers.
+### 🛡️ Privacy
+- Your library is stored only in your browser (`chrome.storage.local`). There are no accounts, servers, analytics or telemetry.
+- Network requests are limited to:
+  - favicons from Google's favicon service (switch off with *Favicon Style → Hidden*);
+  - the Inter web font;
+  - Link Health scans that you start;
+  - the one-time AI model download.
+- Details: [docs/privacy_and_network.md](docs/privacy_and_network.md).
 
 ---
 
 ## ⌨️ Keyboard Shortcuts
 
-| Shortcut (Mac) | Shortcut (Windows/Linux) | Action |
-| :--- | :--- | :--- |
-| <kbd>⌘</kbd> + <kbd>S</kbd> | <kbd>Ctrl</kbd> + <kbd>S</kbd> | Save and close all tabs in the active window |
-| <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>S</kbd> | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Save and close tabs across all open windows |
-| <kbd>⌘</kbd> + <kbd>⌥</kbd> + <kbd>S</kbd> | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>S</kbd> | Stash only the currently active tab |
+All shortcuts work inside the TwoTab dashboard. TwoTab does not register global browser shortcuts.
+
+| Shortcut (Mac) | Shortcut (Windows/Linux) | Where | Action |
+| :--- | :--- | :--- | :--- |
+| <kbd>⌘</kbd> + <kbd>B</kbd> or <kbd>⌘</kbd> + <kbd>\\</kbd> | <kbd>Ctrl</kbd> + <kbd>B</kbd> or <kbd>Ctrl</kbd> + <kbd>\\</kbd> | Dashboard | Toggle sidebar |
+| <kbd>⌘</kbd> + <kbd>K</kbd> | <kbd>Ctrl</kbd> + <kbd>K</kbd> | Dashboard | Focus search |
+| <kbd>⌘</kbd> + <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Inspector | Filter tabs in the group |
+| <kbd>⌘</kbd> + <kbd>Z</kbd> | <kbd>Ctrl</kbd> + <kbd>Z</kbd> | Inspector | Undo the last delete / extract (6 s window) |
+| <kbd>↑</kbd> <kbd>↓</kbd> · <kbd>Space</kbd> · <kbd>Enter</kbd> · <kbd>Delete</kbd> · <kbd>Esc</kbd> | same | Inspector | Move focus · select · open · delete · close |
+
+> The ⌘S / ⌘⇧S / ⌘⌥S hints shown in the save menus and the Help Center are not implemented yet (see [docs/known_issues.md](docs/known_issues.md)).
 
 ---
 
@@ -89,26 +97,31 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 
 ```text
 TwoTab/
-├── docs/                       # Architectural guides and documentation
-│   ├── architecture.md         # Component sandbox hierarchy and messaging
-│   ├── data_schema.md          # Storage schema, JSON, CSV, and export formats
-│   ├── features.md             # In-depth functional guide and feature breakdown
-│   └── known_issues.md         # Resolved issues and changelog
-├── public/                     # Static extension assets (icons, logo)
+├── docs/                       # Verified technical documentation (start at docs/README.md)
+├── public/
+│   ├── icons/                  # Extension icons and logo
+│   └── ort/                    # Bundled ONNX Runtime Web (WASM) for on-device AI
 ├── src/
-│   ├── assets/                 # Global styles and Tailwind CSS tokens
-│   ├── components/             # Reusable UI primitives (shadcn / Radix)
+│   ├── assets/tailwind.css     # Design tokens (9 themes), utilities, view-transition CSS
+│   ├── components/
+│   │   ├── ui/                 # shadcn/ui primitives (Radix)
+│   │   ├── TabGroupInspectorModal.tsx
+│   │   ├── tools/              # Tools hub: Link Health, Duplicates, Domain Sorter, Stale Tabs
+│   │   ├── semantic/           # Intelligent Grouping dialogs
+│   │   └── help/               # Help Center view and content
 │   ├── entrypoints/
-│   │   ├── background.ts       # Service worker (capture, alarms, link scanner)
-│   │   ├── dormant/            # Zero-bandwidth dormant tab restoration harness
-│   │   ├── popup/              # Compact toolbar popup panel (React 19)
-│   │   └── tabs/               # Full-canvas management dashboard & Tools Hub
-│   ├── hooks/                  # Custom React hooks (storage, themes, viewport)
-│   └── lib/                    # Storage engine, deduplication, link health scanner
+│   │   ├── background.ts       # Service worker: saving, context menus, backups, link scanner
+│   │   ├── popup/              # Toolbar popup (React 19)
+│   │   ├── tabs/               # Full-page dashboard (tabs.html)
+│   │   └── dormant/            # Lazy-restore placeholder page
+│   ├── hooks/useTheme.ts       # Theme state + circular ripple transition
+│   ├── lib/                    # Storage engine, tool engines, theme registry
+│   │   └── semantic/           # Normalisation, embeddings, clustering, naming, reorganiser
+│   └── workers/                # Transformers.js embedding worker
+├── tests/e2e/semantic/         # Semantic harness and real-world evaluation suites
 ├── package.json
-├── tsconfig.json
-├── vitest.config.ts            # Test harness configuration (132 tests)
-└── wxt.config.ts               # WXT extension configuration & Manifest V3
+├── vitest.config.ts            # Vitest + happy-dom (48 files / 833 tests at v1.17.0)
+└── wxt.config.ts               # WXT config and Manifest V3 definition
 ```
 
 ---
@@ -178,11 +191,16 @@ npm run zip
 
 ## 📚 Detailed Documentation
 
-For in-depth developer references and technical specifications:
-- 🏛️ [System Architecture](docs/architecture.md) — Sandbox boundaries, event lifecycle, and background messaging.
-- 💾 [Data Schema & Storage Engine](docs/data_schema.md) — JSON storage layouts, CSV export schemas, and serialization algorithms.
-- 🌟 [Feature & User Guide](docs/features.md) — Comprehensive functional breakdown of all features.
-- 📋 [Changelog & Resolved Gaps](docs/known_issues.md) — History of resolved improvements and optimizations.
+Start at the [documentation index](docs/README.md):
+- 🏛️ [Architecture](docs/architecture.md): runtime contexts, messaging, storage engine, build output.
+- 💾 [Data Schema](docs/data_schema.md): every storage key, type, default, and import/export format.
+- 🌟 [Features & User Guide](docs/features.md): what every screen and button does.
+- 🧰 [Tools Hub](docs/tools.md): Link Health, Duplicates, Domain Sorter, Stale Tabs internals.
+- 🧠 [Intelligent Grouping](docs/semantic_grouping.md): the on-device AI pipeline.
+- 🎨 [Design System](docs/design_system.md): themes, tokens, ripple transition, UI primitives.
+- 🛡️ [Privacy & Network](docs/privacy_and_network.md): every outbound request and sensitive stored data.
+- 🛠️ [Development](docs/development.md): setup, testing, CI and releases.
+- 📋 [Known Issues](docs/known_issues.md): verified bugs and code/doc discrepancies.
 
 ---
 

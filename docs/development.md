@@ -1,0 +1,178 @@
+# Development, Testing & Release
+
+> Verified against **v1.17.0** (commit `e9a416c`). On 2026-12-04, `npm test` passed with 48 test files and 833 tests, and `tsc --noEmit` reported 0 errors.
+
+---
+
+## 1. Toolchain
+
+| Tool | Version (from `package.json` / lockfile) |
+|---|---|
+| WXT | ^0.21.3 (`@wxt-dev/module-react`) |
+| React / React DOM | ^19.2 |
+| TypeScript | ^7.0.2 |
+| Tailwind CSS | 3.4.19 via PostCSS. `@tailwindcss/postcss` v4 is installed but unused |
+| Vitest | ^4.1, with `happy-dom` and `@testing-library/react` |
+| Transformers.js | `@huggingface/transformers` ^4.3.0 |
+| Node | CI uses **Node 24**. Use a current LTS (20+) locally |
+
+**Path aliases.** `@/` and `~/` both point to `src/`. They are configured in `.wxt/tsconfig.json`, which `tsconfig.json` extends, and in `vitest.config.ts`.
+
+---
+
+## 2. Setup and scripts
+
+```bash
+npm install          # postinstall runs `wxt prepare` (generates .wxt/ types)
+```
+
+| Script | Command | Purpose |
+|---|---|---|
+| `npm run dev` | `wxt` | Dev build with hot reload. WXT launches a browser with the extension loaded |
+| `npm run build` | `tsc --noEmit && wxt build` | Type-check, then produce `.output/chrome-mv3/` |
+| `npm run zip` | `wxt zip` | Package `.output/twotab-<version>-chrome.zip` |
+| `npm test` | `tsc --noEmit && vitest run` | Type-check plus the full test suite |
+| `npm run typecheck` / `npm run compile` | `tsc --noEmit` | Type-check only (the two scripts are identical) |
+
+### Loading unpacked
+
+1. Run `npm run build`.
+2. Open `chrome://extensions` and enable Developer mode.
+3. Click **Load unpacked** and select `.output/chrome-mv3`. Do not select the repository root.
+
+### Why `tsc --noEmit` is mandatory
+
+WXT, Vite and esbuild strip types without checking them. The project's quality rule is that the build and test scripts must type-check first.
+
+Note that `tsconfig.json` does **not** enable `noUnusedLocals`. As a result, several files currently contain unused imports that `tsc` does not report.
+
+---
+
+## 3. Test layout
+
+| Location | Kind |
+|---|---|
+| `src/lib/*.test.ts` | Engine unit tests: storage, deduplication, domainOrganizer, linkHealth, staleTabs, theme, utils, sorting and filtering |
+| `src/lib/semantic/*.test.ts` | Semantic module unit tests |
+| `src/hooks/useTheme.test.ts` | Theme hook, ripple and storage-guard tests |
+| `src/entrypoints/__tests__/background.test.ts` | Background worker: listeners, context menus, saves, Link Health messages |
+| `src/entrypoints/__tests__/dormant.test.ts` | Dormant page sanitising and wake behaviour |
+| `src/entrypoints/{popup,tabs}/App.test.tsx` | Mounted DOM smoke and regression tests for the popup and dashboard |
+| `src/components/**/*.test.tsx` | Inspector, Tools, Help and semantic component tests |
+| `tests/e2e/semantic/**` | Semantic harness and evaluation suites (see [semantic_grouping.md](semantic_grouping.md#11-tests)) |
+
+**Mocks.** There is no shared setup file. Each test file installs its own `chrome.*` mock on `globalThis`. For example, `background.test.ts` registers a `defineBackground` stub through `vi.hoisted`, then captures each listener. The semantic harness provides a reusable in-memory `chrome.storage.local` in `tests/e2e/semantic/harness/mockStorage.ts`.
+
+**Quality rule.** Top-level containers must be mounted, and disclosure branches (dialogs, accordions, menus, sub-tools) clicked open, so that deferred JSX is actually evaluated.
+
+### Useful commands
+
+```bash
+npx vitest run src/lib/storage.test.ts          # one file
+npx vitest run src/components/tools             # one folder
+npx vitest --watch                              # watch mode
+npx vitest run --coverage                       # coverage (@vitest/coverage-v8 is installed)
+```
+
+Vitest prints a warning about `__dirname` in `vitest.config.ts`. It is harmless today.
+
+### Real-world semantic evaluation
+
+`tests/e2e/semantic/real_world_export_eval.test.ts` runs the full pipeline on a real TwoTab export.
+
+- **Input.** Place a TwoTab JSON export at the repo root named exactly `twotab-export-2026-10-02.json`. The filename is hard-coded, and `twotab-export-*.json` is gitignored. Without the file, tests 1 and 3 are skipped.
+- **Embeddings.** They are cached in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real `Xenova/all-MiniLM-L6-v2` model in Node, which **downloads it from huggingface.co** on first use. A cold run can take minutes; the test timeout is 180 s.
+- **Output.** Results are written to `eval_results/optimized_grouping.json` and compared with `eval_results/baseline_grouping.json`. Both are gitignored.
+
+> ⚠️ Running `npm test` locally while the export is present **overwrites** `eval_results/optimized_grouping.json`. The file also contains hard-coded personal paths and URLs from the author's corpus.
+
+```bash
+npx vitest run tests/e2e/semantic/real_world_export_eval.test.ts
+npx vitest run tests/e2e/semantic/real_world_corpus_runner.test.ts   # synthetic, always runs
+```
+
+---
+
+## 4. Continuous integration
+
+`.github/workflows/ci.yml` ("CI Pipeline & Release") runs on pushes to `main`/`master`, on `v*.*.*` tags, and on pull requests. It runs on `ubuntu-latest` with Node 24 and these steps:
+
+1. `npm ci`
+2. `npx wxt prepare`
+3. `npm run test`
+4. `npm run build`
+5. `npm run zip`
+6. Upload `.output/*.zip` as the `twotab-extension-build` artifact (kept 14 days).
+7. On a tag only: create a GitHub Release with the zip and auto-generated notes (`softprops/action-gh-release@v2`).
+
+In CI the real-world export is absent, so those evaluation tests are skipped.
+
+---
+
+## 5. Versioning and releases
+
+TwoTab uses SemVer with Conventional Commit messages:
+
+- `feat(scope): …`
+- `fix(scope): …`
+- `refactor(…)`
+- `style(…)`
+- `test: …`
+- `docs: …`
+- `chore(release): bump version to vX.Y.Z`
+
+The version lives in **three** places, and all three must change together:
+
+1. `package.json`: `version`. WXT copies it into `manifest.json`.
+2. `package-lock.json`, updated by npm.
+3. `src/lib/version.ts`: `APP_VERSION`. This is the fallback shown in the UI when `chrome.runtime.getManifest()` is unavailable (for example in tests).
+
+To make a release:
+
+1. Check the working tree is clean.
+2. Run `npm test` and `npm run build`.
+3. Bump the version in all three places.
+4. Commit with `chore(release): bump version to vX.Y.Z`.
+5. Tag `vX.Y.Z`.
+6. Push with `--tags`. CI builds the zip and publishes the GitHub Release.
+
+### Release eligibility
+
+Release for:
+
+- user-facing features;
+- important fixes;
+- performance improvements;
+- security or data-integrity work;
+- schema changes.
+
+Do not release for:
+
+- refactors;
+- tooling changes;
+- test-only changes;
+- documentation-only changes.
+
+---
+
+## 6. Local-only files (gitignored)
+
+| Path | Purpose |
+|---|---|
+| `AGENTS.md`, `.agents/` | Agent guidelines, product-experience rules, project skills (release management, color/theme design system, silent-failure audit, feature development), and the shadcn MCP server config |
+| `twotab-export-*.json`, `.cache/`, `eval_results/` | Real-world semantic evaluation data |
+| `coverage/`, `.output/`, `.wxt/`, `icon_ideas/` | Generated or scratch files |
+
+Because `AGENTS.md` is untracked, contributors who clone the repo do not get it. The key conventions are summarised in [design_system.md](design_system.md) and in this document.
+
+---
+
+## 7. Conventions worth knowing before changing code
+
+- **Storage.** All storage access goes through `src/lib/storage.ts`. Wrap read-modify-write sequences in `storageQueue.enqueue()`, and do the read *inside* the queued function. Remember that the queue does not protect against other extension contexts (see [architecture.md](architecture.md#61-the-storagequeue-and-its-scope)).
+- **Write helper.** Use `safeStorageSet`, not raw `chrome.storage.local.set`, so write failures reject.
+- **Snapshots.** Take `createRollingBackup(true)` before any bulk or destructive mutation.
+- **Styling.** Use semantic tokens (`bg-card`, `text-muted-foreground`, `text-destructive`, …) rather than raw palette classes. Use `cva` for variants.
+- **Scrollable cards.** Use the three-tier layout: a `shrink-0` header, a `flex-1 min-h-0 overflow-y-auto` body, and an opaque `shrink-0` footer.
+- **Pluralisation.** Pluralise count labels, e.g. `count === 1 ? 'tab' : 'tabs'`.
+- **Behaviour changes.** When behaviour changes, update `src/components/help/helpData.ts` and these docs in the same change.

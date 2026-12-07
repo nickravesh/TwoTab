@@ -1,0 +1,21 @@
+# TwoTab Documentation
+
+These documents were rebuilt from a full read of the source at **v1.17.0** (commit `e9a416c`). Each describes what the code does, not what it was meant to do. Mismatches between the code, the UI copy and earlier docs are listed in [known_issues.md](known_issues.md).
+
+| Document | Read it when you want to… |
+|---|---|
+| [architecture.md](architecture.md) | Understand the runtime contexts (service worker, popup, dashboard, dormant page, embedding worker), the messaging protocol, the storage engine, and the build output |
+| [data_schema.md](data_schema.md) | Look up every storage key, type and default, and every import or export file format |
+| [features.md](features.md) | Learn what each screen and button does from a user's point of view |
+| [tools.md](tools.md) | Dig into Link Health, Duplicates, Domain Sorter and Stale Tabs (algorithms, thresholds, mutations) |
+| [semantic_grouping.md](semantic_grouping.md) | Understand the on-device AI grouping pipeline: model, worker protocol, normalisation, clustering, naming, apply, cache, tests |
+| [design_system.md](design_system.md) | Work on themes, tokens, the view-transition ripple, UI primitives or the Help Center |
+| [privacy_and_network.md](privacy_and_network.md) | See exactly what network requests happen and which sensitive data is stored |
+| [development.md](development.md) | Set up, build, test, run the real-world evaluation, understand CI, and cut a release |
+| [known_issues.md](known_issues.md) | Check verified bugs, label/behaviour mismatches and Help Center drift before changing code |
+
+## Keeping these docs accurate
+
+- When a change alters behaviour, update the relevant document **and** `src/components/help/helpData.ts` in the same commit.
+- Prefer naming functions and files over quoting line numbers; line numbers go stale quickly.
+- When you fix something listed in `known_issues.md`, remove it there in the same change.
