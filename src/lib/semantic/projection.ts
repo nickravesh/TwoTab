@@ -299,7 +299,7 @@ export function projectEmbeddingsTo2D(items: ProjectionInputItem[]): ProjectedPo
 
   const centerX = (minX + maxX) / 2;
   const centerY = (minY + maxY) / 2;
-  // Available canvas diameter with safe boundary padding: 0.80 centered at 0.50
+  // Available canvas diameter with safe boundary padding: 0.78 centered at 0.50
   const targetScale = 0.78 / maxSpan;
 
   const rawCoords = items.map((item, i) => {
@@ -588,7 +588,7 @@ export function computeCentroidEmbedding(embeddings: Float32Array[]): Float32Arr
  * Reduces a high-dimensional embedding (typically 384 dimensions) into `numBands`
  * normalized latent energy levels (default 12) for rendering micro-spectrogram strips.
  *
- * Each output value is normalized in [0.15, 1.0] to guarantee aesthetic bar visibility.
+ * Each output value is normalized in [0.18, 1.0] to guarantee aesthetic bar visibility.
  */
 export function computeVectorSpectrum(
   embedding: Float32Array,

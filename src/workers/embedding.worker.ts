@@ -5,7 +5,7 @@
 // 1. Runs @huggingface/transformers in isolated worker thread
 // 2. Loads Xenova/all-MiniLM-L6-v2 in FP32 ONNX format (onnx/model.onnx)
 // 3. Reports fine-grained download/loading progress
-// 4. Batched feature extraction with mean pooling & L2 normalization
+// 4. Sequential (batch size 1) feature extraction with mean pooling & L2 normalization
 // 5. Single-threaded WASM execution (numThreads: 1) for strict MV3 CSP compliance
 // =============================================================================
 

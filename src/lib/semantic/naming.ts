@@ -764,7 +764,7 @@ export function synthesizeClusterConcepts(
 }
 
 /**
- * Extracts candidate phrases (unigrams, bigrams, trigrams, 4-grams, 5-grams) from a collection of tabs.
+ * Extracts candidate phrases (unigrams, bigrams, trigrams and 4-grams) from a collection of tabs.
  * Preserves interior minor words (e.g. "Life is Strange", "The Last of Us") while filtering
  * trailing connectors, dangling prepositions, and URL/TLD noise.
  */

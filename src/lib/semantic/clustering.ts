@@ -314,52 +314,60 @@ function runCompleteLinkageHAC(
     }
   }
 
-  let activeClusters: ActiveCluster[] = subItems.map((_, idx) => ({
-    id: `cluster-${idx}`,
-    indices: [idx],
-  }));
+  // Agglomerative clustering with complete linkage.
+  //
+  // Cluster-to-cluster similarity is kept in a matrix updated with the
+  // Lance-Williams rule for complete linkage: sim(a ∪ b, k) = min(sim(a, k),
+  // sim(b, k)). This yields exactly the same merges as recomputing the minimum
+  // over all member pairs, but each comparison is O(1) instead of O(|a|·|b|).
+  // The scan order (row-major over the active list, strict ">") and the list
+  // order after a merge (merged cluster appended last) are preserved, so ties
+  // resolve exactly as before.
+  const clusterSim = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) clusterSim[i * n + j] = simMatrix[i][j];
+  }
+  const slotMembers: number[][] = subItems.map((_, idx) => [idx]);
+  const slotIds: string[] = subItems.map((_, idx) => `cluster-${idx}`);
+  let order: number[] = subItems.map((_, idx) => idx); // active slots, in list order
 
-  const getCompleteSimilarity = (c1: ActiveCluster, c2: ActiveCluster): number => {
-    let minSim = 1.0;
-    for (const i of c1.indices) {
-      for (const j of c2.indices) {
-        const sim = simMatrix[i][j];
-        if (sim < minSim) {
-          minSim = sim;
-        }
-      }
-    }
-    return minSim;
-  };
-
-  while (activeClusters.length > 1) {
+  while (order.length > 1) {
     let bestSim = -2.0;
-    let bestPair: [number, number] | null = null;
+    let bestP = -1;
+    let bestQ = -1;
 
-    for (let i = 0; i < activeClusters.length; i++) {
-      for (let j = i + 1; j < activeClusters.length; j++) {
-        const sim = getCompleteSimilarity(activeClusters[i], activeClusters[j]);
+    for (let p = 0; p < order.length; p++) {
+      const rowBase = order[p] * n;
+      for (let q = p + 1; q < order.length; q++) {
+        const sim = clusterSim[rowBase + order[q]];
         if (sim > bestSim) {
           bestSim = sim;
-          bestPair = [i, j];
+          bestP = p;
+          bestQ = q;
         }
       }
     }
 
-    if (bestPair === null || bestSim < threshold) {
+    if (bestP === -1 || bestSim < threshold) {
       break;
     }
 
-    const [ci, cj] = bestPair;
-    const merged: ActiveCluster = {
-      id: `${activeClusters[ci].id}_${activeClusters[cj].id}`,
-      indices: [...activeClusters[ci].indices, ...activeClusters[cj].indices].sort((a, b) => a - b),
-    };
-
-    activeClusters = activeClusters
-      .filter((_, idx) => idx !== ci && idx !== cj)
-      .concat(merged);
+    const a = order[bestP];
+    const b = order[bestQ];
+    // Reuse slot `a` for the merged cluster.
+    for (const k of order) {
+      if (k === a || k === b) continue;
+      const merged = Math.min(clusterSim[a * n + k], clusterSim[b * n + k]);
+      clusterSim[a * n + k] = merged;
+      clusterSim[k * n + a] = merged;
+    }
+    slotMembers[a] = [...slotMembers[a], ...slotMembers[b]].sort((x, y) => x - y);
+    slotIds[a] = `${slotIds[a]}_${slotIds[b]}`;
+    order = order.filter((_, idx) => idx !== bestP && idx !== bestQ);
+    order.push(a);
   }
+
+  const activeClusters: ActiveCluster[] = order.map((slot) => ({ id: slotIds[slot], indices: slotMembers[slot] }));
 
   // Stage initial clusters that meet minSize
   const stagedClusters: StagedCluster[] = [];

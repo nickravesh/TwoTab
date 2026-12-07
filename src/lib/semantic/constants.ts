@@ -4,7 +4,7 @@
 
 /**
  * Universal marketing, telemetry, affiliate, and session query parameter blocklist.
- * Over 110 patterns covering major ad networks, tracking platforms, social media,
+ * 106 exact keys (plus prefix rules) covering major ad networks, tracking platforms, social media,
  * email CRM systems, affiliate tracking, and e-commerce telemetry.
  */
 export const EXTENDED_TRACKING_PARAMS: ReadonlySet<string> = new Set([

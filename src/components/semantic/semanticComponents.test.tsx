@@ -183,6 +183,39 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       { title: 'Radiohead Spotify', url: 'https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb' },
     ];
 
+    it('stays open when applying fails and closes when it succeeds', async () => {
+      const handleOpenChange = vi.fn();
+      const failingApply = vi.fn().mockResolvedValue(false);
+
+      const { rerender } = render(
+        <GroupingPreviewDialog
+          open={true}
+          onOpenChange={handleOpenChange}
+          clusters={mockClusters}
+          ungroupedTabs={mockUngrouped}
+          onApply={failingApply}
+          onCancel={vi.fn()}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: /^Apply/i }));
+      await waitFor(() => expect(failingApply).toHaveBeenCalled());
+      expect(handleOpenChange).not.toHaveBeenCalledWith(false);
+
+      const succeedingApply = vi.fn().mockResolvedValue(true);
+      rerender(
+        <GroupingPreviewDialog
+          open={true}
+          onOpenChange={handleOpenChange}
+          clusters={mockClusters}
+          ungroupedTabs={mockUngrouped}
+          onApply={succeedingApply}
+          onCancel={vi.fn()}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: /^Apply/i }));
+      await waitFor(() => expect(handleOpenChange).toHaveBeenCalledWith(false));
+    });
+
     it('renders proposed clusters, tab lists, ungrouped bucket, and count labels', () => {
       const handleApply = vi.fn();
       const handleCancel = vi.fn();
@@ -203,7 +236,8 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       expect(screen.getByText('Django & Python Web Development')).toBeDefined();
       expect(screen.getByText('PostgreSQL Database Optimization')).toBeDefined();
       expect(screen.getByText('Django Authentication')).toBeDefined();
-      expect(screen.getByText(/Ungrouped Tabs/i)).toBeDefined();
+      expect(screen.getByText(/Ungrouped Tabs \(\d+ tabs?\)/i)).toBeDefined();
+      expect(screen.getByText(/Saved together in a grey "Ungrouped Tabs" group/i)).toBeDefined();
     });
 
     it('allows in-place renaming of a proposed cluster group', async () => {
@@ -386,7 +420,8 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       fireEvent.click(excludeBtns[0]);
 
       // Because cluster-1 now only had 1 tab remaining, that cluster dissolved into ungrouped
-      expect(screen.getByText(/Ungrouped Tabs/i)).toBeDefined();
+      expect(screen.getByText(/Ungrouped Tabs \(\d+ tabs?\)/i)).toBeDefined();
+      expect(screen.getByText(/Saved together in a grey "Ungrouped Tabs" group/i)).toBeDefined();
     });
 
     it('re-clusters dynamically when granularity preset buttons are clicked', () => {

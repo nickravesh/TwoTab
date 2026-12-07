@@ -165,5 +165,7 @@ export interface ReorganizationResult {
   success: boolean;
   snapshotTimestamp: number;
   updatedGroups: TabGroup[];
+  /** True when the library changed since the scan and nothing was written. */
+  conflict?: boolean;
   error?: string;
 }

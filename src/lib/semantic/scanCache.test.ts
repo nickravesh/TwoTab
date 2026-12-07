@@ -117,6 +117,8 @@ describe('24-Hour Semantic Scan Cache Suite', () => {
 
     const result = await getCachedSemanticScan(mockTabs);
     expect(result).toBeNull();
+    // Expired data (including embeddings) is deleted, not just ignored
+    expect(mockStorage[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
   });
 
   it('returns null when the input tabs do not match the cached fingerprint', async () => {

@@ -165,6 +165,9 @@ import {
   getCachedSemanticScan,
   saveSemanticScanCache,
   clearSemanticScanCache,
+  rollbackReorganization,
+  deleteCachedModel,
+  checkBrowserModelCache,
   type ClusterGroup,
   type ModelDownloadProgress,
 } from '@/lib/semantic';
@@ -1213,7 +1216,11 @@ function AppContent() {
   const [isSaving, setIsSaving] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
-  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [message, setMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    action?: { label: string; onClick: () => void };
+  } | null>(null);
   const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
   const [restoreAllConfirm, setRestoreAllConfirm] = useState(false);
@@ -1248,8 +1255,11 @@ function AppContent() {
   const [aiTargetGroups, setAiTargetGroups] = useState<TabGroup[]>([]);
   const [aiCachedScanTimestamp, setAiCachedScanTimestamp] = useState<number | null>(null);
   const aiCancelledRef = useRef<boolean>(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiModelCached, setAiModelCached] = useState<boolean | null>(null);
 
   const handleOpenIntelligentGrouping = async (targetGroups?: TabGroup[], forceFresh = false) => {
+    if (aiBusy) return; // a run is already in progress
     const targets = targetGroups || allDashboardGroups;
     if (targets.length === 0) {
       showMessage('No saved tab groups to organize', 'error');
@@ -1258,7 +1268,7 @@ function AppContent() {
 
     const totalTabs = targets.reduce((sum, g) => sum + (g.tabs?.length || 0), 0);
     if (totalTabs < 2) {
-      showMessage('At least 2 saved tabs are needed for intelligent grouping');
+      showMessage('At least 2 saved tabs are needed for intelligent grouping', 'error');
       return;
     }
 
@@ -1295,6 +1305,7 @@ function AppContent() {
   const executeIntelligentGrouping = async (targetsOverride?: TabGroup[]) => {
     const targets = targetsOverride || aiTargetGroups;
     aiCancelledRef.current = false;
+    setAiBusy(true);
 
     try {
       setAiErrorMessage(null);
@@ -1310,7 +1321,9 @@ function AppContent() {
       await provider.initialize((progress) => {
         if (aiCancelledRef.current) return;
         setAiDownloadProgress(progress);
-        if (progress.status === 'progress' || progress.status === 'downloading' || progress.status === 'initiate') {
+        // Transformers.js emits 'initiate' for every file (even cached ones),
+        // then 'download'/'progress' only when it actually fetches.
+        if (progress.status === 'progress' || progress.status === 'download') {
           setAiProgressStage('downloading');
         } else if (progress.status === 'done' && (progress.file?.includes('model.onnx') || progress.file?.endsWith('.onnx'))) {
           setAiProgressStage('loading');
@@ -1324,7 +1337,7 @@ function AppContent() {
       const allTabs: Tab[] = targets.flatMap((g) => g.tabs);
       if (allTabs.length < 2) {
         setAiProgressOpen(false);
-        showMessage('At least 2 saved tabs are needed to organize');
+        showMessage('At least 2 saved tabs are needed to organize', 'error');
         return;
       }
 
@@ -1375,15 +1388,19 @@ function AppContent() {
       console.error('[TwoTab AI] Grouping pipeline failed:', err);
       setAiProgressStage('error');
       setAiErrorMessage(err?.message || 'Failed to complete intelligent grouping.');
+    } finally {
+      setAiBusy(false);
     }
   };
 
+  /** Returns true when applied, so the preview closes only on success. */
   const handleApplySemanticGrouping = async (
     editedClusters: ClusterGroup[],
     ungrouped: Tab[]
-  ) => {
-    const proposedGroups: TabGroup[] = editedClusters.map((c, idx) => ({
-      id: Date.now() + idx,
+  ): Promise<boolean> => {
+    // Ids are assigned by the reorganizer (unique across the library).
+    const proposedGroups: TabGroup[] = editedClusters.map((c) => ({
+      id: 0,
       date: new Date().toISOString(),
       name: c.name,
       color: c.color,
@@ -1397,13 +1414,54 @@ function AppContent() {
     });
 
     if (result.success) {
-      // Invalidate scan cache on successful organization
       await clearSemanticScanCache();
       setAiCachedScanTimestamp(null);
       await loadData();
-      showMessage('Intelligent grouping applied successfully!');
-    } else {
-      showMessage(`Grouping failed: ${result.error || 'Unknown error'}`, 'error');
+      const snapshotTimestamp = result.snapshotTimestamp;
+      showMessage(
+        'Intelligent grouping applied.',
+        'success',
+        snapshotTimestamp
+          ? {
+              label: 'Undo',
+              onClick: async () => {
+                const ok = await rollbackReorganization(snapshotTimestamp);
+                await loadData();
+                showMessage(ok ? 'Grouping undone. Your previous groups are back.' : 'Could not undo. Use Settings → Rolling Backups.', ok ? 'success' : 'error');
+              },
+            }
+          : undefined
+      );
+      return true;
+    }
+
+    if (result.conflict) {
+      setAiPreviewOpen(false);
+      showMessage(result.error || 'Your saved tabs changed since this scan.', 'error', {
+        label: 'Re-scan',
+        onClick: () => handleOpenIntelligentGrouping(undefined, true),
+      });
+      return false;
+    }
+
+    showMessage(`Grouping failed: ${result.error || 'Unknown error'}. Nothing was changed.`, 'error');
+    return false;
+  };
+
+  const refreshAiModelStatus = useCallback(() => {
+    checkBrowserModelCache().then(setAiModelCached).catch(() => setAiModelCached(false));
+  }, []);
+
+  const handleRemoveAiModel = async () => {
+    try {
+      await getEmbeddingProvider().terminate();
+      const removed = await deleteCachedModel();
+      await clearSemanticScanCache();
+      setAiCachedScanTimestamp(null);
+      refreshAiModelStatus();
+      showMessage(removed > 0 ? 'Local AI model removed. It will be downloaded again only if you use Intelligent Grouping.' : 'No downloaded AI model was found.');
+    } catch (e: any) {
+      showMessage(`Could not remove the AI model: ${e?.message || 'unknown error'}`, 'error');
     }
   };
 
@@ -1453,10 +1511,15 @@ function AppContent() {
     }
   }, [userPreferences.oledBlack, userPreferences.uiScale]);
 
-  const showMessage = (text: string, type: 'success' | 'error' = 'success') => {
+  const showMessage = (
+    text: string,
+    type: 'success' | 'error' = 'success',
+    action?: { label: string; onClick: () => void }
+  ) => {
     if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
-    setMessage({ type, text });
-    messageTimerRef.current = setTimeout(() => setMessage(null), type === 'error' ? 5000 : 3000);
+    setMessage({ type, text, action });
+    // Toasts with an action (e.g. Undo) stay long enough to be used.
+    messageTimerRef.current = setTimeout(() => setMessage(null), action ? 10000 : type === 'error' ? 5000 : 3000);
   };
 
   useEffect(() => () => {
@@ -1557,6 +1620,7 @@ function AppContent() {
 
       if (activeTab === 'settings') {
         runHealthCheck().then(setHealthStatus).catch(console.error);
+        refreshAiModelStatus();
       }
     } catch (e) {
       console.error('Error loading data:', e);
@@ -2146,6 +2210,19 @@ function AppContent() {
           <p className="text-xs font-semibold tracking-wide">
             {message.text}
           </p>
+          {message.action && (
+            <button
+              type="button"
+              onClick={() => {
+                const run = message.action!.onClick;
+                setMessage(null);
+                run();
+              }}
+              className="ml-1 text-xs font-bold text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+            >
+              {message.action.label}
+            </button>
+          )}
         </div>
       )}
 
@@ -2760,6 +2837,8 @@ function AppContent() {
                 variant="outline" 
                 size="sm" 
                 onClick={() => handleOpenIntelligentGrouping()} 
+                disabled={aiBusy}
+                aria-busy={aiBusy}
                 className="btn-spring h-9 gap-1.5 text-xs text-primary hover:text-primary-foreground hover:bg-primary border-primary/40 bg-primary/5 hover:border-primary shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.3)] rounded-lg font-medium transition-all"
                 title="Group saved tabs semantically using local on-device AI"
               >
@@ -4008,6 +4087,27 @@ function AppContent() {
                       </ul>
                     </div>
                   )}
+
+                  <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">
+                        On-Device AI Model
+                      </div>
+                      <div className="text-xs text-foreground">
+                        {aiModelCached === null
+                          ? 'Checking…'
+                          : aiModelCached
+                          ? 'Downloaded (~90 MB). Used only by Intelligent Grouping.'
+                          : 'Not downloaded. It is fetched from Hugging Face only after you agree.'}
+                      </div>
+                    </div>
+                    {aiModelCached && (
+                      <Button variant="outline" size="sm" onClick={handleRemoveAiModel} className="btn-spring text-xs font-semibold border-border gap-1.5 shrink-0">
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove Model
+                      </Button>
+                    )}
+                  </div>
 
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <Button

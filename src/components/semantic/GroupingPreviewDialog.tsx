@@ -63,7 +63,8 @@ export interface GroupingPreviewDialogProps {
   initialThreshold?: number;
   cachedTimestamp?: number | null;
   onRescan?: () => void;
-  onApply: (editedClusters: ClusterGroup[], ungrouped: Tab[]) => Promise<void>;
+  /** Resolves true when the plan was applied; the dialog stays open otherwise. */
+  onApply: (editedClusters: ClusterGroup[], ungrouped: Tab[]) => Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -285,8 +286,8 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
           c.id === editingGroupId ? { ...c, name: editNameValue.trim() } : c
         );
       }
-      await onApply(clustersToApply, editedUngrouped);
-      onOpenChange(false);
+      const applied = await onApply(clustersToApply, editedUngrouped);
+      if (applied) onOpenChange(false);
     } finally {
       setIsApplying(false);
     }
@@ -772,7 +773,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 </div>
                 <span className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                   <HelpCircle className="w-3.5 h-3.5 text-muted-foreground/70" />
-                  Preserved in your active window as individual tabs
+                  Saved together in a grey "Ungrouped Tabs" group
                 </span>
               </button>
 

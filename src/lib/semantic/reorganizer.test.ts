@@ -135,4 +135,39 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     expect(rolledBack).toBe(true);
     expect(mockStorage.getTabGroups()).toHaveLength(2); // Restored original 2 groups!
   });
+
+  it('refuses to apply when a scanned group changed since the scan', async () => {
+    const plan: ReorganizationPlan = {
+      originalGroups: [initialGroups[0]],
+      proposedGroups: [{ id: 0, date: '', name: 'X', color: 'green', tabs: initialGroups[0].tabs }],
+      ungroupedTabs: [],
+    };
+    // A tab was added to the scanned group while the preview was open.
+    await chrome.storage.local.set({
+      tabGroups: [{ ...initialGroups[0], tabs: [...initialGroups[0].tabs, { title: 'New', url: 'https://new.com' }] }, initialGroups[1]],
+    });
+
+    const res = await applyReorganization(plan);
+
+    expect(res.success).toBe(false);
+    expect(res.conflict).toBe(true);
+    const stored = (await chrome.storage.local.get('tabGroups')).tabGroups as TabGroup[];
+    expect(stored[0].tabs).toHaveLength(3); // untouched
+  });
+
+  it('assigns unique ids to proposed groups even when the plan reuses ids', async () => {
+    const plan: ReorganizationPlan = {
+      originalGroups: [initialGroups[0]],
+      proposedGroups: [
+        { id: 102, date: '', name: 'A', color: 'green', tabs: [initialGroups[0].tabs[0]] },
+        { id: 102, date: '', name: 'B', color: 'blue', tabs: [initialGroups[0].tabs[1]] },
+      ],
+      ungroupedTabs: [{ title: 'Left', url: 'https://left.com' }],
+    };
+    const res = await applyReorganization(plan);
+    expect(res.success).toBe(true);
+    const ids = res.updatedGroups.map((g) => g.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(res.updatedGroups.find((g) => g.name === 'Ungrouped Tabs')?.color).toBe('grey');
+  });
 });

@@ -2,13 +2,15 @@
 // TwoTab Intelligent Tab Grouping — 24-Hour Scan Cache System
 // =============================================================================
 // Caches intelligent grouping scan proposals (clusters, ungrouped tabs, and
-// latent embeddings) in chrome.storage.local with a 24-hour Time-to-Live (TTL).
+// the 384-dimensional embedding of every tab) in chrome.storage.local with a
+// 24-hour Time-to-Live (TTL). The data stays on this device; expired entries
+// are deleted when read, and "Clear All Data" removes the cache.
 //
 // Key Benefits:
 // 1. Instant Preview: Re-opening the preview within 24 hours opens in < 15ms
 //    with zero model loading, zero downloads, and zero embedding computation.
 // 2. Strict Invalidation: Changes to input tabs (added/removed/renamed) automatically
-//    invalidate the cache via deterministic cryptographic fingerprinting.
+//    invalidate the cache via a deterministic (non-cryptographic) fingerprint.
 // 3. User Control: Explicit "Re-scan" action allows forcing a fresh scan anytime.
 // 4. Memory-Safe Serialization: Float32Array embeddings are safely serialized
 //    into compact number arrays and restored with high numerical precision.
@@ -85,13 +87,14 @@ export async function getCachedSemanticScan(
     const data = await chrome.storage.local.get(SCAN_CACHE_STORAGE_KEY);
     const cached = data[SCAN_CACHE_STORAGE_KEY] as CachedSemanticScan | undefined;
 
-    if (!cached || typeof cached.timestamp !== 'number') {
+    if (!cached || typeof cached.timestamp !== 'number' || cached.version !== 1) {
       return null;
     }
 
-    // Check 24-hour expiration
+    // Check 24-hour expiration; expired data is deleted, not just ignored
     const age = Date.now() - cached.timestamp;
     if (age < 0 || age > maxAgeMs) {
+      await clearSemanticScanCache();
       return null;
     }
 

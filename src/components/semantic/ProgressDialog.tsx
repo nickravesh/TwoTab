@@ -144,7 +144,9 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
               )}
             </div>
             <p className="text-[11px] text-muted-foreground/80 text-center font-mono">
-              Inference is 100% on-device • Zero network transmission
+              {stage === 'downloading'
+                ? 'Downloading model files from Hugging Face • your tabs are not sent'
+                : 'Running on this device • your tabs are not sent anywhere'}
             </p>
           </div>
         )}

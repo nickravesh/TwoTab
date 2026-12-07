@@ -2,22 +2,21 @@
 // TwoTab Intelligent Tab Grouping — Storage Safety & Reorganization Engine
 // =============================================================================
 // Features:
-// 1. Pre-mutation rolling backup invariant (forces snapshot in _backupSnapshots)
-// 2. Safe, atomic storage mutation serialized via storageQueue & safeStorageSet
-// 3. Strict non-persistence of embeddings (zero vector data in chrome.storage.local)
-// 4. Verbatim preservation of original tab URLs and titles
-// 5. One-click instant rollback capability using snapshot timestamp
+// 1. One queued storage operation: rolling snapshot + fresh read + write
+// 2. Refuses to apply when the scanned groups changed since the scan, so
+//    tabs added or removed meanwhile are never silently lost or resurrected
+// 3. Only {title, url} reach storage (no embeddings or internal fields)
+// 4. Unique ids for every new group
+// 5. Rollback to the pre-apply snapshot (rollbackReorganization)
 // =============================================================================
 
 import {
   type TabGroup,
   type Tab,
-  createRollingBackup,
   restoreFromRollingBackup,
   getRollingBackupSnapshots,
-  storageQueue,
-  safeStorageSet,
-  getGroups,
+  updateLibrary,
+  generateUniqueGroupId,
 } from '../storage';
 
 import type { ReorganizationPlan, ReorganizationResult } from './types';
@@ -46,83 +45,90 @@ function sanitizeTabGroup(group: TabGroup): TabGroup {
   };
 }
 
+const tabsSignature = (tabs: Tab[] | undefined) => JSON.stringify((tabs || []).map((t) => [t.url, t.title]));
+
+/** Message shown when the library changed between scan and apply. */
+export const LIBRARY_CHANGED_ERROR =
+  'Your saved tabs changed since this scan. Re-scan to include the latest changes; nothing was modified.';
+
 /**
- * Safely applies an Intelligent Grouping reorganization plan.
+ * Applies an Intelligent Grouping plan.
  *
- * Sequence:
- * 1. Takes an automatic pre-mutation rolling backup snapshot.
- * 2. Merges proposedGroups into tabGroups, replacing the originalGroups that were reorganized.
- * 3. Preserves unrelated tab groups verbatim.
- * 4. Ensures zero embedding tensors or vector properties leak into storage.
- * 5. Serializes the write through the existing TwoTab storageQueue.
+ * In one storage-queue operation it:
+ * 1. Checks that every scanned group still exists with the same tabs.
+ *    If not, nothing is written and `{ success: false, conflict: true }` is
+ *    returned (the UI asks the user to re-scan).
+ * 2. Takes a rolling snapshot of the current library.
+ * 3. Replaces the scanned groups with the proposed groups (plus an
+ *    "Ungrouped Tabs" group for leftovers) at the position of the first
+ *    scanned group; groups not part of the scan are kept as they are.
  */
 export async function applyReorganization(
   plan: ReorganizationPlan
 ): Promise<ReorganizationResult> {
+  let conflict = false;
   try {
-    // Step 1: Pre-mutation safety snapshot
-    const backupCreated = await createRollingBackup(true);
-    if (!backupCreated) {
-      console.warn('[TwoTab AI] Rolling backup returned false, checking existing snapshots');
-    }
-
-    const snapshots = await getRollingBackupSnapshots();
-    const snapshotTimestamp = snapshots.length > 0 ? snapshots[0].timestamp : Date.now();
-
-    // Step 2: Calculate new tabGroups array
-    const allCurrentGroups = await getGroups();
-    const originalIds = new Set(plan.originalGroups.map((g) => String(g.id)));
-
-    // Sanitize proposed groups
-    const cleanProposed = plan.proposedGroups.map(sanitizeTabGroup);
-
-    // If there are ungrouped tabs, place them in a dedicated group so no tabs are lost
-    if (plan.ungroupedTabs && plan.ungroupedTabs.length > 0) {
-      cleanProposed.push(
-        sanitizeTabGroup({
-          id: Date.now() + Math.floor(Math.random() * 1000),
-          date: new Date().toISOString(),
-          name: 'Ungrouped Tabs',
-          color: 'grey',
-          tabs: plan.ungroupedTabs.map(sanitizeTab),
-        })
-      );
-    }
-
-    // Replace the original groups with the proposed groups while preserving unaffected groups
-    const finalGroups: TabGroup[] = [];
-    let insertedProposed = false;
-
-    for (const group of allCurrentGroups) {
-      if (originalIds.has(String(group.id))) {
-        if (!insertedProposed) {
-          finalGroups.push(...cleanProposed);
-          insertedProposed = true;
-        }
-      } else {
-        finalGroups.push(sanitizeTabGroup(group));
+    const finalGroups = await updateLibrary(({ tabGroups, archivedGroups }) => {
+      const currentById = new Map(tabGroups.map((g) => [g.id, g]));
+      const unchanged = plan.originalGroups.every((original) => {
+        const current = currentById.get(original.id);
+        return !!current && tabsSignature(current.tabs) === tabsSignature(original.tabs);
+      });
+      if (!unchanged) {
+        conflict = true;
+        return null;
       }
+
+      const originalIds = new Set(plan.originalGroups.map((g) => g.id));
+      const taken = new Set([...tabGroups, ...archivedGroups].map((g) => g.id));
+      const nextId = () => {
+        const id = generateUniqueGroupId(taken);
+        taken.add(id);
+        return id;
+      };
+      const now = new Date().toISOString();
+
+      const proposed: TabGroup[] = plan.proposedGroups
+        .filter((g) => g.tabs && g.tabs.length > 0)
+        .map((g) => sanitizeTabGroup({ ...g, id: nextId(), date: g.date || now }));
+      if (plan.ungroupedTabs && plan.ungroupedTabs.length > 0) {
+        proposed.push(
+          sanitizeTabGroup({ id: nextId(), date: now, name: 'Ungrouped Tabs', color: 'grey', tabs: plan.ungroupedTabs })
+        );
+      }
+
+      const next: TabGroup[] = [];
+      let inserted = false;
+      for (const group of tabGroups) {
+        if (originalIds.has(group.id)) {
+          if (!inserted) {
+            next.push(...proposed);
+            inserted = true;
+          }
+        } else {
+          next.push(group);
+        }
+      }
+      if (!inserted) next.push(...proposed);
+
+      return { next: { tabGroups: next }, result: next };
+    }, { snapshot: true });
+
+    if (!finalGroups) {
+      return {
+        success: false,
+        snapshotTimestamp: 0,
+        updatedGroups: [],
+        conflict,
+        error: conflict ? LIBRARY_CHANGED_ERROR : 'Nothing to apply.',
+      };
     }
 
-    // If none of the original groups were found in current storage (e.g. fresh/all reorganization), append
-    if (!insertedProposed) {
-      finalGroups.push(...cleanProposed);
-    }
+    // The newest snapshot holds the pre-apply library.
+    const snapshots = await getRollingBackupSnapshots();
+    const snapshotTimestamp = snapshots.length > 0 ? snapshots[0].timestamp : 0;
 
-    // Step 3: Atomic Mutex Storage Mutation
-    await storageQueue.enqueue(async () => {
-      await safeStorageSet({ tabGroups: finalGroups });
-    });
-
-    console.log(
-      `[TwoTab AI] Successfully applied reorganization. Created ${cleanProposed.length} new groups. Backup timestamp: ${snapshotTimestamp}`
-    );
-
-    return {
-      success: true,
-      snapshotTimestamp,
-      updatedGroups: finalGroups,
-    };
+    return { success: true, snapshotTimestamp, updatedGroups: finalGroups };
   } catch (err: any) {
     console.error('[TwoTab AI] Reorganization failed:', err);
     return {
