@@ -10,7 +10,7 @@
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
   [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
   [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)
-  [![Tests](https://img.shields.io/badge/tests-1006%20passed-brightgreen.svg)](vitest.config.ts)
+  [![Tests](https://img.shields.io/badge/tests-1012%20passed-brightgreen.svg)](vitest.config.ts)
   [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
   [![Privacy](https://img.shields.io/badge/privacy-local--first-orange.svg)](#-privacy--offline-guarantee)
 
@@ -29,7 +29,7 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 ## ✨ Key Features
 
 ### ⚡ Capture & Dormant Restoration
-- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, global keyboard shortcuts (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>E</kbd> / <kbd>S</kbd>, rebindable; **off by default**, turn them on in Settings), or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
+- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, global keyboard shortcuts (**off by default**, with keys you choose; no key is reserved until then), or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
 - Only the tabs that were saved are closed. **Protect Pinned Tabs** (on by default) keeps pinned tabs open, and internal pages are left alone.
 - **Dormant restores:** groups with more than 10 tabs (configurable) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
 
@@ -95,9 +95,9 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 
 | Shortcut (Mac) | Shortcut (Windows/Linux) | Where | Action |
 | :--- | :--- | :--- | :--- |
-| <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>W</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>W</kbd> | Anywhere in Chrome | Save the current window |
-| <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>E</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd> | Anywhere in Chrome | Save all windows |
-| <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>S</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Anywhere in Chrome | Save the active tab |
+| Your choice | Your choice | Anywhere in Chrome | Save the current window (off by default) |
+| Your choice | Your choice | Anywhere in Chrome | Save all windows (off by default) |
+| Your choice | Your choice | Anywhere in Chrome | Save the active tab (off by default) |
 | <kbd>⌘</kbd> + <kbd>B</kbd> or <kbd>⌘</kbd> + <kbd>\\</kbd> | <kbd>Ctrl</kbd> + <kbd>B</kbd> or <kbd>Ctrl</kbd> + <kbd>\\</kbd> | Dashboard | Toggle sidebar |
 | <kbd>⌘</kbd> + <kbd>K</kbd> | <kbd>Ctrl</kbd> + <kbd>K</kbd> | Dashboard | Focus search |
 | <kbd>⌘</kbd> + <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Inspector | Filter tabs in the group |
@@ -105,7 +105,7 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 | <kbd>⌥</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | <kbd>Alt</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | Inspector | Move the focused tab |
 | <kbd>↑</kbd> <kbd>↓</kbd> · <kbd>Space</kbd> · <kbd>Enter</kbd> · <kbd>Delete</kbd> · <kbd>Esc</kbd> | same | Inspector | Move focus · select · open · delete · close |
 
-The three save shortcuts are Chrome extension commands with suggested defaults. They close tabs, so they are **off by default**: turn them on in **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**. Then change the keys from the save menu (**Customize keyboard shortcuts…**) or at `chrome://extensions/shortcuts`.
+The three save shortcuts are Chrome extension commands with **no default keys**, so TwoTab reserves nothing and websites, Chrome and other extensions keep every key. They close tabs, so they are also **off by default**. To use them, turn on **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**, then choose keys with **Choose keys…** (Chrome only lets you set extension keys at `chrome://extensions/shortcuts`).
 
 ---
 
@@ -137,7 +137,7 @@ TwoTab/
 │   └── workers/                # Transformers.js embedding worker
 ├── tests/                      # Shared helpers, semantic integration suites, opt-in eval
 ├── package.json
-├── vitest.config.ts            # Vitest + happy-dom (36 files / 1006 tests)
+├── vitest.config.ts            # Vitest + happy-dom (36 files / 1012 tests)
 └── wxt.config.ts               # WXT config and Manifest V3 definition
 ```
 

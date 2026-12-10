@@ -16,8 +16,9 @@
 All fixes below are covered by unit and DOM tests. Some, however, depend on Chrome behaviour that the jsdom/happy-dom test environment cannot reproduce. Check them manually by loading `.output/chrome-mv3` unpacked before releasing:
 
 1. **Keyboard commands.**
-   - `Alt+Shift+W` / `Alt+Shift+E` / `Alt+Shift+S` are suggested defaults. Chrome leaves a command unbound if its key conflicts with another extension.
-   - They do nothing until Settings → Keyboard Shortcuts is turned on. Check both states.
+   - The save commands have no default keys. On a fresh install, `chrome://extensions/shortcuts` should show them as "Not set", and Alt+Shift+W/E/S should reach pages and other extensions.
+   - With Settings → Keyboard Shortcuts on and keys chosen, they save; with it off, they do nothing and Settings warns that the keys are still reserved.
+   - On an **update** from a version that suggested Alt+Shift+W/E/S, Chrome may keep the old bindings. Settings then shows the reserved-keys warning with a link to clear them.
    - Check `chrome://extensions/shortcuts` after installing.
 2. **Web Locks across contexts.** `storageQueue` uses `navigator.locks`. Concurrent saves from the popup and from the dashboard should both survive.
 3. **ORT loading without `web_accessible_resources`.**
@@ -36,8 +37,7 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | 4 | 🟡 | **Link Health broadcasts the full results map on every progress tick** (O(n²) messaging), and a HEAD timeout is not retried with GET | Performance only |
 | 5 | 🟡 | **Single-item deletes inside the Tools run without confirmation** | Every one is snapshot-protected (Settings → Rolling Backups) |
 | 6 | 🟡 | **About 65 raw palette classes remain** (blue/purple/orange…), in Link Health, Stale Tabs and Duplicates | The status colours (emerald/amber/rose) were moved to tokens. The rest are category accents and could get their own tokens |
-| 7 | 🟡 | **The Help Center shortcut table shows the default capture keys**, not the user's live bindings | Only the Core Workflows card and the save menus read `chrome.commands` live |
-| 8 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
+| 7 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
 
 **Product question:** Link Health "Re-scan All" discards the cached results without asking.
 
@@ -166,6 +166,13 @@ Each fix has a test that fails on the old code.
 | T8 | Stale Tabs archive/bundle/delete errors rendered behind the still-open dialog, so screen readers did not announce them | The dialog closes on error, as in the other tools |
 | T9 | Closing the Inspector before its opening animation frame could call `onClose` twice | The opening frame is cancelled when closing starts |
 | T10 | Stored Link Health scan state was used unvalidated; an empty favicon URL rendered `<img src="">`; the Recently Closed remove button had no accessible name; the badge reset sat outside its `try`; `VALID_GROUP_COLORS` duplicated `colors.ts`; `archiveMultipleGroups` / `deleteMultipleGroups` had no callers | Scan state is validated field by field; a globe icon replaces a missing favicon; the button has an `aria-label`; the reset is guarded; the colour list is derived from `TAB_GROUP_COLORS`; the two unused functions were removed |
+
+### Keyboard shortcuts made opt-in
+
+| Finding | Fix |
+|---|---|
+| The save shortcuts (Alt+Shift+W/E/S) were bound on install. They close tabs, so a stray key press could close a window, and Chrome reserved the keys away from websites and other extensions | The commands have no default keys, and a **Keyboard Shortcuts** setting (off by default) gates them in the background. Settings guides the user to choose keys, and warns with a link when keys are still reserved while the setting is off |
+| The Help Center shortcut table showed the default capture keys, not the user's bindings | The cheatsheet shows the live binding, "No key set", or "Off" |
 
 ### 🟡 Accessibility, polish, maintenance
 

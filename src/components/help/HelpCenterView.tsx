@@ -33,7 +33,7 @@ import {
   AccordionContent,
 } from '@/components/ui/accordion';
 import { getAppVersion } from '@/lib/version';
-import { useCommandShortcuts } from '@/hooks/useCommandShortcuts';
+import { useCommandShortcuts, type SaveCommandId } from '@/hooks/useCommandShortcuts';
 import {
   HELP_CATEGORIES,
   searchHelpContent,
@@ -535,6 +535,19 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                       {shortcut.description}
                     </p>
                   </div>
+                  {shortcut.category === 'Capture' ? (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {commandShortcuts[shortcut.id as SaveCommandId] ? (
+                        <kbd className="px-2 py-0.5 rounded-md bg-muted text-foreground font-mono font-semibold text-xs border border-border shadow-2xs">
+                          {commandShortcuts[shortcut.id as SaveCommandId]}
+                        </kbd>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground italic">
+                          {keyboardShortcutsEnabled ? 'No key set' : 'Off'}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] text-muted-foreground font-mono">Mac:</span>
@@ -550,6 +563,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                       </kbd>
                     </div>
                   </div>
+                  )}
                 </div>
               ))}
             </div>

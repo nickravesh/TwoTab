@@ -128,7 +128,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/hooks/useTheme';
 import { TAB_GROUP_COLOR_HSL, getTabGroupColorOption } from '@/lib/colors';
-import { useCommandShortcuts, SHORTCUTS_SETTINGS_URL } from '@/hooks/useCommandShortcuts';
+import { useCommandShortcuts, SHORTCUTS_SETTINGS_URL, EMPTY_SHORTCUTS, type SaveCommandId } from '@/hooks/useCommandShortcuts';
 import { THEME_PALETTES } from '@/lib/theme';
 import {
   ConsentDialog,
@@ -1187,7 +1187,11 @@ function AppContent() {
   );
   const [userPreferences, setUserPreferencesState] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const shortcutsEnabled = !!userPreferences.keyboardShortcutsEnabled;
-  const shortcuts = useCommandShortcuts(shortcutsEnabled);
+  // Keys Chrome has bound to the save commands, whether or not the setting is
+  // on: Settings needs them to warn about keys that are still reserved.
+  const boundShortcuts = useCommandShortcuts(true);
+  const shortcuts = shortcutsEnabled ? boundShortcuts : EMPTY_SHORTCUTS;
+  const boundShortcutKeys = (Object.values(boundShortcuts) as string[]).filter(Boolean);
   const [recentlyClosed, setRecentlyClosed] = useState<ClosedTabItem[]>([]);
   const [backupSnapshots, setBackupSnapshots] = useState<BackupSnapshot[]>([]);
   const [isCreatingBackup, setIsCreatingBackup] = useState(false);
@@ -1512,6 +1516,30 @@ function AppContent() {
       const updated = await setUserPreferences({ [key]: value });
       setUserPreferencesState(updated);
       showMessage('Setting updated');
+    } catch (e) {
+      console.error('Error saving preference:', e);
+      showMessage('Failed to save setting', 'error');
+    }
+  };
+
+  const handleToggleKeyboardShortcuts = async () => {
+    const next = !shortcutsEnabled;
+    try {
+      const updated = await setUserPreferences({ keyboardShortcutsEnabled: next });
+      setUserPreferencesState(updated);
+      if (next) {
+        showMessage(
+          boundShortcutKeys.length > 0
+            ? 'Keyboard shortcuts on'
+            : "Keyboard shortcuts on. Choose their keys in Chrome's shortcut settings."
+        );
+      } else {
+        showMessage(
+          boundShortcutKeys.length > 0
+            ? 'Keyboard shortcuts off. Clear their keys in Chrome to free them for other uses.'
+            : 'Keyboard shortcuts off'
+        );
+      }
     } catch (e) {
       console.error('Error saving preference:', e);
       showMessage('Failed to save setting', 'error');
@@ -3580,15 +3608,29 @@ function AppContent() {
                           </Badge>
                         </div>
                         <p id="keyboard-shortcuts-description" className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                          Save and close tabs from anywhere in Chrome with a key press: Save Window, Save All Windows and Save Active Tab. Off by default so a stray key press can't close your tabs.
+                          Save and close tabs from anywhere in Chrome with keys you choose: Save Window, Save All Windows and Save Active Tab. Off by default, and TwoTab reserves no keys until you choose them.
                         </p>
-                        {shortcutsEnabled && (
+
+                        {shortcutsEnabled && boundShortcutKeys.length === 0 && (
+                          <p className="mt-2 text-xs text-foreground">
+                            No keys chosen yet. Chrome only lets you pick them on its shortcut page.{' '}
+                            <button
+                              type="button"
+                              onClick={() => chrome.tabs.create({ url: SHORTCUTS_SETTINGS_URL })}
+                              className="text-primary font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                            >
+                              Choose keys…
+                            </button>
+                          </p>
+                        )}
+
+                        {shortcutsEnabled && boundShortcutKeys.length > 0 && (
                           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
                             {([
                               ['save-window', 'Save Window'],
                               ['save-all-windows', 'Save All Windows'],
                               ['save-active-tab', 'Save Active Tab'],
-                            ] as const).map(([id, label]) => (
+                            ] as const satisfies readonly (readonly [SaveCommandId, string])[]).map(([id, label]) => (
                               <span key={id} className="flex items-center gap-1.5">
                                 {label}
                                 {shortcuts[id] ? (
@@ -3607,6 +3649,20 @@ function AppContent() {
                             </button>
                           </div>
                         )}
+
+                        {!shortcutsEnabled && boundShortcutKeys.length > 0 && (
+                          <p role="note" className="mt-2 text-xs text-warning leading-relaxed">
+                            Chrome still reserves {boundShortcutKeys.join(', ')} for TwoTab, so websites, Chrome and other extensions can't use{' '}
+                            {boundShortcutKeys.length === 1 ? 'it' : 'them'}. TwoTab ignores {boundShortcutKeys.length === 1 ? 'it' : 'them'} while this is off.{' '}
+                            <button
+                              type="button"
+                              onClick={() => chrome.tabs.create({ url: SHORTCUTS_SETTINGS_URL })}
+                              className="text-primary font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                            >
+                              Clear keys in Chrome…
+                            </button>
+                          </p>
+                        )}
                       </div>
                     </div>
                     <Button
@@ -3616,7 +3672,7 @@ function AppContent() {
                       aria-pressed={shortcutsEnabled}
                       aria-label="Keyboard shortcuts"
                       aria-describedby="keyboard-shortcuts-description"
-                      onClick={() => handleUpdatePreference('keyboardShortcutsEnabled', !shortcutsEnabled)}
+                      onClick={handleToggleKeyboardShortcuts}
                       className={`btn-spring shrink-0 text-xs font-semibold px-4 transition-all shadow-sm ${
                         shortcutsEnabled ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'border-border text-foreground hover:bg-muted'
                       }`}

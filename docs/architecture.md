@@ -118,7 +118,7 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 | `permissions` | `tabs`, `storage`, `unlimitedStorage`, `alarms`, `contextMenus`, `tabGroups`, `favicon` | Capture and restore tabs, storage, the backup alarm, menus, native tab groups, and Chrome's local `_favicon` endpoint (used everywhere a favicon is shown) |
 | `host_permissions` | `<all_urls>` | Link Health `fetch()`es saved URLs from the service worker |
 | `content_security_policy.extension_pages` | `script-src 'self' 'wasm-unsafe-eval'; object-src 'self';` | `wasm-unsafe-eval` allows the ORT WASM. Inline scripts are blocked, which is why the theme bootstrap is an external file |
-| `commands` | `save-window` (Alt+Shift+W), `save-all-windows` (Alt+Shift+E), `save-active-tab` (Alt+Shift+S) | Global save shortcuts. These are suggested keys; users rebind them at `chrome://extensions/shortcuts`. They do nothing until the `keyboardShortcutsEnabled` preference is on (off by default) |
+| `commands` | `save-window`, `save-all-windows`, `save-active-tab`, with **no `suggested_key`** | Global save shortcuts. No default keys, so Chrome reserves nothing on install; users choose keys at `chrome://extensions/shortcuts` (extensions cannot bind keys themselves). They also do nothing until the `keyboardShortcutsEnabled` preference is on (off by default) |
 | `action.default_popup` | `popup.html` | Toolbar popup |
 | `web_accessible_resources` | *none* | The ORT files are loaded by the extension's own worker, so they do not need to be exposed to websites |
 
@@ -145,7 +145,9 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 
 ### `chrome.commands`
 
-`background.ts` first reads the user preferences. While `keyboardShortcutsEnabled` is off (the default), it ignores the command: nothing is saved or closed and no badge is shown. Chrome still delivers the key press to the extension while it is off, so the key does not reach the page either; to free a key, unbind it at `chrome://extensions/shortcuts`.
+The commands have no default keys, so on a fresh install Chrome reserves no key for TwoTab and websites, Chrome and other extensions keep every key. Keys exist only after the user chooses them at `chrome://extensions/shortcuts`.
+
+`background.ts` first reads the user preferences. While `keyboardShortcutsEnabled` is off (the default), it ignores the command: nothing is saved or closed and no badge is shown. A key the user has bound is still reserved by Chrome while the setting is off (an extension cannot unbind keys), so Settings lists such keys with a **Clear keys in Chrome…** link. `useCommandShortcuts` re-reads the bindings when the page regains focus, so this stays current after the user changes keys.
 
 When it is on, `background.ts` maps each command to the same functions the messages use:
 

@@ -5,7 +5,7 @@ export type SaveCommandId = 'save-window' | 'save-all-windows' | 'save-active-ta
 
 export type CommandShortcuts = Record<SaveCommandId, string>;
 
-const EMPTY_SHORTCUTS: CommandShortcuts = {
+export const EMPTY_SHORTCUTS: CommandShortcuts = {
   'save-window': '',
   'save-all-windows': '',
   'save-active-tab': '',
@@ -34,23 +34,38 @@ export function useCommandShortcuts(enabled = true): CommandShortcuts {
     }
     if (typeof chrome === 'undefined' || typeof chrome.commands?.getAll !== 'function') return;
 
-    new Promise<chrome.commands.Command[]>((resolve) => chrome.commands.getAll(resolve))
-      .then((commands) => {
-        if (cancelled || !Array.isArray(commands)) return;
-        const next: CommandShortcuts = { ...EMPTY_SHORTCUTS };
-        for (const command of commands) {
-          if (command.name && command.name in next) {
-            next[command.name as SaveCommandId] = command.shortcut || '';
+    const load = () => {
+      new Promise<chrome.commands.Command[]>((resolve) => chrome.commands.getAll(resolve))
+        .then((commands) => {
+          if (cancelled || !Array.isArray(commands)) return;
+          const next: CommandShortcuts = { ...EMPTY_SHORTCUTS };
+          for (const command of commands) {
+            if (command.name && command.name in next) {
+              next[command.name as SaveCommandId] = command.shortcut || '';
+            }
           }
-        }
-        setShortcuts(next);
-      })
-      .catch(() => {
-        /* Shortcut hints are optional; ignore failures. */
-      });
+          setShortcuts((prev) =>
+            (Object.keys(next) as SaveCommandId[]).every((k) => prev[k] === next[k]) ? prev : next
+          );
+        })
+        .catch(() => {
+          /* Shortcut hints are optional; ignore failures. */
+        });
+    };
+
+    load();
+    // Keys are chosen on chrome://extensions/shortcuts in another tab. Reload
+    // the bindings when the user comes back so the hints are never stale.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    window.addEventListener('focus', load);
+    document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', load);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [enabled]);
 

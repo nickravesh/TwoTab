@@ -660,7 +660,6 @@ describe('<App /> dashboard', () => {
       const item = screen.getByText('Save Current Window').closest('[role="menuitem"]') as HTMLElement;
       expect(item.querySelector('kbd')).toBeNull();
       expect(screen.queryByText('Customize keyboard shortcuts…')).toBeNull();
-      expect(getAll).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByText('Turn on keyboard shortcuts…'));
       await screen.findByText('Tab Workflow & Restoration Rules');
@@ -909,6 +908,67 @@ describe('<App /> dashboard', () => {
       fireEvent.click(toggle);
       await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].keyboardShortcutsEnabled).toBe(false));
       await waitFor(() => expect(screen.queryByText('Alt+Shift+S')).toBeNull());
+    });
+
+    it('asks the user to choose keys after turning shortcuts on when Chrome has none bound', async () => {
+      mock.chrome.commands = { getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) => cb([])) };
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+
+      await screen.findByText("Keyboard shortcuts on. Choose their keys in Chrome's shortcut settings.");
+      screen.getByText(/No keys chosen yet/);
+      fireEvent.click(screen.getByRole('button', { name: 'Choose keys…' }));
+      expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+    });
+
+    it('warns while shortcuts are off but Chrome still reserves keys for them, and links to clear them', async () => {
+      mock.chrome.commands = {
+        getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) =>
+          cb([
+            { name: 'save-window', shortcut: 'Alt+Shift+W' },
+            { name: 'save-all-windows', shortcut: '' },
+            { name: 'save-active-tab', shortcut: 'Alt+Shift+S' },
+          ])
+        ),
+      };
+      render(<App />);
+      await openSettings();
+
+      const note = await screen.findByRole('note');
+      expect(note.textContent).toContain('Chrome still reserves Alt+Shift+W, Alt+Shift+S for TwoTab');
+      fireEvent.click(within(note).getByRole('button', { name: 'Clear keys in Chrome…' }));
+      expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+    });
+
+    it('shows no reserved-keys warning when Chrome has no keys bound (a fresh install)', async () => {
+      mock.chrome.commands = { getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) => cb([{ name: 'save-window', shortcut: '' }])) };
+      render(<App />);
+      await openSettings();
+
+      screen.getByText('Off (Default)');
+      expect(screen.queryByRole('note')).toBeNull();
+      expect(screen.queryByText(/Chrome still reserves/)).toBeNull();
+    });
+
+    it('re-reads the bound keys when the dashboard regains focus', async () => {
+      let bound = '';
+      setupChrome({ prefs: { keyboardShortcutsEnabled: true } });
+      mock.chrome.commands = {
+        getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) => cb([{ name: 'save-window', shortcut: bound }])),
+      };
+      render(<App />);
+      await openSettings();
+      await screen.findByText(/No keys chosen yet/);
+
+      bound = 'Ctrl+Shift+9';
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      await screen.findByText('Ctrl+Shift+9');
+      expect(screen.queryByText(/No keys chosen yet/)).toBeNull();
     });
 
     it('exposes dormant restore settings', async () => {

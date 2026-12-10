@@ -101,14 +101,33 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
     expect(handleNavigate).toHaveBeenCalledWith('dashboard');
   });
 
-  it('renders keyboard shortcuts table with Mac and Windows combinations', () => {
+  it('renders keyboard shortcuts table: fixed Mac/Windows keys, and capture shortcuts as Off by default', () => {
     render(<HelpCenterView />);
 
     expect(screen.getByText(/Keyboard Shortcuts Cheatsheet/i)).toBeDefined();
-    expect(screen.getAllByText('Save Current Window').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('⌥⇧W').length).toBeGreaterThan(0);
-    expect(screen.getByText('Alt+Shift+W')).toBeDefined();
+    const row = (action: string) => screen.getAllByText(action).map((el) => el.closest('.divide-y > div')).find(Boolean) as HTMLElement;
+    expect(within(row('Save Current Window')).getByText('Off')).toBeDefined();
+    expect(within(row('Save Current Window')).queryByText('Alt+Shift+W')).toBeNull();
+    expect(within(row('Toggle Sidebar Menu')).getByText('⌘B / ⌘\\')).toBeDefined();
     expect(screen.queryByText('⌘S')).toBeNull();
+  });
+
+  it('shows the live capture key in the cheatsheet, or "No key set", once shortcuts are on', async () => {
+    vi.stubGlobal('chrome', {
+      commands: {
+        getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) =>
+          cb([
+            { name: 'save-window', shortcut: 'Ctrl+Shift+9' },
+            { name: 'save-all-windows', shortcut: '' },
+          ])
+        ),
+      },
+    });
+    render(<HelpCenterView keyboardShortcutsEnabled />);
+    const row = (action: string) => screen.getAllByText(action).map((el) => el.closest('.divide-y > div')).find(Boolean) as HTMLElement;
+
+    await waitFor(() => within(row('Save Current Window')).getByText('Ctrl+Shift+9'));
+    within(row('Save All Windows')).getByText('No key set');
   });
 
   it('shows the live capture key on the Core Workflows card only when shortcuts are turned on', async () => {
@@ -128,7 +147,7 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
   it('answers why the shortcut does nothing and points to Settings', () => {
     render(<HelpCenterView />);
     fireEvent.change(screen.getByPlaceholderText(/Search guides/i), { target: { value: 'not working' } });
-    screen.getByText('Why does Alt+Shift+W (⌥⇧W) do nothing?');
+    screen.getByText("Why don't the keyboard shortcuts work?");
   });
 
   it('renders right-click context menu guides', () => {

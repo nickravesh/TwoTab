@@ -61,9 +61,14 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       KEYBOARD_SHORTCUTS.forEach((sc) => {
         expect(sc.id.trim().length).toBeGreaterThan(0);
         expect(sc.action.trim().length).toBeGreaterThan(0);
-        expect(sc.macKey.trim().length).toBeGreaterThan(0);
-        expect(sc.winKey.trim().length).toBeGreaterThan(0);
         expect(sc.description.trim().length).toBeGreaterThan(0);
+        if (sc.category === 'Capture') {
+          // No default keys: the Help Center shows the user's live binding.
+          expect([sc.macKey, sc.winKey]).toEqual(['', '']);
+        } else {
+          expect(sc.macKey.trim().length).toBeGreaterThan(0);
+          expect(sc.winKey.trim().length).toBeGreaterThan(0);
+        }
       });
     });
 
@@ -124,9 +129,10 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       expect(result.faqs.some((f) => f.id === 'faq-dormant-tabs-explanation')).toBe(true);
     });
 
-    it('searches for keyboard shortcuts by key combination "Alt+Shift+W"', () => {
-      const result = searchHelpContent('alt+shift+w', 'all');
-      expect(result.shortcuts.some((s) => s.id === 'save-window')).toBe(true);
+    it('finds the capture shortcuts by action and explains why the keys do nothing by default', () => {
+      expect(searchHelpContent('save current window', 'all').shortcuts.some((s) => s.id === 'save-window')).toBe(true);
+      // Someone searching for the old default key lands on the FAQ.
+      expect(searchHelpContent('alt+shift+w', 'all').faqs.map((f) => f.id)).toContain('faq-keyboard-shortcuts-off');
     });
 
     it('never advertises the unimplemented ⌘S / Ctrl+S save shortcuts', () => {
@@ -151,32 +157,22 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
   });
 
   describe('Drift guards against the shipped product', () => {
-    /** Parses the manifest `commands` block of wxt.config.ts into { id: defaultKey }. */
-    function readManifestCommands(): Record<string, string> {
+    /** Returns the manifest `commands` block of wxt.config.ts. */
+    function readManifestCommandsBlock(): string {
       const source = readFileSync(resolve(process.cwd(), 'wxt.config.ts'), 'utf8');
       const block = source.match(/commands:\s*\{([\s\S]*?)\n {4}\},/);
       expect(block).not.toBeNull();
-      const commands: Record<string, string> = {};
-      const entry = /'([\w-]+)':\s*\{\s*suggested_key:\s*\{\s*default:\s*'([^']+)'/g;
-      for (const m of block![1].matchAll(entry)) commands[m[1]] = m[2];
-      return commands;
+      return block![1];
     }
 
-    const toMac = (key: string) => key.replace('Alt+', '⌥').replace('Shift+', '⇧');
+    it('lists exactly the save commands declared in the manifest', () => {
+      const ids = [...readManifestCommandsBlock().matchAll(/'([\w-]+)':\s*\{/g)].map((m) => m[1]);
+      expect(ids).toEqual(['save-window', 'save-all-windows', 'save-active-tab']);
+      expect(KEYBOARD_SHORTCUTS.filter((s) => s.category === 'Capture').map((s) => s.id)).toEqual(ids);
+    });
 
-    it('lists exactly the save shortcuts declared in the manifest, with the same default keys', () => {
-      const manifest = readManifestCommands();
-      expect(manifest).toEqual({
-        'save-window': 'Alt+Shift+W',
-        'save-all-windows': 'Alt+Shift+E',
-        'save-active-tab': 'Alt+Shift+S',
-      });
-
-      const capture = KEYBOARD_SHORTCUTS.filter((s) => s.category === 'Capture');
-      expect(Object.fromEntries(capture.map((s) => [s.id, s.winKey]))).toEqual(manifest);
-      for (const shortcut of capture) {
-        expect(shortcut.macKey).toBe(toMac(manifest[shortcut.id]));
-      }
+    it('declares no default keys, so Chrome reserves nothing until the user chooses keys', () => {
+      expect(readManifestCommandsBlock()).not.toMatch(/suggested_key/);
     });
 
     it('documents Intelligent Tab Grouping with its exact UI terminology', () => {

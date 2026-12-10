@@ -19,7 +19,7 @@ Related deep dives:
 | Popup → **Save Window** (split button) | Saves the window's eligible tabs into a `Window Group` and closes them |
 | Popup → ▾ → **Save All Windows** | One `Window Group` per window |
 | Dashboard header → **Save Window** split button | **Save Window**, **Save All Windows**, **Save Active Tab Only** |
-| Keyboard (anywhere in Chrome) | **Alt+Shift+W** save window · **Alt+Shift+E** save all windows · **Alt+Shift+S** save active tab. On macOS these show as ⌥⇧W, ⌥⇧E and ⌥⇧S. **Off by default**; see below |
+| Keyboard (anywhere in Chrome) | Save window · save all windows · save active tab, with keys you choose. **Off by default, and no keys are reserved**; see below |
 | Right-click → **TwoTab** | Save Tab · Save Selected Tabs · Save Link to TwoTab · Save Current Window · Open Dashboard |
 
 ### Rules that apply to every save
@@ -39,14 +39,18 @@ Every save runs in the background service worker, so the same rules always apply
 
 ### Turning on and changing the keyboard shortcuts
 
-The save shortcuts close tabs, so they are **off by default** and a stray key press does nothing. Turn them on in **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**, or from the dashboard save menu → **Turn on keyboard shortcuts…**.
+The save shortcuts close tabs, so they are **off by default**, and they have **no default keys**: TwoTab reserves nothing, so websites, Chrome and other extensions keep every key.
+
+To use them:
+1. Turn on **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts** (or use the dashboard save menu → **Turn on keyboard shortcuts…**).
+2. Choose **Choose keys…** and pick a key for each action at `chrome://extensions/shortcuts`. Chrome only lets you set extension keys on that page.
 
 Once they are on:
 - the Settings row lists the current key for each save action and has a **Change keys…** link;
-- the save menu offers **Customize keyboard shortcuts…** (`chrome://extensions/shortcuts`);
-- the hints in the menus show your current bindings. If a shortcut is unbound, no hint is shown.
+- the save menu offers **Customize keyboard shortcuts…**;
+- the hints in the menus and the Help Center cheatsheet show your current bindings, and update when you come back from Chrome's shortcut page.
 
-While they are off, no key hints are shown anywhere. Chrome still reserves the keys for TwoTab; to free one for another use, unbind it at `chrome://extensions/shortcuts`.
+While they are off, no key hints are shown and key presses are ignored. If you had chosen keys, Chrome still reserves them for TwoTab (an extension can't unbind keys), so Settings lists them with a **Clear keys in Chrome…** link to free them.
 
 ---
 
@@ -259,7 +263,7 @@ Every mutating action reads fresh data and takes a snapshot first. Details are i
 
 | Context | Shortcut | Action |
 |---|---|---|
-| Anywhere in Chrome | Alt+Shift+W / Alt+Shift+E / Alt+Shift+S (default, rebindable; off until turned on in Settings) | Save window / all windows / active tab |
+| Anywhere in Chrome | Keys you choose (none by default; off until turned on in Settings) | Save window / all windows / active tab |
 | Dashboard | ⌘/Ctrl+B, ⌘/Ctrl+\\ | Toggle sidebar |
 | Dashboard | ⌘/Ctrl+K | Focus search (Dashboard, Archive, Recently Closed) |
 | Search box | Esc | Clear |

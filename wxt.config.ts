@@ -22,22 +22,21 @@ export default defineConfig({
       '48': 'icons/icon-48.png',
       '128': 'icons/icon-128.png'
     },
-    // Global keyboard shortcuts. Users can rebind them at
-    // chrome://extensions/shortcuts; the UI reads the live bindings through
-    // chrome.commands.getAll() instead of hard-coding key hints.
+    // Global keyboard shortcuts, with NO default keys. Chrome reserves a key
+    // for an extension as soon as it is bound, so suggested keys would take
+    // Alt+Shift+W/E/S away from websites, Chrome and other extensions even
+    // while the Keyboard Shortcuts setting is off. Users who turn the setting
+    // on choose their own keys at chrome://extensions/shortcuts (extensions
+    // cannot bind keys themselves); the UI reads the live bindings through
+    // chrome.commands.getAll().
     commands: {
-      // Alt+Shift+T/B/A/I are taken by Chrome on Windows (toolbar, bookmarks,
-      // dialogs, feedback), so W / E / S are used.
       'save-window': {
-        suggested_key: { default: 'Alt+Shift+W' },
         description: 'Save and close the tabs in the current window',
       },
       'save-all-windows': {
-        suggested_key: { default: 'Alt+Shift+E' },
         description: 'Save and close the tabs in every window',
       },
       'save-active-tab': {
-        suggested_key: { default: 'Alt+Shift+S' },
         description: 'Save and close the active tab',
       },
     },
