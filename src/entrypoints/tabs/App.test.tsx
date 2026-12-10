@@ -11,6 +11,7 @@ import {
   type UserPreferences,
 } from '@/lib/storage';
 import { SCAN_CACHE_STORAGE_KEY, SCAN_CACHE_VERSION, LIBRARY_CHANGED_ERROR, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
+import { countStoredEmbeddings } from '@/lib/semantic/embeddingStore';
 import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
 import { generateDeterministicEmbedding } from '../../../tests/helpers/vectors';
 
@@ -1415,6 +1416,38 @@ describe('<App /> dashboard', () => {
       await groupCard('Evening Tabs');
     });
 
+    it('Re-scan reuses the stored analysis: unchanged tabs do not load the model again', async () => {
+      render(<App />);
+      await groupCard('Morning Tabs');
+      await startGrouping();
+      await applyButton();
+      expect(ai.provider.initialize).toHaveBeenCalledTimes(1);
+      expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: /Re-scan/ }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply Grouping/ })).toBeNull());
+      await applyButton();
+      expect(ai.provider.initialize).toHaveBeenCalledTimes(1);
+      expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(1);
+    });
+
+    it('Remove model also removes the stored analysis', async () => {
+      render(<App />);
+      await groupCard('Morning Tabs');
+      await startGrouping();
+      await applyButton();
+      expect(await countStoredEmbeddings()).toBe(6);
+      fireEvent.click(screen.getByRole('button', { name: /^Cancel$/ }));
+
+      ai.checkBrowserModelCache.mockResolvedValue(true);
+      ai.deleteCachedModel.mockResolvedValue(3);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      fireEvent.click(await screen.findByRole('button', { name: /Remove Model/ }));
+
+      await screen.findByText(/Local AI model removed/);
+      expect(await countStoredEmbeddings()).toBe(0);
+    });
+
     it('asks for consent before the first download and runs after Download & Enable', async () => {
       ai.provider.isModelCached.mockResolvedValue(false);
       render(<App />);
@@ -1500,7 +1533,9 @@ describe('<App /> dashboard', () => {
 
       await applyButton();
       expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(2);
-      expect(ai.provider.generateEmbeddings.mock.calls[1][0]).toHaveLength(7);
+      // The 6 tabs analysed in the first scan are reused; only the new one is analysed.
+      expect(ai.provider.generateEmbeddings.mock.calls[1][0]).toHaveLength(1);
+      expect(ai.provider.generateEmbeddings.mock.calls[1][0][0]).toContain('Carbonara');
     });
 
     it('needs at least two saved tabs', async () => {

@@ -61,6 +61,7 @@ import {
   type TabGroup,
 } from './storage';
 import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMock';
+import { storeEmbeddings, countStoredEmbeddings } from './semantic/embeddingStore';
 
 let mock: ChromeMock;
 /** The chrome global for this test, including the tabs/windows/tabGroups stubs. */
@@ -201,8 +202,11 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
       twotab_link_health_scan_state: { isScanning: false },
       _emergencyBackup: { timestamp: 1, data: {} },
     });
+    await storeEmbeddings([['Active tab', Float32Array.from({ length: 384 }, () => 0.05)]]);
+    expect(await countStoredEmbeddings()).toBe(1);
 
     await clearAllData();
+    expect(await countStoredEmbeddings()).toBe(0);
 
     // Data keys and derived caches are removed
     expect(db().tabGroups).toBeUndefined();

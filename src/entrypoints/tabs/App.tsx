@@ -148,6 +148,10 @@ import {
   rollbackReorganization,
   deleteCachedModel,
   checkBrowserModelCache,
+  resolveEmbeddings,
+  pruneStoredEmbeddings,
+  clearEmbeddingStore,
+  EmbeddingCancelledError,
   type ClusterGroup,
   type TopicSuggestion,
   type ModelDownloadProgress,
@@ -1305,6 +1309,38 @@ function AppContent() {
     }
   };
 
+  /**
+   * Loads the model (downloading it if needed, with the progress dialog's
+   * stages) and embeds `prompts`. Rejects with EmbeddingCancelledError when
+   * the user cancels.
+   */
+  const embedWithModel = async (prompts: string[]): Promise<Float32Array[]> => {
+    const provider = getEmbeddingProvider();
+    const isCached = await provider.isModelCached();
+    if (aiCancelledRef.current) throw new EmbeddingCancelledError();
+    setAiProgressStage(isCached ? 'loading' : 'downloading');
+
+    await provider.initialize((progress) => {
+      if (aiCancelledRef.current) return;
+      setAiDownloadProgress(progress);
+      // Transformers.js emits 'initiate' for every file (even cached ones),
+      // then 'download'/'progress' only when it actually fetches.
+      if (progress.status === 'progress' || progress.status === 'download') {
+        setAiProgressStage('downloading');
+      } else if (progress.status === 'done' && (progress.file?.includes('model.onnx') || progress.file?.endsWith('.onnx'))) {
+        setAiProgressStage('loading');
+      }
+    });
+    if (aiCancelledRef.current) throw new EmbeddingCancelledError();
+
+    setAiProgressStage('embedding');
+    setAiDownloadProgress(null);
+    return provider.generateEmbeddings(prompts, (progress) => {
+      if (aiCancelledRef.current) return;
+      setAiDownloadProgress(progress);
+    });
+  };
+
   const executeIntelligentGrouping = async (targetsOverride?: TabGroup[]) => {
     const targets = targetsOverride || aiTargetGroups;
     aiCancelledRef.current = false;
@@ -1314,43 +1350,19 @@ function AppContent() {
       setAiErrorMessage(null);
       setAiDownloadProgress(null);
 
-      const provider = getEmbeddingProvider();
-      const isCached = await provider.isModelCached();
-      if (aiCancelledRef.current) return;
-
-      setAiProgressStage(isCached ? 'loading' : 'downloading');
-      setAiProgressOpen(true);
-
-      await provider.initialize((progress) => {
-        if (aiCancelledRef.current) return;
-        setAiDownloadProgress(progress);
-        // Transformers.js emits 'initiate' for every file (even cached ones),
-        // then 'download'/'progress' only when it actually fetches.
-        if (progress.status === 'progress' || progress.status === 'download') {
-          setAiProgressStage('downloading');
-        } else if (progress.status === 'done' && (progress.file?.includes('model.onnx') || progress.file?.endsWith('.onnx'))) {
-          setAiProgressStage('loading');
-        }
-      });
-
-      if (aiCancelledRef.current) return;
-
-      setAiProgressStage('embedding');
-      setAiDownloadProgress(null);
       const allTabs: Tab[] = targets.flatMap((g) => g.tabs);
       if (allTabs.length < 2) {
-        setAiProgressOpen(false);
         showMessage('At least 2 saved tabs are needed to organize', 'error');
         return;
       }
 
-      const normalizedMetas = allTabs.map((t) => normalizeTab(t));
-      const prompts = normalizedMetas.map((m) => m.semanticPrompt);
+      setAiProgressStage('loading');
+      setAiProgressOpen(true);
 
-      const embeddings = await provider.generateEmbeddings(prompts, (progress) => {
-        if (aiCancelledRef.current) return;
-        setAiDownloadProgress(progress);
-      });
+      // Tabs analysed before are read from the on-device store; the model is
+      // loaded only when some tabs are new.
+      const prompts = allTabs.map((t) => normalizeTab(t).semanticPrompt);
+      const { embeddings } = await resolveEmbeddings(prompts, (missing) => embedWithModel(missing));
       if (aiCancelledRef.current) return;
 
       setAiProgressStage('clustering');
@@ -1394,6 +1406,13 @@ function AppContent() {
       setAiTargetGroups(targets);
       setAiCachedScanTimestamp(now);
       setAiPreviewOpen(true);
+
+      // Forget stored embeddings of tabs that are no longer in the library.
+      void Promise.all([getGroups(), getArchivedGroups()])
+        .then(([active, archived]) =>
+          pruneStoredEmbeddings([...active, ...archived].flatMap((g) => g.tabs.map((t) => normalizeTab(t).semanticPrompt)))
+        )
+        .catch((err) => console.warn('[TwoTab AI] Could not prune stored embeddings:', err));
     } catch (err: any) {
       if (aiCancelledRef.current) {
         console.log('[TwoTab AI] Grouping pipeline cancelled by user.');
@@ -1469,6 +1488,7 @@ function AppContent() {
       await getEmbeddingProvider().terminate();
       const removed = await deleteCachedModel();
       await clearSemanticScanCache();
+      await clearEmbeddingStore();
       setAiCachedScanTimestamp(null);
       refreshAiModelStatus();
       showMessage(removed > 0 ? 'Local AI model removed. It will be downloaded again only if you use Intelligent Grouping.' : 'No downloaded AI model was found.');

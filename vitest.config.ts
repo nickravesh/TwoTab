@@ -16,7 +16,7 @@ export default defineConfig({
     // globals cannot leak between tests.
     unstubGlobals: true,
     // Fails the suite on a nested storageQueue.enqueue() (a deadlock).
-    setupFiles: ['tests/setup/storageQueueGuard.ts'],
+    setupFiles: ['tests/setup/storageQueueGuard.ts', 'tests/setup/embeddingStore.ts'],
     include: runEval ? ['tests/eval/**/*.test.{ts,tsx}'] : configDefaults.include,
     exclude: runEval ? configDefaults.exclude : [...configDefaults.exclude, 'tests/eval/**'],
     testTimeout: runEval ? 600_000 : configDefaults.testTimeout,

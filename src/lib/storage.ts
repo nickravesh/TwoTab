@@ -13,6 +13,7 @@
 
 import { parseTextImport, type TextImportFormat } from './importParsers';
 import { TAB_GROUP_COLORS } from './colors';
+import { clearEmbeddingStore } from './semantic/embeddingStore';
 
 export const CURRENT_SCHEMA_VERSION = 1;
 
@@ -1651,12 +1652,13 @@ const LEGACY_EMERGENCY_BACKUP_KEY = '_emergencyBackup';
 
 /**
  * Removes saved tab data: active groups, archived groups, Recently Closed and
- * derived caches. A rolling snapshot is taken first, so the library can be
- * restored from Settings → Rolling Backups. Preferences, theme and the
- * snapshots themselves are kept.
+ * derived caches, including the stored AI analysis of every tab (IndexedDB).
+ * A rolling snapshot is taken first, so the library can be restored from
+ * Settings → Rolling Backups. Preferences, theme and the snapshots themselves
+ * are kept.
  */
 export async function clearAllData(): Promise<void> {
-  return storageQueue.enqueue(async () => {
+  await storageQueue.enqueue(async () => {
     await writeRollingSnapshotUnlocked({ force: false });
     await chrome.storage.local.remove([
       'tabGroups',
@@ -1666,6 +1668,11 @@ export async function clearAllData(): Promise<void> {
       ...DERIVED_DATA_KEYS,
     ]);
   });
+  try {
+    await clearEmbeddingStore();
+  } catch (err: any) {
+    throw new Error(`Saved tabs were cleared, but the stored AI analysis could not be removed (${err?.message || err})`);
+  }
 }
 
 // =============================================================================
