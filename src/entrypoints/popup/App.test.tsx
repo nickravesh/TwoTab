@@ -251,7 +251,25 @@ describe('<PopupApp />', () => {
     expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveAllWindows' }, expect.any(Function));
   });
 
-  it('shows the keyboard shortcuts Chrome reports in the save menu', async () => {
+  it('shows no shortcut hints while keyboard shortcuts are off (the default)', async () => {
+    const getAll = vi.fn((cb: (commands: chrome.commands.Command[]) => void) =>
+      cb([{ name: 'save-window', shortcut: 'Alt+Shift+W' }])
+    );
+    mock.chrome.commands = { getAll };
+    render(<App />);
+    await screen.findByText('Research Paper Tabs');
+
+    const trigger = screen.getByRole('button', { name: /Save Window/i }).nextElementSibling as HTMLElement;
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+
+    const saveWindowItem = (await screen.findByText('Save Current Window')).closest('[role="menuitem"]') as HTMLElement;
+    expect(saveWindowItem.querySelector('kbd')).toBeNull();
+    expect(screen.queryByText('Alt+Shift+W')).toBeNull();
+    expect(getAll).not.toHaveBeenCalled();
+  });
+
+  it('shows the keyboard shortcuts Chrome reports in the save menu once they are turned on', async () => {
+    setupChrome({ prefs: { keyboardShortcutsEnabled: true } });
     mock.chrome.commands = {
       getAll: vi.fn((cb: (commands: chrome.commands.Command[]) => void) =>
         cb([
@@ -267,7 +285,7 @@ describe('<PopupApp />', () => {
     const trigger = screen.getByRole('button', { name: /Save Window/i }).nextElementSibling as HTMLElement;
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
 
-    const saveWindowItem = (await screen.findByText('Save Current Window')).closest('[role="menuitem"]') as HTMLElement;
+    const saveWindowItem = (await within(await screen.findByRole('menu')).findByText('Alt+Shift+W')).closest('[role="menuitem"]') as HTMLElement;
     const saveAllItem = screen.getByText('Save All Windows').closest('[role="menuitem"]') as HTMLElement;
     expect(within(saveWindowItem).getByText('Alt+Shift+W').tagName).toBe('KBD');
     // An unbound command shows no hint instead of a key that does nothing

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { HelpCenterView } from './HelpCenterView';
 import { getAppVersion } from '@/lib/version';
 
@@ -109,6 +109,26 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
     expect(screen.getAllByText('⌥⇧W').length).toBeGreaterThan(0);
     expect(screen.getByText('Alt+Shift+W')).toBeDefined();
     expect(screen.queryByText('⌘S')).toBeNull();
+  });
+
+  it('shows the live capture key on the Core Workflows card only when shortcuts are turned on', async () => {
+    vi.stubGlobal('chrome', {
+      commands: { getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) => cb([{ name: 'save-window', shortcut: 'Ctrl+Shift+9' }])) },
+    });
+    const captureCard = () => screen.getByText('1-Click Window Capture').parentElement as HTMLElement;
+
+    const { unmount } = render(<HelpCenterView />);
+    expect(within(captureCard()).queryByText('Ctrl+Shift+9')).toBeNull();
+    unmount();
+
+    render(<HelpCenterView keyboardShortcutsEnabled />);
+    await waitFor(() => within(captureCard()).getByText('Ctrl+Shift+9'));
+  });
+
+  it('answers why the shortcut does nothing and points to Settings', () => {
+    render(<HelpCenterView />);
+    fireEvent.change(screen.getByPlaceholderText(/Search guides/i), { target: { value: 'not working' } });
+    screen.getByText('Why does Alt+Shift+W (⌥⇧W) do nothing?');
   });
 
   it('renders right-click context menu guides', () => {

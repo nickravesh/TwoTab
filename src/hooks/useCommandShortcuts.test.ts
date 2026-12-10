@@ -35,6 +35,34 @@ describe('useCommandShortcuts', () => {
     });
   });
 
+  it('returns empty hints and does not query Chrome while shortcuts are turned off', () => {
+    const getAll = vi.fn();
+    vi.stubGlobal('chrome', { commands: { getAll } });
+
+    const { result } = renderHook(() => useCommandShortcuts(false));
+    expect(result.current).toEqual(EMPTY);
+    expect(getAll).not.toHaveBeenCalled();
+  });
+
+  it('clears the hints when shortcuts are turned off and reloads them when turned back on', async () => {
+    const getAll = vi.fn((cb: (commands: chrome.commands.Command[]) => void) =>
+      cb([{ name: 'save-window', shortcut: 'Alt+Shift+W' }])
+    );
+    vi.stubGlobal('chrome', { commands: { getAll } });
+
+    const { result, rerender } = renderHook(({ enabled }) => useCommandShortcuts(enabled), {
+      initialProps: { enabled: true },
+    });
+    await waitFor(() => expect(result.current['save-window']).toBe('Alt+Shift+W'));
+
+    rerender({ enabled: false });
+    expect(result.current).toEqual(EMPTY);
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current['save-window']).toBe('Alt+Shift+W'));
+    expect(getAll).toHaveBeenCalledTimes(2);
+  });
+
   it('ignores a getAll answer that arrives after unmount (no state update, no warning)', async () => {
     let answer: ((commands: chrome.commands.Command[]) => void) | null = null;
     const getAll = vi.fn((cb: (commands: chrome.commands.Command[]) => void) => {

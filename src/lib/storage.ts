@@ -166,6 +166,12 @@ export interface UserPreferences {
   lazyLoadRestoration?: 'threshold' | 'always' | 'never';
   lazyLoadThreshold?: number;
   sidebarCollapsed?: boolean;
+  /**
+   * Whether the save keyboard shortcuts (save window / all windows / active
+   * tab) do anything. Off by default: they close tabs, so a stray key press
+   * should not trigger them until the user opts in.
+   */
+  keyboardShortcutsEnabled?: boolean;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -182,6 +188,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   lazyLoadRestoration: 'threshold',
   lazyLoadThreshold: 10,
   sidebarCollapsed: false,
+  keyboardShortcutsEnabled: false,
 };
 
 export const PREFERENCES_STORAGE_KEY = 'twotab_user_preferences';

@@ -42,12 +42,14 @@ import {
 
 interface HelpCenterViewProps {
   onNavigate?: (tab: 'dashboard' | 'archive' | 'closed' | 'tools' | 'settings' | 'help') => void;
+  /** Whether the save shortcuts are turned on in Settings; key hints show only then. */
+  keyboardShortcutsEnabled?: boolean;
 }
 
-export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate }) => {
+export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyboardShortcutsEnabled = false }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<HelpCategoryKey>('all');
-  const commandShortcuts = useCommandShortcuts();
+  const commandShortcuts = useCommandShortcuts(keyboardShortcutsEnabled);
   const [expandedGuides, setExpandedGuides] = useState<Record<string, boolean>>({});
 
   // Compute search and filtered results

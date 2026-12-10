@@ -17,6 +17,7 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 
 1. **Keyboard commands.**
    - `Alt+Shift+W` / `Alt+Shift+E` / `Alt+Shift+S` are suggested defaults. Chrome leaves a command unbound if its key conflicts with another extension.
+   - They do nothing until Settings → Keyboard Shortcuts is turned on. Check both states.
    - Check `chrome://extensions/shortcuts` after installing.
 2. **Web Locks across contexts.** `storageQueue` uses `navigator.locks`. Concurrent saves from the popup and from the dashboard should both survive.
 3. **ORT loading without `web_accessible_resources`.**

@@ -10,7 +10,7 @@
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
   [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
   [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)
-  [![Tests](https://img.shields.io/badge/tests-996%20passed-brightgreen.svg)](vitest.config.ts)
+  [![Tests](https://img.shields.io/badge/tests-1006%20passed-brightgreen.svg)](vitest.config.ts)
   [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
   [![Privacy](https://img.shields.io/badge/privacy-local--first-orange.svg)](#-privacy--offline-guarantee)
 
@@ -29,7 +29,7 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 ## ✨ Key Features
 
 ### ⚡ Capture & Dormant Restoration
-- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, global keyboard shortcuts (default <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>E</kbd> / <kbd>S</kbd>, rebindable), or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
+- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, global keyboard shortcuts (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> / <kbd>E</kbd> / <kbd>S</kbd>, rebindable; **off by default**, turn them on in Settings), or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
 - Only the tabs that were saved are closed. **Protect Pinned Tabs** (on by default) keeps pinned tabs open, and internal pages are left alone.
 - **Dormant restores:** groups with more than 10 tabs (configurable) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
 
@@ -105,7 +105,7 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 | <kbd>⌥</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | <kbd>Alt</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | Inspector | Move the focused tab |
 | <kbd>↑</kbd> <kbd>↓</kbd> · <kbd>Space</kbd> · <kbd>Enter</kbd> · <kbd>Delete</kbd> · <kbd>Esc</kbd> | same | Inspector | Move focus · select · open · delete · close |
 
-The three save shortcuts are Chrome extension commands with suggested defaults. Change them from the save menu (**Customize keyboard shortcuts…**) or at `chrome://extensions/shortcuts`.
+The three save shortcuts are Chrome extension commands with suggested defaults. They close tabs, so they are **off by default**: turn them on in **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**. Then change the keys from the save menu (**Customize keyboard shortcuts…**) or at `chrome://extensions/shortcuts`.
 
 ---
 
@@ -137,7 +137,7 @@ TwoTab/
 │   └── workers/                # Transformers.js embedding worker
 ├── tests/                      # Shared helpers, semantic integration suites, opt-in eval
 ├── package.json
-├── vitest.config.ts            # Vitest + happy-dom (36 files / 996 tests)
+├── vitest.config.ts            # Vitest + happy-dom (36 files / 1006 tests)
 └── wxt.config.ts               # WXT config and Manifest V3 definition
 ```
 

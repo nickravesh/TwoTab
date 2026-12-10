@@ -93,7 +93,7 @@ src/
 ├── entrypoints/                   background, popup, tabs (dashboard), dormant, __tests__
 ├── hooks/
 │   ├── useTheme.ts                Theme state, cross-context sync, circular ripple
-│   └── useCommandShortcuts.ts     Live chrome.commands bindings for shortcut hints
+│   └── useCommandShortcuts.ts     Live chrome.commands bindings for shortcut hints (empty while shortcuts are off)
 ├── lib/
 │   ├── storage.ts                 Storage engine: types, lock, CRUD, updateLibrary, restore, import/export, backups
 │   ├── importParsers.ts           Pure parsers for HTML bookmarks, CSV, Markdown, OneTab/plain text
@@ -118,7 +118,7 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 | `permissions` | `tabs`, `storage`, `unlimitedStorage`, `alarms`, `contextMenus`, `tabGroups`, `favicon` | Capture and restore tabs, storage, the backup alarm, menus, native tab groups, and Chrome's local `_favicon` endpoint (used everywhere a favicon is shown) |
 | `host_permissions` | `<all_urls>` | Link Health `fetch()`es saved URLs from the service worker |
 | `content_security_policy.extension_pages` | `script-src 'self' 'wasm-unsafe-eval'; object-src 'self';` | `wasm-unsafe-eval` allows the ORT WASM. Inline scripts are blocked, which is why the theme bootstrap is an external file |
-| `commands` | `save-window` (Alt+Shift+W), `save-all-windows` (Alt+Shift+E), `save-active-tab` (Alt+Shift+S) | Global save shortcuts. These are suggested keys; users rebind them at `chrome://extensions/shortcuts` |
+| `commands` | `save-window` (Alt+Shift+W), `save-all-windows` (Alt+Shift+E), `save-active-tab` (Alt+Shift+S) | Global save shortcuts. These are suggested keys; users rebind them at `chrome://extensions/shortcuts`. They do nothing until the `keyboardShortcutsEnabled` preference is on (off by default) |
 | `action.default_popup` | `popup.html` | Toolbar popup |
 | `web_accessible_resources` | *none* | The ORT files are loaded by the extension's own worker, so they do not need to be exposed to websites |
 
@@ -145,7 +145,9 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 
 ### `chrome.commands`
 
-`background.ts` maps each command to the same functions the messages use:
+`background.ts` first reads the user preferences. While `keyboardShortcutsEnabled` is off (the default), it ignores the command: nothing is saved or closed and no badge is shown. Chrome still delivers the key press to the extension while it is off, so the key does not reach the page either; to free a key, unbind it at `chrome://extensions/shortcuts`.
+
+When it is on, `background.ts` maps each command to the same functions the messages use:
 
 | Command | Function |
 |---|---|

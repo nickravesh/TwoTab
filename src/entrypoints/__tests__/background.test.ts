@@ -612,63 +612,84 @@ describe('background service worker', () => {
   // Keyboard commands
   // ===========================================================================
   describe('keyboard commands', () => {
-    it('save-window saves the current window and shows a count badge', async () => {
-      env.tabs = [tab(1, 'https://a.com'), tab(2, 'https://b.com'), tab(3, 'https://other-window.com', { windowId: 2 })];
+    it.each(['save-window', 'save-all-windows', 'save-active-tab'])(
+      '%s does nothing while keyboard shortcuts are off (the default)',
+      async (command) => {
+        env.tabs = [tab(1, 'https://a.com', { active: true }), tab(2, 'https://b.com')];
+        env.chrome.tabs.query.mockClear();
 
-      await runCommand('save-window');
+        await runCommand(command);
 
-      expect(savedGroups()).toHaveLength(1);
-      expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://a.com', 'https://b.com']);
-      expect(env.badge).toEqual({ text: '2', color: '#10b981' });
-      vi.advanceTimersByTime(2500);
-      expect(env.badge.text).toBe('');
-    });
+        expect(savedGroups()).toEqual([]);
+        expect(env.chrome.tabs.query).not.toHaveBeenCalled();
+        expect(env.chrome.tabs.remove).not.toHaveBeenCalled();
+        expect(env.chrome.action.setBadgeText).not.toHaveBeenCalled();
+      }
+    );
 
-    it('save-all-windows saves every window and shows the total', async () => {
-      env.tabs = [
-        tab(1, 'https://a.com', { windowId: 1 }),
-        tab(2, 'https://b.com', { windowId: 2 }),
-        tab(3, 'https://c.com', { windowId: 2 }),
-        tab(4, 'chrome://settings', { windowId: 2 }),
-      ];
+    describe('with keyboard shortcuts turned on', () => {
+      beforeEach(() => {
+        env.mock.local.seed({ twotab_user_preferences: { ...DEFAULT_PREFS, keyboardShortcutsEnabled: true } });
+      });
 
-      await runCommand('save-all-windows');
+      it('save-window saves the current window and shows a count badge', async () => {
+        env.tabs = [tab(1, 'https://a.com'), tab(2, 'https://b.com'), tab(3, 'https://other-window.com', { windowId: 2 })];
 
-      expect(savedGroups().map((g) => g.tabs.map((t) => t.url)).sort()).toEqual([
-        ['https://a.com'],
-        ['https://b.com', 'https://c.com'],
-      ]);
-      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([1]);
-      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([2, 3]);
-      expect(env.badge).toEqual({ text: '3', color: '#10b981' });
-    });
+        await runCommand('save-window');
 
-    it('save-active-tab shows a check badge for a single saved tab', async () => {
-      env.tabs = [tab(5, 'https://one.com', { active: true }), tab(6, 'https://two.com')];
+        expect(savedGroups()).toHaveLength(1);
+        expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://a.com', 'https://b.com']);
+        expect(env.badge).toEqual({ text: '2', color: '#10b981' });
+        vi.advanceTimersByTime(2500);
+        expect(env.badge.text).toBe('');
+      });
 
-      await runCommand('save-active-tab');
+      it('save-all-windows saves every window and shows the total', async () => {
+        env.tabs = [
+          tab(1, 'https://a.com', { windowId: 1 }),
+          tab(2, 'https://b.com', { windowId: 2 }),
+          tab(3, 'https://c.com', { windowId: 2 }),
+          tab(4, 'chrome://settings', { windowId: 2 }),
+        ];
 
-      expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://one.com']);
-      expect(env.badge.text).toBe('✓');
-    });
+        await runCommand('save-all-windows');
 
-    it('save-active-tab shows a warning badge when nothing can be saved', async () => {
-      env.tabs = [tab(7, 'chrome://extensions', { active: true })];
+        expect(savedGroups().map((g) => g.tabs.map((t) => t.url)).sort()).toEqual([
+          ['https://a.com'],
+          ['https://b.com', 'https://c.com'],
+        ]);
+        expect(env.chrome.tabs.remove).toHaveBeenCalledWith([1]);
+        expect(env.chrome.tabs.remove).toHaveBeenCalledWith([2, 3]);
+        expect(env.badge).toEqual({ text: '3', color: '#10b981' });
+      });
 
-      await runCommand('save-active-tab');
+      it('save-active-tab shows a check badge for a single saved tab', async () => {
+        env.tabs = [tab(5, 'https://one.com', { active: true }), tab(6, 'https://two.com')];
 
-      expect(savedGroups()).toEqual([]);
-      expect(env.badge).toEqual({ text: '!', color: '#f59e0b' });
-    });
+        await runCommand('save-active-tab');
 
-    it('ignores unknown commands', async () => {
-      env.chrome.tabs.query.mockClear();
+        expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://one.com']);
+        expect(env.badge.text).toBe('✓');
+      });
 
-      await runCommand('something-else');
+      it('save-active-tab shows a warning badge when nothing can be saved', async () => {
+        env.tabs = [tab(7, 'chrome://extensions', { active: true })];
 
-      expect(env.chrome.tabs.query).not.toHaveBeenCalled();
-      expect(env.chrome.action.setBadgeText).not.toHaveBeenCalled();
-      expect(savedGroups()).toEqual([]);
+        await runCommand('save-active-tab');
+
+        expect(savedGroups()).toEqual([]);
+        expect(env.badge).toEqual({ text: '!', color: '#f59e0b' });
+      });
+
+      it('ignores unknown commands', async () => {
+        env.chrome.tabs.query.mockClear();
+
+        await runCommand('something-else');
+
+        expect(env.chrome.tabs.query).not.toHaveBeenCalled();
+        expect(env.chrome.action.setBadgeText).not.toHaveBeenCalled();
+        expect(savedGroups()).toEqual([]);
+      });
     });
   });
 

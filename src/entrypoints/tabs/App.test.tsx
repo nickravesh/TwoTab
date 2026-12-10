@@ -651,7 +651,24 @@ describe('<App /> dashboard', () => {
       expect((await screen.findByRole('alert')).textContent).toContain('Failed to save active tab');
     });
 
+    it('shows no shortcut hints while shortcuts are off and offers to turn them on', async () => {
+      const getAll = vi.fn((cb: (c: chrome.commands.Command[]) => void) => cb([{ name: 'save-window', shortcut: 'Alt+Shift+W' }]));
+      mock.chrome.commands = { getAll };
+      render(<App />);
+
+      await openSaveMenu();
+      const item = screen.getByText('Save Current Window').closest('[role="menuitem"]') as HTMLElement;
+      expect(item.querySelector('kbd')).toBeNull();
+      expect(screen.queryByText('Customize keyboard shortcuts…')).toBeNull();
+      expect(getAll).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByText('Turn on keyboard shortcuts…'));
+      await screen.findByText('Tab Workflow & Restoration Rules');
+      expect(screen.getByRole('button', { name: 'Keyboard shortcuts' }).getAttribute('aria-pressed')).toBe('false');
+    });
+
     it('shows the bound shortcuts and links to the shortcut settings', async () => {
+      setupChrome({ prefs: { keyboardShortcutsEnabled: true } });
       mock.chrome.commands = {
         getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) =>
           cb([
@@ -858,6 +875,40 @@ describe('<App /> dashboard', () => {
       fireEvent.click(screen.getByText('Current Active Window'));
       await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].restoreDestination).toBe('current_window'));
       await screen.findByText('Setting updated');
+    });
+
+    it('keeps keyboard shortcuts off by default and turns them on from Settings', async () => {
+      mock.chrome.commands = {
+        getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) =>
+          cb([
+            { name: 'save-window', shortcut: 'Alt+Shift+W' },
+            { name: 'save-all-windows', shortcut: '' },
+            { name: 'save-active-tab', shortcut: 'Alt+Shift+S' },
+          ])
+        ),
+      };
+      render(<App />);
+      await openSettings();
+
+      const toggle = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+      expect(toggle.getAttribute('aria-pressed')).toBe('false');
+      expect(toggle.textContent).toBe('Off');
+      screen.getByText('Off (Default)');
+      expect(screen.queryByText('Change keys…')).toBeNull();
+
+      fireEvent.click(toggle);
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].keyboardShortcutsEnabled).toBe(true));
+      await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'));
+      expect(toggle.textContent).toBe('On');
+      await screen.findByText('Alt+Shift+S');
+      screen.getByText('no key set');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Change keys…' }));
+      expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+
+      fireEvent.click(toggle);
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].keyboardShortcutsEnabled).toBe(false));
+      await waitFor(() => expect(screen.queryByText('Alt+Shift+S')).toBeNull());
     });
 
     it('exposes dormant restore settings', async () => {

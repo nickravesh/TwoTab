@@ -19,12 +19,19 @@ export const SHORTCUTS_SETTINGS_URL = 'chrome://extensions/shortcuts';
  * reports it (e.g. "Alt+Shift+W", or "⌥⇧W" on macOS). An empty string means
  * the command has no shortcut, so callers can hide the hint instead of showing
  * a key that does nothing.
+ *
+ * Pass `enabled = false` when the user has keyboard shortcuts turned off in
+ * Settings: the keys then do nothing, so every hint is empty.
  */
-export function useCommandShortcuts(): CommandShortcuts {
+export function useCommandShortcuts(enabled = true): CommandShortcuts {
   const [shortcuts, setShortcuts] = useState<CommandShortcuts>(EMPTY_SHORTCUTS);
 
   useEffect(() => {
     let cancelled = false;
+    if (!enabled) {
+      setShortcuts(EMPTY_SHORTCUTS);
+      return;
+    }
     if (typeof chrome === 'undefined' || typeof chrome.commands?.getAll !== 'function') return;
 
     new Promise<chrome.commands.Command[]>((resolve) => chrome.commands.getAll(resolve))
@@ -45,7 +52,7 @@ export function useCommandShortcuts(): CommandShortcuts {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [enabled]);
 
   return shortcuts;
 }

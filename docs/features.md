@@ -19,7 +19,7 @@ Related deep dives:
 | Popup → **Save Window** (split button) | Saves the window's eligible tabs into a `Window Group` and closes them |
 | Popup → ▾ → **Save All Windows** | One `Window Group` per window |
 | Dashboard header → **Save Window** split button | **Save Window**, **Save All Windows**, **Save Active Tab Only** |
-| Keyboard (anywhere in Chrome) | **Alt+Shift+W** save window · **Alt+Shift+E** save all windows · **Alt+Shift+S** save active tab. On macOS these show as ⌥⇧W, ⌥⇧E and ⌥⇧S |
+| Keyboard (anywhere in Chrome) | **Alt+Shift+W** save window · **Alt+Shift+E** save all windows · **Alt+Shift+S** save active tab. On macOS these show as ⌥⇧W, ⌥⇧E and ⌥⇧S. **Off by default**; see below |
 | Right-click → **TwoTab** | Save Tab · Save Selected Tabs · Save Link to TwoTab · Save Current Window · Open Dashboard |
 
 ### Rules that apply to every save
@@ -37,9 +37,16 @@ Every save runs in the background service worker, so the same rules always apply
 - **Save Selected Tabs** saves the tabs highlighted in the tab strip (Shift- or ⌘/Ctrl-click to select them).
 - **Save Link** saves the link as a new single-tab group without opening it.
 
-### Changing the keyboard shortcuts
+### Turning on and changing the keyboard shortcuts
 
-Open the save menu and choose **Customize keyboard shortcuts…**, or go to `chrome://extensions/shortcuts`. The hints in the menus always show your current bindings. If a shortcut is unbound, no hint is shown.
+The save shortcuts close tabs, so they are **off by default** and a stray key press does nothing. Turn them on in **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**, or from the dashboard save menu → **Turn on keyboard shortcuts…**.
+
+Once they are on:
+- the Settings row lists the current key for each save action and has a **Change keys…** link;
+- the save menu offers **Customize keyboard shortcuts…** (`chrome://extensions/shortcuts`);
+- the hints in the menus show your current bindings. If a shortcut is unbound, no hint is shown.
+
+While they are off, no key hints are shown anywhere. Chrome still reserves the keys for TwoTab; to free one for another use, unbind it at `chrome://extensions/shortcuts`.
 
 ---
 
@@ -215,6 +222,7 @@ The list is capped by **Recently Closed Retention Limit** (default 50).
    - **Advanced Display:** Card Density, Ambient Glow, Favicon Style, UI Scale, OLED True Black, Film Grain.
 2. **Tab Workflow & Restoration Rules**
    - Protect Pinned Tabs
+   - Keyboard Shortcuts (off by default)
    - Restore Destination
    - After-Restore Behavior
    - Recently Closed Retention Limit
@@ -251,7 +259,7 @@ Every mutating action reads fresh data and takes a snapshot first. Details are i
 
 | Context | Shortcut | Action |
 |---|---|---|
-| Anywhere in Chrome | Alt+Shift+W / Alt+Shift+E / Alt+Shift+S (default, rebindable) | Save window / all windows / active tab |
+| Anywhere in Chrome | Alt+Shift+W / Alt+Shift+E / Alt+Shift+S (default, rebindable; off until turned on in Settings) | Save window / all windows / active tab |
 | Dashboard | ⌘/Ctrl+B, ⌘/Ctrl+\\ | Toggle sidebar |
 | Dashboard | ⌘/Ctrl+K | Focus search (Dashboard, Archive, Recently Closed) |
 | Search box | Esc | Clear |

@@ -252,6 +252,12 @@ export default defineBackground(() => {
 
   chrome.commands?.onCommand.addListener(async (command) => {
     try {
+      // The save shortcuts close tabs, so they do nothing until the user turns
+      // them on in Settings. Chrome still delivers the key press to us; we just
+      // ignore it.
+      const prefs = await getUserPreferences();
+      if (!prefs.keyboardShortcutsEnabled) return;
+
       let res: { status: string; count?: number } | undefined;
       if (command === SAVE_COMMANDS.saveWindow) res = await saveCurrentWindowTabs();
       else if (command === SAVE_COMMANDS.saveAllWindows) res = await saveAllWindowsTabs();

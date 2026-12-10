@@ -1168,7 +1168,6 @@ class ErrorBoundary extends React.Component<
 
 function AppContent() {
   const { themeMode, resolvedTheme, setThemeMode } = useTheme();
-  const shortcuts = useCommandShortcuts();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'archive' | 'closed' | 'tools' | 'settings' | 'help'>('dashboard');
   const [allDashboardGroups, setAllDashboardGroups] = useState<TabGroup[]>([]);
   const [archivedGroups, setArchivedGroups] = useState<TabGroup[]>([]);
@@ -1187,6 +1186,8 @@ function AppContent() {
     [allDashboardGroups, archivedGroups]
   );
   const [userPreferences, setUserPreferencesState] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
+  const shortcutsEnabled = !!userPreferences.keyboardShortcutsEnabled;
+  const shortcuts = useCommandShortcuts(shortcutsEnabled);
   const [recentlyClosed, setRecentlyClosed] = useState<ClosedTabItem[]>([]);
   const [backupSnapshots, setBackupSnapshots] = useState<BackupSnapshot[]>([]);
   const [isCreatingBackup, setIsCreatingBackup] = useState(false);
@@ -3004,13 +3005,23 @@ function AppContent() {
                   </DropdownMenuItem>
 
                   <div role="separator" className="my-1 h-px bg-border/60" />
-                  <DropdownMenuItem
-                    onClick={() => chrome.tabs.create({ url: SHORTCUTS_SETTINGS_URL })}
-                    className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center gap-2 hover:bg-muted focus:bg-muted text-muted-foreground"
-                  >
-                    <Keyboard className="w-4 h-4" />
-                    <span className="text-xs font-medium">Customize keyboard shortcuts…</span>
-                  </DropdownMenuItem>
+                  {shortcutsEnabled ? (
+                    <DropdownMenuItem
+                      onClick={() => chrome.tabs.create({ url: SHORTCUTS_SETTINGS_URL })}
+                      className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center gap-2 hover:bg-muted focus:bg-muted text-muted-foreground"
+                    >
+                      <Keyboard className="w-4 h-4" />
+                      <span className="text-xs font-medium">Customize keyboard shortcuts…</span>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      onClick={() => setActiveTab('settings')}
+                      className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center gap-2 hover:bg-muted focus:bg-muted text-muted-foreground"
+                    >
+                      <Keyboard className="w-4 h-4" />
+                      <span className="text-xs font-medium">Turn on keyboard shortcuts…</span>
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -3555,7 +3566,66 @@ function AppContent() {
                     </Button>
                   </div>
 
-                  {/* 2. Restore Destination */}
+                  {/* 2. Keyboard Shortcuts (off by default: they close tabs) */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-xl border border-border bg-muted/20">
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-lg bg-primary/15 border border-primary/30 flex items-center justify-center text-primary shrink-0 mt-0.5 shadow-xs">
+                        <Keyboard className={`w-4 h-4 ${shortcutsEnabled ? '' : 'text-muted-foreground'}`} aria-hidden="true" />
+                      </div>
+                      <div>
+                        <div className="text-sm font-semibold text-foreground flex items-center gap-2">
+                          Keyboard Shortcuts
+                          <Badge variant="outline" className={`text-[10px] font-medium border ${shortcutsEnabled ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground border-border'}`}>
+                            {shortcutsEnabled ? 'Enabled' : 'Off (Default)'}
+                          </Badge>
+                        </div>
+                        <p id="keyboard-shortcuts-description" className="text-xs text-muted-foreground leading-relaxed mt-0.5">
+                          Save and close tabs from anywhere in Chrome with a key press: Save Window, Save All Windows and Save Active Tab. Off by default so a stray key press can't close your tabs.
+                        </p>
+                        {shortcutsEnabled && (
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+                            {([
+                              ['save-window', 'Save Window'],
+                              ['save-all-windows', 'Save All Windows'],
+                              ['save-active-tab', 'Save Active Tab'],
+                            ] as const).map(([id, label]) => (
+                              <span key={id} className="flex items-center gap-1.5">
+                                {label}
+                                {shortcuts[id] ? (
+                                  <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono">{shortcuts[id]}</kbd>
+                                ) : (
+                                  <span className="italic">no key set</span>
+                                )}
+                              </span>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => chrome.tabs.create({ url: SHORTCUTS_SETTINGS_URL })}
+                              className="text-primary font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                            >
+                              Change keys…
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={shortcutsEnabled ? 'default' : 'outline'}
+                      size="sm"
+                      aria-pressed={shortcutsEnabled}
+                      aria-label="Keyboard shortcuts"
+                      aria-describedby="keyboard-shortcuts-description"
+                      onClick={() => handleUpdatePreference('keyboardShortcutsEnabled', !shortcutsEnabled)}
+                      className={`btn-spring shrink-0 text-xs font-semibold px-4 transition-all shadow-sm ${
+                        shortcutsEnabled ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'border-border text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      {shortcutsEnabled ? 'On' : 'Off'}
+                    </Button>
+                  </div>
+
+                  {/* 3. Restore Destination */}
                   <div className="space-y-2.5">
                     <div>
                       <div className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -3615,7 +3685,7 @@ function AppContent() {
                     </div>
                   </div>
 
-                  {/* 3. Collection Lifecycle on Restore */}
+                  {/* 4. Collection Lifecycle on Restore */}
                   <div className="space-y-2.5">
                     <div>
                       <div className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -3675,7 +3745,7 @@ function AppContent() {
                     </div>
                   </div>
 
-                  {/* 4. Recently Closed Retention Limit */}
+                  {/* 5. Recently Closed Retention Limit */}
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between">
                       <div>
@@ -3712,7 +3782,7 @@ function AppContent() {
                     </div>
                   </div>
 
-                  {/* 5. Dormant (lazy) restoration */}
+                  {/* 6. Dormant (lazy) restoration */}
                   <div className="space-y-2.5" role="group" aria-labelledby="lazy-restore-heading">
                     <div>
                       <div id="lazy-restore-heading" className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -4201,7 +4271,7 @@ function AppContent() {
 
           {/* Help & Knowledge Hub View */}
           {activeTab === "help" && (
-            <HelpCenterView onNavigate={setActiveTab} />
+            <HelpCenterView onNavigate={setActiveTab} keyboardShortcutsEnabled={shortcutsEnabled} />
           )}
         </ScrollArea>
       )}

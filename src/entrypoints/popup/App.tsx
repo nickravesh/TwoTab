@@ -104,9 +104,9 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 
 function PopupContent() {
   const { themeMode, resolvedTheme, setThemeMode } = useTheme();
-  const shortcuts = useCommandShortcuts();
   const [groups, setGroups] = useState<TabGroup[]>([]);
   const [userPreferences, setUserPreferencesState] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
+  const shortcuts = useCommandShortcuts(!!userPreferences.keyboardShortcutsEnabled);
   const [isSaving, setIsSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);

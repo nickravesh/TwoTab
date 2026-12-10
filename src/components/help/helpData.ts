@@ -122,16 +122,17 @@ export const HELP_GUIDES: HelpGuide[] = [
     category: 'getting-started',
     title: '1-Click Window Capture & Save Modes',
     badge: 'Foundational',
-    summary: 'Save the tabs of your window into a dated collection with one click, a right-click menu or a keyboard shortcut.',
+    summary: 'Save the tabs of your window into a dated collection with one click, a right-click menu or, once turned on, a keyboard shortcut.',
     whatItDoes: 'Moves open tabs into TwoTab and closes them, freeing the memory they used while keeping every title and URL.',
-    howItWorks: 'Click "Save Window" in the popup or dashboard, use the right-click TwoTab menu, or press the save shortcut (default Alt+Shift+W, ⌥⇧W on Mac). TwoTab saves the eligible tabs and closes exactly those tabs. Internal pages (chrome://, the TwoTab dashboard) and protected pinned tabs are neither saved nor closed.',
+    howItWorks: 'Click "Save Window" in the popup or dashboard, use the right-click TwoTab menu, or press the save shortcut (Alt+Shift+W, ⌥⇧W on Mac) if you have turned keyboard shortcuts on. TwoTab saves the eligible tabs and closes exactly those tabs. Internal pages (chrome://, the TwoTab dashboard) and protected pinned tabs are neither saved nor closed.',
     whatToExpect: 'The saved tabs close and a new collection appears at the top of your dashboard with its tab count and save time. If nothing would remain in the window, a New Tab page is opened so the window stays open.',
     steps: [
       'Click the TwoTab icon in the toolbar, or open the dashboard.',
       'Click "Save Window", or open the split arrow for more options:',
       '"Save All Windows" (default Alt+Shift+E): saves every window into its own collection.',
       '"Save Active Tab Only" (default Alt+Shift+S): saves just the tab you are looking at.',
-      'Change the shortcuts any time from the save menu → "Customize keyboard shortcuts…" (chrome://extensions/shortcuts).',
+      'Keyboard shortcuts are off by default, because they close tabs. Turn them on in Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts.',
+      'Once they are on, change the keys from the save menu → "Customize keyboard shortcuts…" (chrome://extensions/shortcuts).',
     ],
     proTip: 'Pinned tabs (email, music, chat) are protected by default. Turn this off in Settings → Tab Workflow & Restoration Rules.',
     actionLabel: 'Go to Dashboard',
@@ -458,7 +459,8 @@ export const HELP_GUIDES: HelpGuide[] = [
 // Interactive Keyboard Shortcuts Reference
 // -----------------------------------------------------------------------------
 // Capture shortcuts are Chrome extension commands: the keys shown are the
-// defaults and can be changed at chrome://extensions/shortcuts.
+// defaults and can be changed at chrome://extensions/shortcuts. They do
+// nothing until the user turns them on in Settings (off by default).
 
 export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
   // Capture (global, work in any tab)
@@ -468,7 +470,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
     action: 'Save Current Window',
     macKey: '⌥⇧W',
     winKey: 'Alt+Shift+W',
-    description: 'Saves and closes the eligible tabs of the current window (default shortcut; customizable).',
+    description: 'Saves and closes the eligible tabs of the current window. Off until you turn keyboard shortcuts on in Settings; keys are customizable.',
   },
   {
     id: 'save-all-windows',
@@ -476,7 +478,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
     action: 'Save All Windows',
     macKey: '⌥⇧E',
     winKey: 'Alt+Shift+E',
-    description: 'Saves every window into its own collection (default shortcut; customizable).',
+    description: 'Saves every window into its own collection. Off until you turn keyboard shortcuts on in Settings; keys are customizable.',
   },
   {
     id: 'save-active-tab',
@@ -484,7 +486,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
     action: 'Save Active Tab Only',
     macKey: '⌥⇧S',
     winKey: 'Alt+Shift+S',
-    description: 'Saves and closes only the tab you are viewing (default shortcut; customizable).',
+    description: 'Saves and closes only the tab you are viewing. Off until you turn keyboard shortcuts on in Settings; keys are customizable.',
   },
 
   // Navigation & Search (dashboard)
@@ -675,6 +677,18 @@ export const FAQ_ITEMS: FaqItem[] = [
       'Change or turn off this behaviour in Settings → Tab Workflow & Restoration Rules → Dormant Tab Restoration.',
     ],
     keywords: ['dormant', 'loading', 'placeholder', 'memory', 'performance', 'bandwidth', 'ram'],
+  },
+  {
+    id: 'faq-keyboard-shortcuts-off',
+    category: 'getting-started',
+    question: 'Why does Alt+Shift+W (⌥⇧W) do nothing?',
+    answer: 'Keyboard shortcuts are off by default. They save and close tabs, so TwoTab ignores them until you turn them on, which keeps a stray key press from closing your tabs.',
+    steps: [
+      'Open Settings → Tab Workflow & Restoration Rules.',
+      'Turn on "Keyboard Shortcuts".',
+      'Optional: choose "Change keys…" to pick different keys at chrome://extensions/shortcuts.',
+    ],
+    keywords: ['shortcut', 'keyboard', 'hotkey', 'alt+shift+w', 'not working', 'disabled', 'settings'],
   },
   {
     id: 'faq-protect-pinned-tabs',
