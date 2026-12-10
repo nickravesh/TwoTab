@@ -6,10 +6,10 @@
 export const MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
 /**
  * 8-bit quantised weights (`onnx/model_quantized.onnx`, about 23 MB) instead
- * of the 90 MB fp32 file: a quarter of the download and memory. Quantised
- * MiniLM is expected to stay very close to fp32 for sentence similarity;
- * `npm run eval` measures it on a real export (the clustering thresholds were
- * tuned with fp32).
+ * of the 90 MB fp32 file: a quarter of the download and memory. On a real
+ * 1,679-tab export the q8 vectors have cosine 0.995 to the fp32 ones and the
+ * groups agree on about 90% of tab pairs (`npm run eval`; see
+ * docs/semantic_grouping.md).
  */
 export const MODEL_DTYPE = 'q8';
 /** The weights file the page checks for before skipping consent. */

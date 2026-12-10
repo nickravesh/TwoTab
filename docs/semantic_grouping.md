@@ -55,7 +55,7 @@ graph LR
 |---|---|
 | Library | `@huggingface/transformers` 4.3 (bundles `onnxruntime-web`) |
 | Model | `Xenova/all-MiniLM-L6-v2`, task `feature-extraction`, `pooling: 'mean'`, `normalize: true` |
-| Precision | `dtype: 'q8'`, 8-bit quantised weights (`onnx/model_quantized.onnx`, about 23 MB). Versions before this one used fp32 (`onnx/model.onnx`, about 90 MB) |
+| Precision | `dtype: 'q8'`, 8-bit quantised weights (`onnx/model_quantized.onnx`, about 23 MB). Versions before this one used fp32 (`onnx/model.onnx`, about 90 MB). On the 1,679-tab real-world export the same text gets a q8 vector with cosine 0.995 on average (minimum 0.976) to its fp32 vector, pairwise similarities correlate at 0.996, and 92% of the tab pairs q8 groups together were also grouped together by fp32 (89% the other way) |
 | Output | 384-dimensional unit vectors |
 | Download source | `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (library default host) |
 | Model cache | Browser CacheStorage `transformers-cache` (`env.useBrowserCache = true`, `env.allowLocalModels = false`) |
@@ -171,9 +171,11 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 
    | Case | Centroid | Cross-mean | Cross-min |
    |---|---|---|---|
-   | Identical specific (multi-word, non-generic) names | 0.65 | 0.58 | 0.45 |
-   | Different names that share an entity (compatible topics) | 0.68 | 0.58 | 0.45 |
+   | Identical specific (multi-word, non-generic) names | 0.65 | 0.58 | 0.44 |
+   | Different names that share an entity (compatible topics) | 0.68 | 0.58 | 0.44 |
    | Otherwise, including identical single-word or generic names | 0.80 | threshold | 0.60 |
+
+   The 0.44 cross-min was 0.45 with the fp32 model. The 8-bit weights move pairwise similarities by about ±0.015, which pushed one real-world merge just under 0.45; 0.44 restores it and changed no other group in the real-world eval.
 
 6. **Ordering.** Clusters are sorted by size and get IDs of the form `semantic-group-<rank>-<index>`. `coherenceScore` is the mean pairwise similarity.
 

@@ -204,7 +204,9 @@ function runSecondStageMerge(
         // 3. Single-word / broad category matches: strict anti-chaining threshold
         const requiredCentroidSim = isMultiWordSpecific ? 0.65 : topicMatch ? 0.68 : 0.80;
         const requiredCrossMean = isMultiWordSpecific ? 0.58 : topicMatch ? 0.58 : threshold;
-        const requiredCrossMin = isMultiWordSpecific ? 0.45 : topicMatch ? 0.45 : 0.60;
+        // 0.44 (0.45 with the fp32 model): the 8-bit weights move pair
+        // similarities by about ±0.015, enough to split a borderline merge.
+        const requiredCrossMin = isMultiWordSpecific ? 0.44 : topicMatch ? 0.44 : 0.60;
 
         // 1. High centroid similarity required
         const centroidSim = computeCosineSimilarity(c1.centroid, c2.centroid);
