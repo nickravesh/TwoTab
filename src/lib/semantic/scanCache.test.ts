@@ -1,41 +1,22 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
 import {
   computeTabsFingerprint,
   getCachedSemanticScan,
   saveSemanticScanCache,
   clearSemanticScanCache,
   SCAN_CACHE_STORAGE_KEY,
+  SCAN_CACHE_TTL_MS,
+  type CachedSemanticScan,
 } from './scanCache';
 import type { Tab } from '../storage';
 import type { ClusterGroup } from './types';
 
+const HOUR = 60 * 60 * 1000;
+const T0 = new Date('2026-06-01T12:00:00.000Z').getTime();
+
 describe('24-Hour Semantic Scan Cache Suite', () => {
-  const mockStorage: Record<string, any> = {};
-
-  beforeEach(() => {
-    for (const key of Object.keys(mockStorage)) {
-      delete mockStorage[key];
-    }
-
-    // Mock chrome.storage.local
-    (globalThis as any).chrome = {
-      storage: {
-        local: {
-          get: vi.fn(async (key: string) => ({ [key]: mockStorage[key] })),
-          set: vi.fn((data: Record<string, any>, cb?: () => void) => {
-            Object.assign(mockStorage, data);
-            cb?.();
-          }),
-          remove: vi.fn(async (key: string) => {
-            delete mockStorage[key];
-          }),
-        },
-      },
-      runtime: {
-        lastError: null,
-      },
-    };
-  });
+  let mock: ChromeMock;
 
   const mockTabs: Tab[] = [
     { title: 'React Documentation', url: 'https://react.dev' },
@@ -61,96 +42,158 @@ describe('24-Hour Semantic Scan Cache Suite', () => {
     { tab: mockTabs[2], embedding: new Float32Array([0.7, 0.8, 0.9]) },
   ];
 
-  it('computes deterministic, order-independent fingerprints for tabs', () => {
-    const tabsA = [mockTabs[0], mockTabs[1], mockTabs[2]];
-    const tabsB = [mockTabs[2], mockTabs[0], mockTabs[1]]; // Reordered
+  const save = (targetGroupIds?: number[]) =>
+    saveSemanticScanCache({
+      tabs: mockTabs,
+      clusters: mockClusters,
+      ungroupedTabs: mockUngrouped,
+      items: mockItems,
+      targetGroupIds,
+    });
 
-    const fpA = computeTabsFingerprint(tabsA);
-    const fpB = computeTabsFingerprint(tabsB);
+  /** A valid stored entry for `mockTabs`, with optional overrides. */
+  const storedEntry = (overrides: Partial<CachedSemanticScan> | Record<string, unknown> = {}) => ({
+    version: 1,
+    timestamp: T0,
+    tabsFingerprint: computeTabsFingerprint(mockTabs),
+    clusters: mockClusters,
+    ungroupedTabs: mockUngrouped,
+    serializedItems: [],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    mock = installChromeMock();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('computes deterministic, order-independent fingerprints for tabs', () => {
+    const fpA = computeTabsFingerprint([mockTabs[0], mockTabs[1], mockTabs[2]]);
+    const fpB = computeTabsFingerprint([mockTabs[2], mockTabs[0], mockTabs[1]]);
 
     expect(fpA).toBe(fpB);
-    expect(fpA).toContain('-3'); // Encodes length
+    expect(fpA).toMatch(/^[0-9a-f]{8}-[0-9a-f]{8}-3$/);
+    expect(computeTabsFingerprint([])).toBe('empty');
   });
 
   it('detects tab additions or modifications with a different fingerprint', () => {
     const fpOriginal = computeTabsFingerprint(mockTabs);
-    const fpModified = computeTabsFingerprint([
-      ...mockTabs,
-      { title: 'Tailwind CSS', url: 'https://tailwindcss.com' },
-    ]);
-
-    expect(fpOriginal).not.toBe(fpModified);
+    expect(computeTabsFingerprint([...mockTabs, { title: 'Tailwind CSS', url: 'https://tailwindcss.com' }])).not.toBe(
+      fpOriginal
+    );
+    expect(
+      computeTabsFingerprint([{ ...mockTabs[0], title: 'React Docs (renamed)' }, mockTabs[1], mockTabs[2]])
+    ).not.toBe(fpOriginal);
   });
 
-  it('saves scan result and retrieves it cleanly within 24 hours', async () => {
-    await saveSemanticScanCache({
-      tabs: mockTabs,
-      clusters: mockClusters,
-      ungroupedTabs: mockUngrouped,
-      items: mockItems,
-      targetGroupIds: [101, 102],
-    });
+  it('saves scan result and retrieves it, including targetGroupIds, within 24 hours', async () => {
+    await save([101, 102]);
 
+    vi.setSystemTime(T0 + 23 * HOUR);
     const cached = await getCachedSemanticScan(mockTabs);
+
     expect(cached).not.toBeNull();
-    expect(cached?.clusters).toHaveLength(1);
-    expect(cached?.clusters[0].name).toBe('Web Frameworks');
-    expect(cached?.ungroupedTabs).toHaveLength(1);
-    expect(cached?.serializedItems).toHaveLength(3);
-    expect(cached?.serializedItems[0].embedding[0]).toBeCloseTo(0.1, 5);
-    expect(cached?.serializedItems[0].embedding[1]).toBeCloseTo(0.2, 5);
-    expect(cached?.serializedItems[0].embedding[2]).toBeCloseTo(0.3, 5);
+    expect(cached?.version).toBe(1);
+    expect(cached?.timestamp).toBe(T0);
+    expect(cached?.clusters).toEqual(mockClusters);
+    expect(cached?.ungroupedTabs).toEqual(mockUngrouped);
+    expect(cached?.targetGroupIds).toEqual([101, 102]);
+    expect(cached?.serializedItems.map((i) => i.tab)).toEqual(mockTabs);
+    const restored = cached?.serializedItems[0].embedding ?? [];
+    expect(restored).toHaveLength(3);
+    expect(restored[0]).toBeCloseTo(0.1, 6);
+    expect(restored[1]).toBeCloseTo(0.2, 6);
+    expect(restored[2]).toBeCloseTo(0.3, 6);
   });
 
-  it('returns null when cached scan is older than 24 hours (TTL expired)', async () => {
-    await saveSemanticScanCache({
-      tabs: mockTabs,
-      clusters: mockClusters,
-      ungroupedTabs: mockUngrouped,
-      items: mockItems,
-    });
+  it('returns null and deletes the entry once it is older than 24 hours', async () => {
+    await save();
+    expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).not.toBeUndefined();
 
-    // Artificially age the timestamp to 25 hours ago
-    const cachedData = mockStorage[SCAN_CACHE_STORAGE_KEY];
-    cachedData.timestamp = Date.now() - (25 * 60 * 60 * 1000);
-
-    const result = await getCachedSemanticScan(mockTabs);
-    expect(result).toBeNull();
+    vi.setSystemTime(T0 + SCAN_CACHE_TTL_MS + 1);
+    await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
     // Expired data (including embeddings) is deleted, not just ignored
-    expect(mockStorage[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+    expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+  });
+
+  it('treats a timestamp in the future (clock skew) as invalid and deletes it', async () => {
+    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry({ timestamp: T0 + HOUR }) });
+
+    await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
+    expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+  });
+
+  it('accepts a valid seeded entry (control for the corruption cases below)', async () => {
+    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry() });
+    const cached = await getCachedSemanticScan(mockTabs);
+    expect(cached?.clusters).toEqual(mockClusters);
+  });
+
+  it('ignores an entry with an unknown schema version', async () => {
+    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry({ version: 2 }) });
+    await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
+  });
+
+  it('ignores an entry whose clusters are corrupt', async () => {
+    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry({ clusters: 'not-an-array' }) });
+    await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
+
+    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry({ ungroupedTabs: null }) });
+    await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
   });
 
   it('returns null when the input tabs do not match the cached fingerprint', async () => {
-    await saveSemanticScanCache({
-      tabs: mockTabs,
-      clusters: mockClusters,
-      ungroupedTabs: mockUngrouped,
-      items: mockItems,
-    });
+    await save();
 
     const differentTabs: Tab[] = [
       { title: 'Google', url: 'https://google.com' },
       { title: 'YouTube', url: 'https://youtube.com' },
     ];
 
-    const result = await getCachedSemanticScan(differentTabs);
-    expect(result).toBeNull();
+    await expect(getCachedSemanticScan(differentTabs)).resolves.toBeNull();
+    // A mismatch is not an expiry: the entry is kept.
+    expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).not.toBeUndefined();
   });
 
-  it('clears the cached scan cleanly upon clearSemanticScanCache', async () => {
-    await saveSemanticScanCache({
-      tabs: mockTabs,
-      clusters: mockClusters,
-      ungroupedTabs: mockUngrouped,
-      items: mockItems,
-    });
-
-    expect(mockStorage[SCAN_CACHE_STORAGE_KEY]).toBeDefined();
+  it('clears the cached scan upon clearSemanticScanCache', async () => {
+    await save();
+    expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).not.toBeUndefined();
 
     await clearSemanticScanCache();
-    expect(mockStorage[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+    expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+    await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
+  });
 
-    const result = await getCachedSemanticScan(mockTabs);
-    expect(result).toBeNull();
+  it('swallows write failures in saveSemanticScanCache', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+
+    await expect(save()).resolves.toBeUndefined();
+    expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+    expect(consoleWarn).toHaveBeenCalled();
+  });
+
+  it('swallows remove failures in clearSemanticScanCache', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry() });
+    mock.local.failWritesWith = 'IO error';
+
+    await expect(clearSemanticScanCache()).resolves.toBeUndefined();
+    expect(consoleWarn).toHaveBeenCalled();
+  });
+
+  it('returns null instead of throwing when the storage read fails', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mock.local.get = () => Promise.reject(new Error('read failed'));
+
+    await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
+    expect(consoleWarn).toHaveBeenCalled();
   });
 });

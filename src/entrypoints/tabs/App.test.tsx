@@ -1,1035 +1,1448 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import App from './App';
-import PopupApp from '../popup/App';
-import { ToolsView } from '@/components/tools/ToolsView';
-import { LinkHealthTool } from '@/components/tools/LinkHealthTool';
-import { DuplicateCleanerTool } from '@/components/tools/DuplicateCleanerTool';
-import { DomainOrganizerTool } from '@/components/tools/DomainOrganizerTool';
-import { StaleTabsTool } from '@/components/tools/StaleTabsTool';
-import { DEFAULT_USER_PREFERENCES, PREFERENCES_STORAGE_KEY, type TabGroup } from '@/lib/storage';
+import {
+  DEFAULT_USER_PREFERENCES,
+  PREFERENCES_STORAGE_KEY,
+  type BackupSnapshot,
+  type ClosedTabItem,
+  type Tab,
+  type TabGroup,
+  type UserPreferences,
+} from '@/lib/storage';
+import { SCAN_CACHE_STORAGE_KEY, LIBRARY_CHANGED_ERROR, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
+import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
+import { generateDeterministicEmbedding } from '../../../tests/helpers/vectors';
 
 // =============================================================================
-// Chrome API In-Memory Mocks for React Component Tests
+// Intelligent Grouping: fake embedding provider (real clustering & reorganizer)
 // =============================================================================
 
-const mockStorageStore: Record<string, any> = {};
-
-const mockChrome = {
-  storage: {
-    local: {
-      get: vi.fn((keys: any) => {
-        if (!keys) return Promise.resolve({ ...mockStorageStore });
-        if (typeof keys === 'string') return Promise.resolve({ [keys]: mockStorageStore[keys] });
-        if (Array.isArray(keys)) {
-          const res: Record<string, any> = {};
-          for (const k of keys) res[k] = mockStorageStore[k];
-          return Promise.resolve(res);
-        }
-        if (typeof keys === 'object' && keys !== null) {
-          const res: Record<string, any> = { ...keys };
-          for (const k in keys) {
-            if (mockStorageStore[k] !== undefined) {
-              res[k] = mockStorageStore[k];
-            }
-          }
-          return Promise.resolve(res);
-        }
-        return Promise.resolve({ ...mockStorageStore });
-      }),
-      set: vi.fn((items: Record<string, any>, cb?: () => void) => {
-        Object.assign(mockStorageStore, items);
-        if (typeof cb === 'function') cb();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: any, cb?: () => void) => {
-        const arr = Array.isArray(keys) ? keys : [keys];
-        for (const k of arr) delete mockStorageStore[k];
-        if (typeof cb === 'function') cb();
-        return Promise.resolve();
-      }),
-      clear: vi.fn((cb?: () => void) => {
-        for (const k in mockStorageStore) delete mockStorageStore[k];
-        if (typeof cb === 'function') cb();
-        return Promise.resolve();
-      }),
-      getBytesInUse: vi.fn(() => Promise.resolve(1024)),
-    },
-    session: {
-      get: vi.fn(() => Promise.resolve({})),
-      set: vi.fn(() => Promise.resolve()),
-      remove: vi.fn(() => Promise.resolve()),
-    },
-    onChanged: {
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-    },
+const ai = vi.hoisted(() => ({
+  provider: {
+    isModelCached: vi.fn(),
+    initialize: vi.fn(),
+    generateEmbeddings: vi.fn(),
+    terminate: vi.fn(),
   },
-  tabs: {
+  checkBrowserModelCache: vi.fn(),
+  deleteCachedModel: vi.fn(),
+}));
+
+vi.mock('@/lib/semantic', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/semantic')>()),
+  getEmbeddingProvider: () => ai.provider,
+  checkBrowserModelCache: ai.checkBrowserModelCache,
+  deleteCachedModel: ai.deleteCachedModel,
+}));
+
+/** Deterministic embedding: prompts about Python or recipes land in two distinct topics. */
+function embed(prompt: string): Float32Array {
+  const topic = /python|pandas|django|asyncio/i.test(prompt)
+    ? 'python'
+    : /recipe|pasta|sourdough|cake/i.test(prompt)
+    ? 'recipes'
+    : undefined;
+  return generateDeterministicEmbedding(prompt, { topic, coherence: 0.97 });
+}
+
+// =============================================================================
+// Fixtures
+// =============================================================================
+
+const now = Date.now();
+
+const ALPHA: TabGroup = {
+  id: 1,
+  date: new Date(now - 1000).toISOString(),
+  name: 'Alpha Research Group',
+  color: 'blue',
+  tabs: [
+    { title: 'Google Search', url: 'https://www.google.com' },
+    { title: 'GitHub Repository', url: 'https://github.com/nickravesh/TwoTab' },
+  ],
+};
+
+const BETA: TabGroup = {
+  id: 2,
+  date: new Date(now - 2000).toISOString(),
+  name: 'Beta Secondary Group',
+  color: 'purple',
+  tabs: [{ title: 'GitHub Repository Copy', url: 'https://github.com/nickravesh/TwoTab?utm_source=twitter' }],
+};
+
+const ARCHIVED: TabGroup = {
+  id: 3,
+  date: new Date(now - 3000).toISOString(),
+  name: 'Old Archived Project',
+  color: 'grey',
+  tabs: [{ title: 'Archive Reference', url: 'https://archive.org' }],
+};
+
+const CLOSED: ClosedTabItem = {
+  id: 'closed_1',
+  title: 'Recently Closed Page',
+  url: 'https://news.ycombinator.com',
+  timestamp: new Date().toISOString(),
+} as ClosedTabItem;
+
+const PYTHON_TABS: Tab[] = [
+  { title: 'Python Pandas DataFrame Guide', url: 'https://pandas.pydata.org/docs/user_guide' },
+  { title: 'Django Python Tutorial', url: 'https://docs.djangoproject.com/en/tutorial' },
+  { title: 'Python asyncio documentation', url: 'https://docs.python.org/3/library/asyncio.html' },
+];
+const RECIPE_TABS: Tab[] = [
+  { title: 'Easy Pasta Recipe', url: 'https://www.allrecipes.com/pasta-recipe' },
+  { title: 'Sourdough Bread Recipe', url: 'https://www.kingarthurbaking.com/recipes/sourdough' },
+  { title: 'Chocolate Cake Recipe', url: 'https://www.bbcgoodfood.com/recipes/chocolate-cake' },
+];
+const AI_GROUPS: TabGroup[] = [
+  { id: 11, date: new Date(now - 1000).toISOString(), name: 'Morning Tabs', tabs: [PYTHON_TABS[0], RECIPE_TABS[0], PYTHON_TABS[1]] },
+  { id: 12, date: new Date(now - 2000).toISOString(), name: 'Evening Tabs', tabs: [PYTHON_TABS[2], RECIPE_TABS[1], RECIPE_TABS[2]] },
+];
+
+type SaveResponse = { status: string; count?: number; reason?: string; message?: string } | undefined;
+
+let mock: ChromeMock;
+
+interface Seed {
+  tabGroups?: TabGroup[];
+  archivedGroups?: TabGroup[];
+  recentlyClosed?: unknown[];
+  prefs?: Partial<UserPreferences>;
+  snapshots?: BackupSnapshot[];
+  extra?: Record<string, unknown>;
+}
+
+/** Shared storage mock plus the tab/window APIs and background responses the dashboard uses. */
+function setupChrome(seed: Seed = {}) {
+  mock = installChromeMock({
+    local: {
+      [PREFERENCES_STORAGE_KEY]: { ...DEFAULT_USER_PREFERENCES, ...seed.prefs },
+      _backupSnapshots: seed.snapshots ?? [],
+      _schemaVersion: 1,
+      tabGroups: seed.tabGroups ?? [ALPHA, BETA],
+      archivedGroups: seed.archivedGroups ?? [ARCHIVED],
+      recentlyClosed: seed.recentlyClosed ?? [CLOSED],
+      ...seed.extra,
+    },
+  });
+  mock.chrome.tabs = {
     query: vi.fn(() => Promise.resolve([])),
     create: vi.fn(() => Promise.resolve({ id: 1 })),
     remove: vi.fn(() => Promise.resolve()),
     group: vi.fn(() => Promise.resolve(100)),
-  },
-  windows: {
-    create: vi.fn(() => Promise.resolve({ id: 1, tabs: [{ id: 1 }] })),
-  },
-  tabGroups: {
-    update: vi.fn(() => Promise.resolve()),
-  },
-  runtime: {
-    lastError: null,
-    getManifest: vi.fn(() => ({ version: '1.15.0' })),
-    sendMessage: vi.fn((_msg, cb) => {
-      if (cb) cb({ status: 'success', count: 1 });
-      return Promise.resolve({ status: 'success' });
-    }),
-    onMessage: {
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-    },
-  },
+  };
+  mock.chrome.windows = { create: vi.fn(() => Promise.resolve({ id: 1, tabs: [{ id: 1 }] })) };
+  mock.chrome.tabGroups = { update: vi.fn(() => Promise.resolve()) };
+  respondToSaves({
+    saveTabs: { status: 'success', count: 3 },
+    saveAllWindows: { status: 'success', count: 8 },
+    saveActiveTab: { status: 'success', count: 1 },
+  });
+  return mock;
+}
+
+function respondToSaves(responses: Record<string, SaveResponse>) {
+  mock.chrome.runtime.sendMessage = vi.fn((msg: { action: string }, cb: (res: SaveResponse) => void) => {
+    cb(responses[msg.action]);
+  });
+}
+
+// =============================================================================
+// Helpers
+// =============================================================================
+
+const groupCard = async (name: string) => {
+  const card = (await screen.findByText(name)).closest('[data-group-id]');
+  expect(card).toBeInstanceOf(HTMLElement);
+  return card as HTMLElement;
 };
 
-(globalThis as any).chrome = mockChrome;
+const cardOrder = () =>
+  Array.from(document.querySelectorAll('[data-group-id]')).map((el) => Number(el.getAttribute('data-group-id')));
 
-describe('React Component Rendering & Regression Smoke Test Suite', () => {
+const nav = (label: string) => within(screen.getByRole('navigation')).getByRole('button', { name: label });
+
+const openSettings = async () => {
+  fireEvent.click(nav('Settings'));
+  await screen.findByText('Appearance & Curated Themes');
+};
+
+const openSaveMenu = async () => {
+  const trigger = screen.getByRole('button', { name: /Save Window/ }).nextElementSibling as HTMLElement;
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+  await screen.findByText('Save Current Window');
+};
+
+const ids = (groups: TabGroup[]) => groups.map((g) => g.id);
+const urls = (groups: TabGroup[]) => groups.flatMap((g) => g.tabs.map((t) => t.url)).sort();
+
+// =============================================================================
+// Suite
+// =============================================================================
+
+describe('<App /> dashboard', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     localStorage.clear();
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-
-    mockStorageStore[PREFERENCES_STORAGE_KEY] = { ...DEFAULT_USER_PREFERENCES };
-    mockStorageStore.userPreferences = { ...DEFAULT_USER_PREFERENCES };
-    mockStorageStore._backupSnapshots = [];
-    mockStorageStore._schemaVersion = 1;
-
-    const now = Date.now();
-    mockStorageStore.tabGroups = [
-      {
-        id: 1,
-        date: new Date(now - 1000).toISOString(),
-        name: 'Alpha Research Group',
-        color: 'blue',
-        tabs: [
-          { title: 'Google Search', url: 'https://www.google.com' },
-          { title: 'GitHub Repository', url: 'https://github.com/nickravesh/TwoTab' },
-        ],
-      },
-      {
-        id: 2,
-        date: new Date(now - 2000).toISOString(),
-        name: 'Beta Secondary Group',
-        color: 'purple',
-        tabs: [
-          { title: 'GitHub Repository Copy', url: 'https://github.com/nickravesh/TwoTab?utm_source=twitter' },
-        ],
-      },
-    ];
-
-    mockStorageStore.archivedGroups = [
-      {
-        id: 3,
-        date: new Date(now - 3000).toISOString(),
-        name: 'Old Archived Project',
-        color: 'grey',
-        tabs: [{ title: 'Archive Reference', url: 'https://archive.org' }],
-      },
-    ];
-
-    mockStorageStore.recentlyClosed = [
-      {
-        id: 'closed_1',
-        title: 'Recently Closed Page',
-        url: 'https://news.ycombinator.com',
-        timestamp: new Date().toISOString(),
-      },
-    ];
-  });
-
-  it('mounts <App /> successfully without throwing errors on Dashboard and renders navigation', () => {
-    const { container } = render(<App />);
-    expect(container).toBeTruthy();
-    expect(screen.getAllByText(/TwoTab/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Recently Closed/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Tools/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Settings/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Help/i).length).toBeGreaterThan(0);
-  });
-
-  it('mounts <ToolsView /> sub-tool switcher and renders LinkHealthTool and switches to Duplicates', () => {
-    const { container } = render(<ToolsView tabGroups={mockStorageStore.tabGroups} />);
-    expect(container).toBeTruthy();
-    expect(screen.getAllByText(/Link Health/i).length).toBeGreaterThan(0);
-    expect(screen.getByText('Duplicates')).toBeDefined();
-
-    // Switch to Duplicates sub-tool
-    const dupBtn = screen.getByText('Duplicates').closest('button');
-    expect(dupBtn).toBeTruthy();
-    if (dupBtn) fireEvent.click(dupBtn);
-
-    expect(screen.getByText('Smart Duplicate & Mirror Cleaner')).toBeDefined();
-    expect(screen.getByText(/4-tier URL normalizer/i)).toBeDefined();
-  });
-
-  it('mounts <DuplicateCleanerTool /> full-canvas engine, handles cluster collapse/expand, and bulk toggle', () => {
-    const { container } = render(<DuplicateCleanerTool tabGroups={mockStorageStore.tabGroups} />);
-    expect(container).toBeTruthy();
-    expect(screen.getByText('Smart Duplicate & Mirror Cleaner')).toBeDefined();
-    expect(screen.getByText(/Clean All 1 Duplicate/i)).toBeDefined();
-
-    // Verify instances initially expanded
-    expect(screen.getAllByText(/Alpha Research Group/i).length).toBeGreaterThan(0);
-
-    // Find collapse button and click it to collapse cluster
-    const collapseBtn = screen.getByTitle('Collapse instances');
-    expect(collapseBtn).toBeDefined();
-    fireEvent.click(collapseBtn);
-
-    // Instances should now be hidden (collapsed)
-    expect(screen.queryByText(/Alpha Research Group/i)).toBeNull();
-
-    // Find expand button and click it to expand cluster again
-    const expandBtn = screen.getByTitle('Expand instances');
-    expect(expandBtn).toBeDefined();
-    fireEvent.click(expandBtn);
-
-    // Instances should now be visible again
-    expect(screen.getAllByText(/Alpha Research Group/i).length).toBeGreaterThan(0);
-
-    // Test bulk Collapse All button
-    const bulkCollapseBtn = screen.getByTitle('Collapse all clusters');
-    expect(bulkCollapseBtn).toBeDefined();
-    fireEvent.click(bulkCollapseBtn);
-
-    expect(screen.queryByText(/Alpha Research Group/i)).toBeNull();
-  });
-
-  it('handles search filtering, empty states, and filter reset in <DuplicateCleanerTool />', () => {
-    render(<DuplicateCleanerTool tabGroups={mockStorageStore.tabGroups} />);
-
-    // Initial state: cluster title is visible
-    expect(screen.getByText(/GitHub Repository/i)).toBeDefined();
-
-    // Type query matching nothing
-    const searchInput = screen.getByPlaceholderText(/Filter duplicates/i);
-    fireEvent.change(searchInput, { target: { value: 'nonexistent_query_xyz' } });
-
-    // Empty state should be visible
-    expect(screen.getByText('No matching duplicate tabs found')).toBeDefined();
-    const resetBtn = screen.getByText('Reset Filters');
-    expect(resetBtn).toBeDefined();
-
-    // Click Reset Filters
-    fireEvent.click(resetBtn);
-    expect(screen.getByText(/GitHub Repository/i)).toBeDefined();
-  });
-
-  it('renders KEEP and WILL REMOVE badges and handles Clean All confirmation modal', () => {
-    render(<DuplicateCleanerTool tabGroups={mockStorageStore.tabGroups} />);
-
-    // Verify KEEP and WILL REMOVE badges
-    expect(screen.getByText('KEEP')).toBeDefined();
-    expect(screen.getByText('WILL REMOVE')).toBeDefined();
-    expect(screen.getByText('Keep this instead')).toBeDefined();
-
-    // Open Clean All Duplicates modal
-    const cleanAllBtn = screen.getByText(/Clean All 1 Duplicate/i);
-    fireEvent.click(cleanAllBtn);
-
-    // Modal should be visible
-    expect(screen.getAllByText('Clean Duplicates').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Automatic Rolling Backup/i).length).toBeGreaterThan(0);
-
-    // Cancel modal
-    const cancelBtn = screen.getByText('Cancel');
-    fireEvent.click(cancelBtn);
-  });
-
-  it('switches to Similar Groups mode, displays high overlap pairs, and opens merge modal', () => {
-    const overlappingGroups = [
-      {
-        id: 10,
-        name: 'Design Ideas A',
-        date: '2026-01-01',
-        tabs: [
-          { title: 'Dribbble', url: 'https://dribbble.com' },
-          { title: 'Behance', url: 'https://behance.net' },
-        ],
-      },
-      {
-        id: 11,
-        name: 'Design Ideas B',
-        date: '2026-02-01',
-        tabs: [
-          { title: 'Dribbble', url: 'https://dribbble.com?utm_source=pin' },
-          { title: 'Behance', url: 'https://behance.net' },
-        ],
-      },
-    ];
-
-    render(<DuplicateCleanerTool tabGroups={overlappingGroups} />);
-
-    // Switch to Similar Groups using the mode tab button
-    const modeButtons = screen.getAllByText('Similar Groups');
-    const tabButton = modeButtons.find((el) => el.closest('button'))?.closest('button');
-    expect(tabButton).toBeDefined();
-    if (tabButton) fireEvent.click(tabButton);
-
-    // Verify group pair rendered
-    expect(screen.getByText(/100%/i)).toBeDefined();
-    expect(screen.getAllByText(/Design Ideas A/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Design Ideas B/i).length).toBeGreaterThan(0);
-
-    // Open merge confirmation modal
-    const mergeBtn = screen.getByText('Merge Groups');
-    fireEvent.click(mergeBtn);
-
-    expect(screen.getByText('Merge Overlapping Tab Groups')).toBeDefined();
-    expect(screen.getByText(/Confirm & Merge/i)).toBeDefined();
-  });
-
-  it('mounts <LinkHealthTool /> full-canvas engine and controls without throwing errors', () => {
-    const { container } = render(<LinkHealthTool tabGroups={mockStorageStore.tabGroups} />);
-    expect(container).toBeTruthy();
-    expect(screen.getByText('Link Health & Dead Link Inspector')).toBeDefined();
-    expect(screen.getByText(/Scan Library/i)).toBeDefined();
-    expect(screen.getByText(/Re-scan All/i)).toBeDefined();
-  });
-
-  it('mounts <ToolsView /> sub-tool switcher and switches to Domain Sorter', () => {
-    const { container } = render(<ToolsView tabGroups={mockStorageStore.tabGroups} />);
-    expect(container).toBeTruthy();
-    expect(screen.getByText('Domain Sorter')).toBeDefined();
-
-    // Switch to Domain Sorter sub-tool
-    const domainBtn = screen.getByText('Domain Sorter').closest('button');
-    expect(domainBtn).toBeTruthy();
-    if (domainBtn) fireEvent.click(domainBtn);
-
-    expect(screen.getByText('Domain Sorter & Organizer')).toBeDefined();
-    expect(screen.getByText(/Cluster, analyze, and consolidate/i)).toBeDefined();
-    expect(screen.getByText('github.com')).toBeDefined();
-    expect(screen.getByText('google.com')).toBeDefined();
-  });
-
-  it('mounts <DomainOrganizerTool /> and tests search, filter chips, subdomain toggle, and collapse/expand', () => {
-    const { container } = render(<DomainOrganizerTool tabGroups={mockStorageStore.tabGroups} />);
-    expect(container).toBeTruthy();
-    expect(screen.getByText('Domain Sorter & Organizer')).toBeDefined();
-    expect(screen.getByText('Unique Domains')).toBeDefined();
-
-    // Search query filtering
-    const searchInput = screen.getByPlaceholderText(/Search domains or URLs/i);
-    fireEvent.change(searchInput, { target: { value: 'github' } });
-    expect(screen.getByText('github.com')).toBeDefined();
-    expect(screen.queryByText('google.com')).toBeNull();
-
-    // Reset search
-    fireEvent.change(searchInput, { target: { value: '' } });
-    expect(screen.getByText('google.com')).toBeDefined();
-
-    // Test quick filter: Scattered Across Groups
-    const scatteredBtn = screen.getByRole('button', { name: /Scattered Across Groups/i });
-    fireEvent.click(scatteredBtn);
-    expect(screen.getByText('github.com')).toBeDefined();
-    expect(screen.queryByText('google.com')).toBeNull(); // google.com is in 1 group only
-
-    // Reset to All Domains
-    const allBtn = screen.getByRole('button', { name: /All Domains/i });
-    fireEvent.click(allBtn);
-    expect(screen.getByText('google.com')).toBeDefined();
-
-    // Toggle Subdomains view mode
-    const subdomainToggleBtn = screen.getByTitle('Toggle between grouping by root domain vs separate subdomains');
-    fireEvent.click(subdomainToggleBtn);
-    expect(screen.getByText('Subdomains')).toBeDefined();
-
-    // Toggle back to Root Domains
-    fireEvent.click(subdomainToggleBtn);
-    expect(screen.getByText('Root Domains')).toBeDefined();
-
-    // Test cluster collapse and expand
-    const githubHeader = screen.getByText('github.com').closest('[role="button"]');
-    expect(githubHeader).toBeTruthy();
-    if (githubHeader) {
-      // It is initially expanded; clicking collapses it
-      fireEvent.click(githubHeader);
-      expect(githubHeader.getAttribute('aria-expanded')).toBe('false');
-
-      // Clicking again expands it
-      fireEvent.click(githubHeader);
-      expect(githubHeader.getAttribute('aria-expanded')).toBe('true');
+    for (const fn of [ai.provider.isModelCached, ai.provider.initialize, ai.provider.generateEmbeddings, ai.provider.terminate, ai.checkBrowserModelCache, ai.deleteCachedModel]) {
+      fn.mockReset();
     }
-
-    // Test bulk Collapse All button
-    const collapseAllBtn = screen.getByTitle('Collapse all domains');
-    fireEvent.click(collapseAllBtn);
-    const updatedGithubHeader = screen.getByText('github.com').closest('[role="button"]');
-    expect(updatedGithubHeader?.getAttribute('aria-expanded')).toBe('false');
-
-    // Test bulk Expand All button
-    const expandAllBtn = screen.getByTitle('Expand all domains');
-    fireEvent.click(expandAllBtn);
-    expect(screen.getByText('github.com').closest('[role="button"]')?.getAttribute('aria-expanded')).toBe('true');
+    ai.provider.isModelCached.mockResolvedValue(true);
+    ai.provider.initialize.mockResolvedValue(undefined);
+    ai.provider.generateEmbeddings.mockImplementation(async (prompts: string[]) => prompts.map(embed));
+    ai.provider.terminate.mockResolvedValue(undefined);
+    ai.checkBrowserModelCache.mockResolvedValue(false);
+    ai.deleteCachedModel.mockResolvedValue(0);
+    setupChrome();
   });
 
-  it('opens and verifies Consolidate Domain modal in <DomainOrganizerTool />', () => {
-    render(<DomainOrganizerTool tabGroups={mockStorageStore.tabGroups} />);
-
-    const consolidateBtn = screen.getAllByTitle('Gather all tabs of this domain into a single dedicated group')[0];
-    fireEvent.click(consolidateBtn);
-    expect(screen.getByText('Consolidate Domain Tabs')).toBeDefined();
-    expect(screen.getByText(/Move tabs to new group/i)).toBeDefined();
-    expect(screen.getByText(/Copy tabs to new group/i)).toBeDefined();
-
-    const cancelBtn = screen.getByText('Cancel');
-    fireEvent.click(cancelBtn);
-  });
-
-  it('opens and verifies Auto-Organize Library modal in <DomainOrganizerTool />', () => {
-    render(<DomainOrganizerTool tabGroups={mockStorageStore.tabGroups} />);
-
-    const autoOrganizeBtn = screen.getByRole('button', { name: /Auto-Organize Library/i });
-    fireEvent.click(autoOrganizeBtn);
-
-    expect(screen.getByText('Auto-Organize Entire Library by Domain')).toBeDefined();
-    expect(screen.getByText(/Grouping Threshold/i)).toBeDefined();
-    expect(screen.getByText('Replace & Organize')).toBeDefined();
-
-    const cancelBtn = screen.getByText('Cancel');
-    fireEvent.click(cancelBtn);
-  });
-
-  it('opens and verifies Delete Domain modal in <DomainOrganizerTool />', () => {
-    render(<DomainOrganizerTool tabGroups={mockStorageStore.tabGroups} />);
-
-    const deleteBtn = screen.getAllByTitle('Delete all tabs of this domain across the library')[0];
-    fireEvent.click(deleteBtn);
-
-    expect(screen.getByText(/Delete All GitHub Tabs/i)).toBeDefined();
-    expect(screen.getByText('Permanently Delete')).toBeDefined();
-
-    const cancelBtn = screen.getByText('Cancel');
-    fireEvent.click(cancelBtn);
-  });
-
-  it('mounts <ToolsView /> and switches to Stale Tabs sub-tool', () => {
-    render(<ToolsView tabGroups={mockStorageStore.tabGroups} />);
-    expect(screen.getByText('Stale Tabs')).toBeDefined();
-
-    const staleBtn = screen.getByText('Stale Tabs').closest('button');
-    expect(staleBtn).toBeTruthy();
-    if (staleBtn) fireEvent.click(staleBtn);
-
-    expect(screen.getByText('Inactive Collections Review')).toBeDefined();
-    expect(screen.getByText(/Snapshot before every change/i)).toBeDefined();
-  });
-
-  it('mounts <StaleTabsTool /> and verifies metrics, filtering, and accordion expand/collapse', () => {
-    // Provide a test group with older date
-    const olderGroups: TabGroup[] = [
-      ...mockStorageStore.tabGroups,
-      {
-        id: 99,
-        date: new Date(Date.now() - 150 * 24 * 3600 * 1000).toISOString(), // 150 days (Stale)
-        name: 'Dormant Collection 99',
-        color: 'orange',
-        tabs: [{ title: 'Ancient Article', url: 'https://archive.org/article' }],
-      },
-    ];
-
-    render(<StaleTabsTool tabGroups={olderGroups} />);
-    expect(screen.getByText('Inactive Collections Review')).toBeDefined();
-
-    // Verify presence of time horizon pills
-    expect(screen.getByRole('button', { name: /1 Month ago/i })).toBeDefined();
-    expect(screen.getByRole('button', { name: /3 Months ago/i })).toBeDefined();
-    expect(screen.getByRole('button', { name: /6 Months ago/i })).toBeDefined();
-    expect(screen.getByRole('button', { name: /1 Year ago/i })).toBeDefined();
-
-    // Verify dormant collection card is shown
-    expect(screen.getByText('Dormant Collection 99')).toBeDefined();
-
-    // Test Expand collection
-    const expandBtn = screen.getByLabelText(/Expand collection/i);
-    fireEvent.click(expandBtn);
-    expect(screen.getByText('Ancient Article')).toBeDefined();
-
-    // Test Collapse collection
-    const collapseBtn = screen.getByLabelText(/Collapse collection/i);
-    fireEvent.click(collapseBtn);
-  });
-
-  it('opens and verifies Move Collections to Cold Storage modal in <StaleTabsTool />', () => {
-    const olderGroups: TabGroup[] = [
-      {
-        id: 99,
-        date: new Date(Date.now() - 150 * 24 * 3600 * 1000).toISOString(),
-        name: 'Dormant Collection 99',
-        color: 'orange',
-        tabs: [{ title: 'Ancient Article', url: 'https://archive.org/article' }],
-      },
-    ];
-
-    render(<StaleTabsTool tabGroups={olderGroups} />);
-
-    // Click single archive button
-    const archiveBtn = screen.getByTitle(/Move this collection to Archive/i);
-    fireEvent.click(archiveBtn);
-
-    expect(screen.getByText(/Move 1 Collection to Archive\?/i)).toBeDefined();
-    expect(screen.getByText(/What will happen:/i)).toBeDefined();
-    expect(screen.getByText('Confirm & Move to Archive')).toBeDefined();
-
-    const cancelBtn = screen.getByText('Cancel');
-    fireEvent.click(cancelBtn);
-  });
-
-  it('opens and verifies Consolidate Abandoned Fragments modal in <StaleTabsTool />', () => {
-    const fragmentGroups: TabGroup[] = [
-      {
-        id: 98,
-        date: new Date(Date.now() - 120 * 24 * 3600 * 1000).toISOString(),
-        name: 'Fragment 98',
-        color: 'purple',
-        tabs: [{ title: 'Fragment Tab 1', url: 'https://frag1.org' }],
-      },
-      {
-        id: 99,
-        date: new Date(Date.now() - 150 * 24 * 3600 * 1000).toISOString(),
-        name: 'Fragment 99',
-        color: 'purple',
-        tabs: [{ title: 'Fragment Tab 2', url: 'https://frag2.org' }],
-      },
-    ];
-
-    render(<StaleTabsTool tabGroups={fragmentGroups} />);
-
-    // Click bundle small groups button
-    const bundleBtn = screen.getByRole('button', { name: /Bundle Small Groups/i });
-    fireEvent.click(bundleBtn);
-
-    expect(screen.getByText('Bundle Small Collections into One')).toBeDefined();
-    expect(screen.getByText(/Consolidated Collection Name/i)).toBeDefined();
-    expect(screen.getByText('Bundle into 1 Collection')).toBeDefined();
-
-    const cancelBtn = screen.getByText('Cancel');
-    fireEvent.click(cancelBtn);
-  });
-
-  it('opens and verifies Permanent Deletion modal in <StaleTabsTool />', () => {
-    const olderGroups: TabGroup[] = [
-      {
-        id: 99,
-        date: new Date(Date.now() - 150 * 24 * 3600 * 1000).toISOString(),
-        name: 'Dormant Collection 99',
-        color: 'orange',
-        tabs: [{ title: 'Ancient Article', url: 'https://archive.org/article' }],
-      },
-    ];
-
-    render(<StaleTabsTool tabGroups={olderGroups} />);
-
-    const deleteBtn = screen.getByTitle(/Permanently delete collection/i);
-    fireEvent.click(deleteBtn);
-
-    expect(screen.getByText('Confirm Permanent Deletion')).toBeDefined();
-    expect(screen.getByText(/Guarded by Automatic Rolling Backup/i)).toBeDefined();
-    expect(screen.getByText('Delete Collections')).toBeDefined();
-
-    const cancelBtn = screen.getByText('Cancel');
-    fireEvent.click(cancelBtn);
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   // ===========================================================================
-  // Dashboard Interactive Workflows & Navigation
+  // Layout & navigation
   // ===========================================================================
 
-  it('filters dashboard tab groups in real-time using search input and clears via Escape/X', async () => {
-    render(<App />);
+  describe('layout and navigation', () => {
+    it('renders the sidebar navigation, workspace stats and the saved groups', async () => {
+      render(<App />);
 
-    // Wait for cards to appear after initial loading completes
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
-    expect(screen.getByText('Beta Secondary Group')).toBeDefined();
-
-    // Type query into search
-    const searchInput = screen.getByPlaceholderText('Search saved tabs...');
-    fireEvent.change(searchInput, { target: { value: 'Google' } });
-
-    // Alpha group contains Google Search, Beta does not
-    expect(screen.getByText('Alpha Research Group')).toBeDefined();
-    expect(screen.queryByText('Beta Secondary Group')).toBeNull();
-
-    // Clear search using Escape key
-    fireEvent.keyDown(searchInput, { key: 'Escape', code: 'Escape' });
-    expect(searchInput.getAttribute('value')).toBe('');
-    expect(screen.getByText('Beta Secondary Group')).toBeDefined();
-  });
-
-  it('sorts tab groups by name ascending and tab count via sort dropdown', async () => {
-    render(<App />);
-
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
-
-    // Open sort dropdown
-    const sortTrigger = screen.getByTitle('Sort tab groups');
-    fireEvent.pointerDown(sortTrigger, { button: 0, ctrlKey: false });
-
-    // Select Name (A to Z)
-    const nameSort = await screen.findByText('Name (A → Z)');
-    fireEvent.click(nameSort);
-
-    // Verify sort updated in trigger
-    await waitFor(() => {
-      expect(screen.getAllByText(/Alpha Research Group/i).length).toBeGreaterThan(0);
-    });
-  });
-
-  it('filters tab groups by color tag selection and clears filters', async () => {
-    render(<App />);
-
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
-
-    // Open color tag filter dropdown
-    const colorFilterTrigger = screen.getByTitle('Filter by color tag');
-    fireEvent.pointerDown(colorFilterTrigger, { button: 0, ctrlKey: false });
-
-    // Toggle Purple color filter (Beta group is purple, Alpha is blue)
-    const purpleFilter = await screen.findByText('Purple');
-    fireEvent.click(purpleFilter);
-
-    await waitFor(() => {
-      expect(screen.getByText('Beta Secondary Group')).toBeDefined();
-      expect(screen.queryByText('Alpha Research Group')).toBeNull();
+      const navigation = screen.getByRole('navigation');
+      for (const label of ['Dashboard', 'Archive', 'Recently Closed', 'Tools', 'Settings', 'Help']) {
+        within(navigation).getByRole('button', { name: label });
+      }
+      await groupCard('Alpha Research Group');
+      await groupCard('Beta Secondary Group');
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Dashboard');
+      // Workspace stats: 3 saved tabs, 2 active groups, 1 archived
+      const stats = screen.getByText('Workspace Stats').closest('div.p-2\\.5') as HTMLElement;
+      expect(within(stats).getByText('Saved Tabs').previousElementSibling?.textContent).toBe('3');
+      expect(within(stats).getByText('Active Groups').previousElementSibling?.textContent).toBe('2');
+      expect(within(stats).getByText('Archived').previousElementSibling?.textContent).toBe('1');
     });
 
-    // Clear filters
-    const clearBtn = await screen.findByText('Clear all');
-    fireEvent.click(clearBtn);
+    it('shows the empty state and saves the current window from it', async () => {
+      setupChrome({ tabGroups: [] });
+      render(<App />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Alpha Research Group')).toBeDefined();
-      expect(screen.getByText('Beta Secondary Group')).toBeDefined();
-    });
-  });
+      await screen.findByText('No Saved Tabs Yet');
+      expect(screen.queryByRole('button', { name: /Restore All/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Group Intelligently/ })).toBeNull();
 
-  it('renames a tab group directly from the card header inline edit input', async () => {
-    render(<App />);
-
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
-
-    // Click rename group button
-    const renameBtns = screen.getAllByTitle('Rename group');
-    fireEvent.click(renameBtns[0]);
-
-    // Inline rename input appears
-    const renameInput = screen.getByDisplayValue('Alpha Research Group');
-    fireEvent.change(renameInput, { target: { value: 'Renamed Alpha Workspace' } });
-
-    // Save rename
-    const saveRenameBtn = screen.getByTitle('Save name');
-    fireEvent.click(saveRenameBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText('Renamed Alpha Workspace')).toBeDefined();
-    });
-  });
-
-  it('archives a group from dashboard, navigates to Archive tab, and unarchives it back', async () => {
-    render(<App />);
-
-    const alphaHeading = await screen.findByText('Alpha Research Group');
-    expect(alphaHeading).toBeDefined();
-
-    // Archive Alpha Research Group using within on its card
-    const alphaCard = alphaHeading.closest('[data-group-id]');
-    const archiveBtn = within(alphaCard as HTMLElement).getByTitle('Archive group');
-    fireEvent.click(archiveBtn);
-
-    // Group disappears from Dashboard
-    await waitFor(() => {
-      expect(screen.queryByText('Alpha Research Group')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Save Current Window' }));
+      await screen.findByText('Saved 3 tabs!');
+      expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
     });
 
-    // Switch to Archive view via sidebar nav specifically
-    const archiveNav = within(screen.getByRole('navigation')).getByRole('button', { name: /Archive/i });
-    fireEvent.click(archiveNav);
+    it('switches to the Tools view and renders the tools with the dashboard data', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
 
-    // Alpha group now in Archive along with existing Old Archived Project
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
-    expect(screen.getByText('Old Archived Project')).toBeDefined();
+      fireEvent.click(nav('Tools'));
 
-    // Unarchive Alpha group
-    const alphaArchiveCard = (await screen.findByText('Alpha Research Group')).closest('[data-group-id]');
-    const unarchiveBtn = within(alphaArchiveCard as HTMLElement).getByTitle('Unarchive group');
-    fireEvent.click(unarchiveBtn);
+      const tablist = await screen.findByRole('tablist', { name: 'Tools' });
+      const tabs = within(tablist).getAllByRole('tab');
+      expect(tabs.map((t) => t.textContent)).toEqual(['Link Health', 'Duplicates', 'Domain Sorter', 'Stale Tabs']);
+      expect(tabs[0].getAttribute('aria-selected')).toBe('true');
 
-    // Switch back to Dashboard view
-    const dashboardNav = within(screen.getByRole('navigation')).getByRole('button', { name: /Dashboard/i });
-    fireEvent.click(dashboardNav);
-
-    // Alpha group back in Dashboard
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
-  });
-
-  it('deletes a group from dashboard after confirming in dialog', async () => {
-    render(<App />);
-
-    const betaHeading = await screen.findByText('Beta Secondary Group');
-    expect(betaHeading).toBeDefined();
-
-    // Click delete group specifically on Beta group
-    const betaCard = betaHeading.closest('[data-group-id]');
-    const deleteBtn = within(betaCard as HTMLElement).getByTitle('Delete group');
-    fireEvent.click(deleteBtn);
-
-    // Confirmation dialog appears
-    expect(await screen.findByText('Confirm Deletion')).toBeDefined();
-    const confirmDeleteBtn = screen.getByRole('button', { name: 'Delete' });
-    fireEvent.click(confirmDeleteBtn);
-
-    // Beta group removed
-    await waitFor(() => {
-      expect(screen.queryByText('Beta Secondary Group')).toBeNull();
-    });
-  });
-
-  it('navigates to Recently Closed tab and displays closed items', async () => {
-    render(<App />);
-
-    // Switch to Recently Closed view via sidebar
-    const closedNav = screen.getByRole('button', { name: /Recently Closed/i });
-    fireEvent.click(closedNav);
-
-    // Closed page item appears
-    expect(await screen.findByText('Recently Closed Page')).toBeDefined();
-    expect(screen.getByText(/news\.ycombinator\.com/)).toBeDefined();
-
-    // Reopen button triggers tab create
-    const reopenBtn = screen.getByRole('button', { name: /Reopen Tab/i });
-    fireEvent.click(reopenBtn);
-    expect(mockChrome.tabs.create).toHaveBeenCalledWith({ url: 'https://news.ycombinator.com', active: true });
-  });
-
-  it('navigates to Settings tab and toggles user preferences and card density', async () => {
-    render(<App />);
-
-    // Switch to Settings
-    const settingsNav = screen.getByRole('button', { name: /Settings/i });
-    fireEvent.click(settingsNav);
-
-    expect(await screen.findByText('Appearance & Curated Themes')).toBeDefined();
-    expect(screen.getByText('Tab Workflow & Restoration Rules')).toBeDefined();
-
-    // Toggle Protect Pinned Tabs preference
-    const protectBtn = screen.getByRole('button', { name: /Protected|Unprotected/i });
-    fireEvent.click(protectBtn);
-
-    await waitFor(() => {
-      expect(mockStorageStore[PREFERENCES_STORAGE_KEY]?.protectPinnedTabs).toBe(false);
+      fireEvent.click(tabs[1]);
+      await screen.findByText('Smart Duplicate & Mirror Cleaner');
+      // Alpha and Beta share a GitHub URL (one with a tracking parameter)
+      screen.getByText(/Clean All 1 Duplicate/i);
     });
 
-    // Expand Advanced Display Settings
-    const advancedToggle = screen.getByText('Advanced Display & Interface Settings');
-    fireEvent.click(advancedToggle);
+    it('navigates to the Help Center', async () => {
+      render(<App />);
 
-    // Switch card density to Compact Grid
-    const compactDensityBtn = await screen.findByText('Compact Grid');
-    fireEvent.click(compactDensityBtn);
+      fireEvent.click(nav('Help'));
 
-    await waitFor(() => {
-      expect(mockStorageStore[PREFERENCES_STORAGE_KEY]?.cardDensity).toBe('compact');
+      await screen.findByText(/TwoTab Knowledge Center/i);
     });
-
-    // Toggle Restore Destination to Current Active Window
-    const currentWindowBtn = screen.getByText('Current Active Window');
-    fireEvent.click(currentWindowBtn);
-
-    await waitFor(() => {
-      expect(mockStorageStore[PREFERENCES_STORAGE_KEY]?.restoreDestination).toBe('current_window');
-    });
-  });
-
-  it('creates rolling backup snapshot in Settings and opens restore confirmation modal', async () => {
-    render(<App />);
-
-    // Switch to Settings
-    const settingsNav = screen.getByRole('button', { name: /Settings/i });
-    fireEvent.click(settingsNav);
-
-    expect(await screen.findByText('Automated Rolling Backups')).toBeDefined();
-
-    // Create snapshot
-    const createBackupBtn = screen.getByRole('button', { name: /Backup Now/i });
-    fireEvent.click(createBackupBtn);
-
-    expect(await screen.findByText('Rolling snapshot created successfully!')).toBeDefined();
-
-    // Verify snapshot entry in table
-    const restoreSnapBtn = (await screen.findByText('Restore')).closest('button')!;
-    fireEvent.click(restoreSnapBtn);
-
-    expect(await screen.findByText('Restore Rolling Snapshot?')).toBeDefined();
-    const cancelModalBtn = screen.getByRole('button', { name: 'Cancel' });
-    fireEvent.click(cancelModalBtn);
-  });
-
-  it('parses and imports OneTab formatted tab list in Settings import hub', async () => {
-    render(<App />);
-
-    // Switch to Settings
-    const settingsNav = screen.getByRole('button', { name: /Settings/i });
-    fireEvent.click(settingsNav);
-
-    const importArea = await screen.findByPlaceholderText(/Paste OneTab text export here/i);
-    fireEvent.change(importArea, {
-      target: {
-        value: 'https://vitest.dev | Vitest Next Gen Testing\nhttps://wxt.dev | Next-Gen Framework',
-      },
-    });
-
-    const parseBtn = screen.getByRole('button', { name: /Parse & Import/i });
-    fireEvent.click(parseBtn);
-
-    await waitFor(() => {
-      expect(mockStorageStore.tabGroups.length).toBeGreaterThan(2);
-    });
-  });
-
-  it('opens and verifies Clear All Saved Data disaster recovery modal in Settings', async () => {
-    render(<App />);
-
-    // Switch to Settings
-    const settingsNav = screen.getByRole('button', { name: /Settings/i });
-    fireEvent.click(settingsNav);
-
-    // Danger zone button
-    const clearAllBtn = await screen.findByRole('button', { name: /Clear All Saved Data/i });
-    fireEvent.click(clearAllBtn);
-
-    // Confirmation dialog explains exactly what is removed and what is kept
-    expect(await screen.findByText('Clear all saved data?')).toBeDefined();
-    const dialog = screen.getByRole('alertdialog');
-    expect(dialog.textContent).toMatch(/Preferences and themes are kept/i);
-    expect(dialog.textContent).toMatch(/A snapshot of your groups is saved to Rolling Backups first/i);
-
-    // Cancel out
-    const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
-    fireEvent.click(cancelBtn);
-  });
-
-  it('navigates to Help Center and displays guides', async () => {
-    render(<App />);
-
-    const helpNav = screen.getByRole('button', { name: /Help/i });
-    fireEvent.click(helpNav);
-
-    // Help Center view rendered
-    expect(await screen.findByText(/TwoTab Knowledge Center/i)).toBeDefined();
-  });
-
-  it('renders Intelligent Grouping button and opens ConsentDialog on first use', async () => {
-    render(<App />);
-
-    const intelligentBtn = await screen.findByRole('button', { name: /Group Intelligently/i });
-    expect(intelligentBtn).toBeDefined();
-
-    fireEvent.click(intelligentBtn);
-
-    expect(await screen.findByText('Enable Intelligent Tab Grouping')).toBeDefined();
-    expect(screen.getByText(/~90 MB One-Time Download/i)).toBeDefined();
-  });
-
-  it('toggles sidebar collapse via header button and keyboard shortcut', async () => {
-    const { container } = render(<App />);
-
-    // Initially sidebar is expanded (has w-64 class and data-collapsed=false)
-    const aside = container.querySelector('aside');
-    expect(aside).toBeTruthy();
-    expect(aside?.className).toContain('w-64');
-    expect(aside?.getAttribute('data-collapsed')).toBe('false');
-
-    // When expanded, the main deck header is clean (no duplicate toolbar toggle)
-    expect(screen.queryByTestId('toolbar-sidebar-toggle')).toBeNull();
-
-    // Click collapse button in sidebar header
-    const collapseBtn = screen.getByTestId('sidebar-header-collapse');
-    fireEvent.click(collapseBtn);
-
-    // Sidebar should now have compact rail class (w-[68px], data-collapsed=true)
-    expect(aside?.className).toContain('w-[68px]');
-    expect(aside?.getAttribute('data-collapsed')).toBe('true');
-
-    // Toggle back via toolbar toggle button (which appears when collapsed)
-    const expandBtn = screen.getByTestId('toolbar-sidebar-toggle');
-    expect(expandBtn.getAttribute('aria-label')).toBe('Expand sidebar menu');
-    fireEvent.click(expandBtn);
-
-    // Sidebar should be expanded again
-    expect(aside?.className).toContain('w-64');
-    expect(aside?.getAttribute('data-collapsed')).toBe('false');
-
-    // Press ⌘B shortcut
-    fireEvent.keyDown(window, { key: 'b', metaKey: true });
-    expect(aside?.className).toContain('w-[68px]');
-
-    // Press Ctrl+B shortcut
-    fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
-    expect(aside?.className).toContain('w-64');
-
-    // Press ⌘\ shortcut
-    fireEvent.keyDown(window, { key: '\\', metaKey: true });
-    expect(aside?.className).toContain('w-[68px]');
-  });
-
-  it('does not toggle sidebar when typing in inputs', async () => {
-    const { container } = render(<App />);
-    const aside = container.querySelector('aside');
-    expect(aside?.className).toContain('w-64');
-
-    const searchInput = screen.getByPlaceholderText(/Search saved tabs/i);
-    fireEvent.keyDown(searchInput, { key: 'b', metaKey: true });
-
-    // Should remain expanded
-    expect(aside?.className).toContain('w-64');
-  });
-
-  it('dynamically adapts grid columns and layout when sidebar collapses and expands', async () => {
-    const originalInnerWidth = window.innerWidth;
-    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 1366 });
-
-    const { container } = render(<App />);
-    const aside = container.querySelector('aside');
-    expect(aside?.getAttribute('data-collapsed')).toBe('false');
-
-    // Toggle collapse
-    const collapseBtn = screen.getByTestId('sidebar-header-collapse');
-    fireEvent.click(collapseBtn);
-    expect(aside?.getAttribute('data-collapsed')).toBe('true');
-
-    // Toggle expand
-    const expandBtn = screen.getByTestId('toolbar-sidebar-toggle');
-    fireEvent.click(expandBtn);
-    expect(aside?.getAttribute('data-collapsed')).toBe('false');
-
-    // Restore innerWidth
-    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: originalInnerWidth });
   });
 
   // ===========================================================================
-  // Audit remediation regressions
+  // Search, filter, sort
   // ===========================================================================
-  it('opens the Inspector with the full group even while a search filters the card', async () => {
-    render(<App />);
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
 
-    fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'Google' } });
-    await waitFor(() => expect(screen.queryByText('GitHub Repository')).toBeNull());
+  describe('search, filters and sorting', () => {
+    it('filters groups with the search box and clears it with Escape', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
 
-    fireEvent.click(screen.getAllByTitle('Inspect & expand group')[0]);
+      const searchInput = screen.getByPlaceholderText('Search saved tabs...') as HTMLInputElement;
+      fireEvent.change(searchInput, { target: { value: 'Google' } });
 
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Google Search')).toBeDefined();
-    expect(within(dialog).getByText('GitHub Repository')).toBeDefined();
-  });
+      await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
+      screen.getByText('Alpha Research Group');
 
-  it('asks for confirmation before a Replace import and snapshots the library first', async () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
-
-    fireEvent.click(await screen.findByText('Replace All'));
-    fireEvent.change(screen.getByPlaceholderText(/Paste OneTab text export here/i), {
-      target: { value: 'https://only.example.com | Only' },
+      fireEvent.keyDown(searchInput, { key: 'Escape', code: 'Escape' });
+      expect(searchInput.value).toBe('');
+      await screen.findByText('Beta Secondary Group');
     });
-    fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
 
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toMatch(/Replace your whole library/i);
-    // Nothing changes until confirmed
-    expect(mockStorageStore.tabGroups).toHaveLength(2);
+    it('shows a no-match state with a Clear Search action', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /Replace Library/i }));
+      fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'zzz-nothing' } });
 
-    await waitFor(() => {
-      expect(mockStorageStore.tabGroups).toHaveLength(1);
-      expect(mockStorageStore.tabGroups[0].tabs[0].url).toBe('https://only.example.com');
+      await screen.findByText('No Matching Tab Groups');
+      screen.getByText('No tab collections match "zzz-nothing".');
+      fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
+      await groupCard('Beta Secondary Group');
     });
-    expect(mockStorageStore._backupSnapshots.length).toBe(1);
-    expect(mockStorageStore._backupSnapshots[0].data.tabGroups).toHaveLength(2);
-  });
 
-  it('rejects a JSON paste that is not a TwoTab backup without touching data', async () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
+    it('reorders the cards when a sort option is chosen', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      expect(cardOrder()).toEqual([1, 2]); // Newest first
 
-    fireEvent.change(await screen.findByPlaceholderText(/Paste OneTab text export here/i), {
-      target: { value: '{"hello": "world"}' },
+      const chooseSort = async (label: string) => {
+        fireEvent.pointerDown(screen.getByTitle('Sort tab groups'), { button: 0, ctrlKey: false });
+        fireEvent.click(await screen.findByText(label));
+      };
+
+      await chooseSort('Name (Z → A)');
+      await waitFor(() => expect(cardOrder()).toEqual([2, 1]));
+
+      await chooseSort('Most Tabs');
+      await waitFor(() => expect(cardOrder()).toEqual([1, 2]));
+
+      await chooseSort('Fewest Tabs');
+      await waitFor(() => expect(cardOrder()).toEqual([2, 1]));
     });
-    fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(/not a TwoTab backup/i);
-    expect(mockStorageStore.tabGroups).toHaveLength(2);
+    it('filters by color tag and clears the filter', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+
+      fireEvent.pointerDown(screen.getByTitle('Filter by color tag'), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByText('Purple'));
+
+      await waitFor(() => expect(cardOrder()).toEqual([2]));
+
+      fireEvent.click(await screen.findByText('Clear all'));
+      await waitFor(() => expect(cardOrder()).toEqual([1, 2]));
+    });
+
+    it('opens the Inspector with the full group even while a search filters the card', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+
+      fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'Google' } });
+      await waitFor(() => expect(screen.queryByText('GitHub Repository')).toBeNull());
+
+      fireEvent.click(screen.getAllByTitle('Inspect & expand group')[0]);
+
+      const dialog = await screen.findByRole('dialog');
+      within(dialog).getByText('Google Search');
+      within(dialog).getByText('GitHub Repository');
+    });
   });
 
-  it('asks before clearing Recently Closed history', async () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Recently Closed/i }));
-    expect(await screen.findByText('Recently Closed Page')).toBeDefined();
+  // ===========================================================================
+  // Card actions
+  // ===========================================================================
 
-    fireEvent.click(screen.getByRole('button', { name: /Clear History/i }));
-    const dialog = await screen.findByRole('alertdialog');
-    expect(mockStorageStore.recentlyClosed).toHaveLength(1);
+  describe('card actions', () => {
+    it('renames a group from the card header', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /Clear History/i }));
-    await waitFor(() => expect(mockStorageStore.recentlyClosed).toHaveLength(0));
+      fireEvent.click(screen.getAllByTitle('Rename group')[0]);
+      fireEvent.change(screen.getByDisplayValue('Alpha Research Group'), { target: { value: 'Renamed Alpha Workspace' } });
+      fireEvent.click(screen.getByTitle('Save name'));
+
+      await screen.findByText('Group renamed');
+      await screen.findByText('Renamed Alpha Workspace');
+      expect(mock.local.tabGroups.find((g) => g.id === 1)?.name).toBe('Renamed Alpha Workspace');
+    });
+
+    it('cancels an inline rename with Escape', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+
+      fireEvent.click(screen.getAllByTitle('Rename group')[0]);
+      const input = screen.getByDisplayValue('Alpha Research Group');
+      fireEvent.change(input, { target: { value: 'Discarded name' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(screen.queryByDisplayValue('Discarded name')).toBeNull();
+      screen.getByText('Alpha Research Group');
+      expect(mock.local.tabGroups[0].name).toBe('Alpha Research Group');
+    });
+
+    it('archives a group and unarchives it from the Archive view', async () => {
+      render(<App />);
+
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Archive group'));
+      await screen.findByText('Group archived');
+      await waitFor(() => expect(screen.queryByText('Alpha Research Group')).toBeNull());
+      expect(ids(mock.local.tabGroups)).toEqual([2]);
+      expect(ids(mock.local.archivedGroups).sort()).toEqual([1, 3]);
+
+      fireEvent.click(nav('Archive'));
+      await groupCard('Old Archived Project');
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Unarchive group'));
+      await screen.findByText('Group unarchived');
+      await waitFor(() => expect(screen.queryByText('Alpha Research Group')).toBeNull());
+
+      fireEvent.click(nav('Dashboard'));
+      await groupCard('Alpha Research Group');
+      expect(ids(mock.local.tabGroups).sort()).toEqual([1, 2]);
+      expect(ids(mock.local.archivedGroups)).toEqual([3]);
+    });
+
+    it('deletes a group after confirming', async () => {
+      render(<App />);
+
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Delete group'));
+      const dialog = await screen.findByRole('alertdialog');
+      within(dialog).getByText('Confirm Deletion');
+      expect(dialog.textContent).toContain('"Beta Secondary Group"');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      await screen.findByText('Group deleted');
+      await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
+      expect(ids(mock.local.tabGroups)).toEqual([1]);
+    });
+
+    it('keeps the group when deletion is cancelled', async () => {
+      render(<App />);
+
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Delete group'));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      screen.getByText('Beta Secondary Group');
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+    });
+
+    it('removes a single tab from a card after confirming', async () => {
+      render(<App />);
+      const alpha = await groupCard('Alpha Research Group');
+
+      fireEvent.click(within(alpha).getAllByTitle('Remove tab')[1]);
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('remove "GitHub Repository" from this group');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+      await screen.findByText('Tab removed');
+      expect(mock.local.tabGroups.find((g) => g.id === 1)?.tabs).toEqual([ALPHA.tabs[0]]);
+      await waitFor(() => expect(screen.queryByText('GitHub Repository')).toBeNull());
+    });
+
+    it('copies a group\'s URLs and pluralizes the toast', async () => {
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+      render(<App />);
+
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Copy all URLs in group'));
+      await screen.findByText('Copied 2 URLs to clipboard');
+      expect(writeText).toHaveBeenLastCalledWith('https://www.google.com\nhttps://github.com/nickravesh/TwoTab');
+
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Copy all URLs in group'));
+      await screen.findByText('Copied 1 URL to clipboard');
+    });
+
+    it('shows an error toast when the URLs cannot be copied', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Document is not focused'));
+      Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true });
+      try {
+        render(<App />);
+
+        fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Copy all URLs in group'));
+
+        expect((await screen.findByRole('alert')).textContent).toContain('Failed to copy URLs to clipboard');
+      } finally {
+        delete (document as unknown as Record<string, unknown>).execCommand;
+      }
+    });
   });
 
-  it('cancels an inline rename with Escape', async () => {
-    render(<App />);
-    expect(await screen.findByText('Alpha Research Group')).toBeDefined();
+  // ===========================================================================
+  // Restore
+  // ===========================================================================
 
-    fireEvent.click(screen.getAllByTitle('Rename group')[0]);
-    const input = screen.getByDisplayValue('Alpha Research Group');
-    fireEvent.change(input, { target: { value: 'Discarded name' } });
-    fireEvent.keyDown(input, { key: 'Escape' });
+  describe('restore', () => {
+    it('restores a card into a new window and keeps the group by default', async () => {
+      render(<App />);
 
-    expect(screen.queryByDisplayValue('Discarded name')).toBeNull();
-    expect(screen.getByText('Alpha Research Group')).toBeDefined();
-    expect(mockStorageStore.tabGroups[0].name).toBe('Alpha Research Group');
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByRole('button', { name: 'Restore' }));
+
+      await screen.findByText('Restored 2 tabs');
+      expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: ALPHA.tabs.map((t) => t.url), focused: true });
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+      screen.getByText('Alpha Research Group');
+    });
+
+    it('removes the group after restoring when the preference is "remove"', async () => {
+      setupChrome({ prefs: { restoreBehavior: 'remove' } });
+      render(<App />);
+
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: 'Restore' }));
+
+      await screen.findByText('Restored 1 tab & removed the group');
+      expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: [BETA.tabs[0].url], focused: true });
+      await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
+      expect(ids(mock.local.tabGroups)).toEqual([1]);
+    });
+
+    it('shows an error toast when the window cannot be opened', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      setupChrome({ prefs: { restoreBehavior: 'remove' } });
+      mock.chrome.windows.create = vi.fn(() => Promise.reject(new Error('Window limit reached')));
+      render(<App />);
+
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: 'Restore' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Failed to restore group');
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+    });
+
+    it('opens nothing when Restore All is cancelled', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+
+      fireEvent.click(screen.getByRole('button', { name: /Restore All/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('This will open 3 tabs across 2 groups');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(mock.chrome.windows.create).not.toHaveBeenCalled();
+      expect(mock.chrome.tabs.create).not.toHaveBeenCalled();
+    });
+
+    it('restores every group when Restore All is confirmed', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+
+      fireEvent.click(screen.getByRole('button', { name: /Restore All/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Restore All' }));
+
+      await screen.findByText('Restored 3 tabs across 2 groups');
+      expect(mock.chrome.windows.create).toHaveBeenCalledWith({
+        url: [...ALPHA.tabs, ...BETA.tabs].map((t) => t.url),
+        focused: true,
+      });
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+    });
   });
 
-  it('exposes dormant restore settings', async () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
-    expect(await screen.findByText('Dormant Tab Restoration')).toBeDefined();
+  // ===========================================================================
+  // Saving through the background worker
+  // ===========================================================================
 
-    fireEvent.click(screen.getByRole('button', { name: /^Always/ }));
-    await waitFor(() => expect(mockStorageStore[PREFERENCES_STORAGE_KEY].lazyLoadRestoration).toBe('always'));
+  describe('save actions', () => {
+    it('saves the current window and pluralizes the toast', async () => {
+      render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Large Groups Only/i }));
-    fireEvent.click(await screen.findByRole('button', { name: '20' }));
-    await waitFor(() => expect(mockStorageStore[PREFERENCES_STORAGE_KEY].lazyLoadThreshold).toBe(20));
+      fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
+
+      await screen.findByText('Saved 3 tabs!');
+      expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
+    });
+
+    it('uses singular wording when one tab was saved', async () => {
+      respondToSaves({ saveTabs: { status: 'success', count: 1 } });
+      render(<App />);
+
+      fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
+
+      await screen.findByText('Saved 1 tab!');
+    });
+
+    it('shows the new group the worker stored', async () => {
+      const fresh: TabGroup = { id: 9, date: new Date().toISOString(), name: 'Fresh Window', tabs: [{ title: 'Vite', url: 'https://vite.dev' }] };
+      mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: SaveResponse) => void) => {
+        mock.local.seed({ tabGroups: [fresh, ALPHA, BETA] });
+        cb({ status: 'success', count: 1 });
+      });
+      render(<App />);
+      await groupCard('Alpha Research Group');
+
+      fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
+
+      await screen.findByText('Saved 1 tab!');
+      await groupCard('Fresh Window');
+    });
+
+    it('shows the worker reason when there is nothing to save', async () => {
+      respondToSaves({ saveTabs: { status: 'no_tabs', reason: 'All tabs in this window are pinned or system pages' } });
+      render(<App />);
+
+      fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('All tabs in this window are pinned or system pages');
+    });
+
+    it('shows chrome.runtime.lastError when the worker cannot be reached', async () => {
+      mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: SaveResponse) => void) => {
+        mock.chrome.runtime.lastError = { message: 'Could not establish connection.' };
+        try {
+          cb(undefined);
+        } finally {
+          mock.chrome.runtime.lastError = undefined;
+        }
+      });
+      render(<App />);
+
+      fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not establish connection.');
+    });
+
+    it('saves all windows from the split-button menu', async () => {
+      render(<App />);
+      await openSaveMenu();
+
+      fireEvent.click(screen.getByText('Save All Windows'));
+
+      await screen.findByText('Saved 8 tabs across all windows!');
+      expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveAllWindows' }, expect.any(Function));
+    });
+
+    it('shows the error message when saving all windows fails', async () => {
+      respondToSaves({ saveAllWindows: { status: 'error', message: 'Storage quota exceeded' } });
+      render(<App />);
+      await openSaveMenu();
+
+      fireEvent.click(screen.getByText('Save All Windows'));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Storage quota exceeded');
+    });
+
+    it('saves only the active tab from the menu', async () => {
+      render(<App />);
+      await openSaveMenu();
+
+      fireEvent.click(screen.getByText('Save Active Tab Only'));
+
+      await screen.findByText('Active tab saved!');
+      expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveActiveTab' }, expect.any(Function));
+    });
+
+    it('falls back to a generic error when saving the active tab gets no response', async () => {
+      respondToSaves({ saveActiveTab: undefined });
+      render(<App />);
+      await openSaveMenu();
+
+      fireEvent.click(screen.getByText('Save Active Tab Only'));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Failed to save active tab');
+    });
+
+    it('shows the bound shortcuts and links to the shortcut settings', async () => {
+      mock.chrome.commands = {
+        getAll: vi.fn((cb: (c: chrome.commands.Command[]) => void) =>
+          cb([
+            { name: 'save-window', shortcut: 'Alt+Shift+W' },
+            { name: 'save-all-windows', shortcut: '' },
+            { name: 'save-active-tab', shortcut: 'Alt+Shift+A' },
+          ])
+        ),
+      };
+      render(<App />);
+
+      await waitFor(() => expect(screen.getByRole('button', { name: /Save Window/ }).title).toContain('(Alt+Shift+W)'));
+      await openSaveMenu();
+      const item = (text: string) => screen.getByText(text).closest('[role="menuitem"]') as HTMLElement;
+      within(item('Save Current Window')).getByText('Alt+Shift+W');
+      within(item('Save Active Tab Only')).getByText('Alt+Shift+A');
+      expect(item('Save All Windows').querySelector('kbd')).toBeNull();
+
+      fireEvent.click(screen.getByText('Customize keyboard shortcuts…'));
+      expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://extensions/shortcuts' });
+    });
   });
 
-  it('refreshes when archived groups change in another context', async () => {
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: /^Archive/i }));
-    expect(await screen.findByText('Old Archived Project')).toBeDefined();
+  // ===========================================================================
+  // Recently Closed
+  // ===========================================================================
 
-    mockStorageStore.archivedGroups = [
-      ...mockStorageStore.archivedGroups,
-      { id: 9, date: new Date().toISOString(), name: 'Archived Elsewhere', tabs: [{ title: 'X', url: 'https://x.com' }] },
-    ];
-    const listeners = mockChrome.storage.onChanged.addListener.mock.calls.map((c: any[]) => c[0]);
-    listeners.forEach((l: any) => l({ archivedGroups: { newValue: mockStorageStore.archivedGroups } }, 'local'));
+  describe('recently closed', () => {
+    it('lists closed tabs and reopens one', async () => {
+      render(<App />);
+      fireEvent.click(nav('Recently Closed'));
 
-    expect(await screen.findByText('Archived Elsewhere')).toBeDefined();
+      await screen.findByText('Recently Closed Page');
+      screen.getByText('1 Closed Tab');
+      fireEvent.click(screen.getByRole('button', { name: /Reopen Tab/i }));
+
+      await waitFor(() => expect(mock.local.data.recentlyClosed).toEqual([]));
+      expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'https://news.ycombinator.com', active: true });
+      await screen.findByText('No Recently Closed Tabs');
+    });
+
+    it('asks before clearing the history and clears it on confirm', async () => {
+      render(<App />);
+      fireEvent.click(nav('Recently Closed'));
+      await screen.findByText('Recently Closed Page');
+
+      fireEvent.click(screen.getByRole('button', { name: /Clear History/i }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('This removes 1 entry from the history');
+      expect(mock.local.data.recentlyClosed).toHaveLength(1);
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /Clear History/i }));
+      await screen.findByText('Cleared recently closed history');
+      expect(mock.local.data.recentlyClosed).toEqual([]);
+      await screen.findByText('No Recently Closed Tabs');
+    });
   });
 
-  it('mounts <PopupApp /> extension popup cleanly', () => {
-    const { container } = render(<PopupApp />);
-    expect(container).toBeTruthy();
-    expect(screen.getByText(/Save Window/i)).toBeDefined();
+  // ===========================================================================
+  // Sidebar
+  // ===========================================================================
+
+  describe('sidebar', () => {
+    it('collapses and expands with the header buttons and keyboard shortcuts', () => {
+      const { container } = render(<App />);
+      const aside = container.querySelector('aside') as HTMLElement;
+      expect(aside.getAttribute('data-collapsed')).toBe('false');
+      expect(screen.queryByTestId('toolbar-sidebar-toggle')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('sidebar-header-collapse'));
+      expect(aside.getAttribute('data-collapsed')).toBe('true');
+      expect(aside.className).toContain('w-[68px]');
+
+      const expandBtn = screen.getByTestId('toolbar-sidebar-toggle');
+      expect(expandBtn.getAttribute('aria-label')).toBe('Expand sidebar menu');
+      fireEvent.click(expandBtn);
+      expect(aside.getAttribute('data-collapsed')).toBe('false');
+      expect(aside.className).toContain('w-64');
+
+      fireEvent.keyDown(window, { key: 'b', metaKey: true });
+      expect(aside.getAttribute('data-collapsed')).toBe('true');
+      fireEvent.keyDown(window, { key: 'b', ctrlKey: true });
+      expect(aside.getAttribute('data-collapsed')).toBe('false');
+      fireEvent.keyDown(window, { key: '\\', metaKey: true });
+      expect(aside.getAttribute('data-collapsed')).toBe('true');
+      expect(localStorage.getItem('twotab_sidebar_collapsed')).toBe('true');
+    });
+
+    it('does not toggle the sidebar while typing in an input', () => {
+      const { container } = render(<App />);
+      const aside = container.querySelector('aside') as HTMLElement;
+
+      fireEvent.keyDown(screen.getByPlaceholderText(/Search saved tabs/i), { key: 'b', metaKey: true });
+
+      expect(aside.getAttribute('data-collapsed')).toBe('false');
+    });
+
+    it('estimates grid columns from the window width and the sidebar state', async () => {
+      vi.stubGlobal('innerWidth', 1366);
+      expect(window.innerWidth).toBe(1366);
+      const columns = () =>
+        (document.querySelector('[style*="grid-template-columns"]') as HTMLElement | null)?.style.gridTemplateColumns;
+
+      // Expanded sidebar (256px): (1366 - 256 - 36 - 64 + 20) / 300 → 3 columns
+      const first = render(<App />);
+      await groupCard('Alpha Research Group');
+      expect(columns()).toBe('repeat(3, minmax(0, 1fr))');
+      first.unmount();
+
+      // Collapsed rail (68px): (1366 - 68 - 36 - 64 + 20) / 300 → 4 columns
+      localStorage.setItem('twotab_sidebar_collapsed', 'true');
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      expect(columns()).toBe('repeat(4, minmax(0, 1fr))');
+    });
+  });
+
+  // ===========================================================================
+  // Cross-context sync
+  // ===========================================================================
+
+  describe('cross-context sync', () => {
+    it('shows groups written to storage by another context', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+
+      const elsewhere: TabGroup = { id: 7, date: new Date().toISOString(), name: 'Saved From Popup', tabs: [{ title: 'X', url: 'https://x.com' }] };
+      await act(async () => {
+        await mock.local.set({ tabGroups: [elsewhere, ALPHA, BETA] });
+      });
+
+      await groupCard('Saved From Popup');
+      expect(cardOrder()).toEqual([7, 1, 2]);
+    });
+
+    it('refreshes the Archive when archived groups change in another context', async () => {
+      render(<App />);
+      fireEvent.click(nav('Archive'));
+      await groupCard('Old Archived Project');
+
+      const elsewhere: TabGroup = { id: 9, date: new Date().toISOString(), name: 'Archived Elsewhere', tabs: [{ title: 'X', url: 'https://x.com' }] };
+      await act(async () => {
+        await mock.local.set({ archivedGroups: [ARCHIVED, elsewhere] });
+      });
+
+      await groupCard('Archived Elsewhere');
+    });
+
+    it('removes groups deleted in another context', async () => {
+      render(<App />);
+      await groupCard('Beta Secondary Group');
+
+      await act(async () => {
+        await mock.local.set({ tabGroups: [ALPHA] });
+      });
+
+      await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
+    });
+  });
+
+  // ===========================================================================
+  // Settings: preferences
+  // ===========================================================================
+
+  describe('settings: preferences', () => {
+    it('toggles workflow and display preferences and stores them', async () => {
+      render(<App />);
+      await openSettings();
+      screen.getByText('Tab Workflow & Restoration Rules');
+
+      fireEvent.click(screen.getByRole('button', { name: /Protected|Unprotected/i }));
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].protectPinnedTabs).toBe(false));
+
+      fireEvent.click(screen.getByText('Advanced Display & Interface Settings'));
+      fireEvent.click(await screen.findByText('Compact Grid'));
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].cardDensity).toBe('compact'));
+
+      fireEvent.click(screen.getByText('Current Active Window'));
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].restoreDestination).toBe('current_window'));
+      await screen.findByText('Setting updated');
+    });
+
+    it('exposes dormant restore settings', async () => {
+      render(<App />);
+      await openSettings();
+      screen.getByText('Dormant Tab Restoration');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Always/ }));
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].lazyLoadRestoration).toBe('always'));
+
+      fireEvent.click(screen.getByRole('button', { name: /Large Groups Only/i }));
+      fireEvent.click(await screen.findByRole('button', { name: '20' }));
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].lazyLoadThreshold).toBe(20));
+    });
+
+    it('runs the storage diagnostic and reports a healthy library', async () => {
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /Run Storage Diagnostic/ }));
+
+      await screen.findByText('Storage integrity 100% healthy! Zero issues found.');
+      screen.getByText('✓ Storage Healthy');
+    });
+
+    it('runs the storage diagnostic and lists detected issues', async () => {
+      setupChrome({ recentlyClosed: [{ id: 5, url: 'https://a.com', title: 'A', timestamp: new Date().toISOString() }] });
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /Run Storage Diagnostic/ }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Diagnostic alert: 1 issues detected');
+      screen.getByText('Detected Issues:');
+      screen.getByText(/^recentlyClosed\[0\]/);
+    });
+  });
+
+  // ===========================================================================
+  // Settings: rolling backups & Clear All
+  // ===========================================================================
+
+  describe('settings: rolling backups', () => {
+    const SNAPSHOT_GROUP: TabGroup = {
+      id: 40,
+      date: new Date(now - 86_400_000).toISOString(),
+      name: 'Snapshot Group',
+      tabs: [{ title: 'From Snapshot', url: 'https://snapshot.example.com' }],
+    };
+    const SNAPSHOT: BackupSnapshot = { timestamp: now - 3_600_000, data: { tabGroups: [SNAPSHOT_GROUP], archivedGroups: [] } };
+
+    it('creates a snapshot with Backup Now and lists it', async () => {
+      render(<App />);
+      await openSettings();
+      screen.getByText(/No snapshots recorded yet/);
+
+      fireEvent.click(screen.getByRole('button', { name: /Backup Now/i }));
+
+      await screen.findByText('Rolling snapshot created successfully!');
+      expect(mock.local.snapshots).toHaveLength(1);
+      expect(ids(mock.local.snapshots[0].data.tabGroups ?? [])).toEqual([1, 2]);
+      screen.getByText('3 groups • 4 tabs');
+    });
+
+    it('restores a snapshot after confirming', async () => {
+      setupChrome({ snapshots: [SNAPSHOT] });
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      within(dialog).getByText('Restore Rolling Snapshot?');
+      expect(dialog.textContent).toContain('(1 groups, 1 tabs)');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Restore Snapshot' }));
+
+      await screen.findByText('Snapshot restored successfully!');
+      expect(mock.local.tabGroups).toEqual([SNAPSHOT_GROUP]);
+      expect(mock.local.archivedGroups).toEqual([]);
+      // The library before the restore is snapshotted, so the restore can be undone
+      expect(mock.local.snapshots).toHaveLength(2);
+      expect(ids(mock.local.snapshots[1].data.tabGroups ?? [])).toEqual([1, 2]);
+    });
+
+    it('changes nothing when the snapshot restore is cancelled', async () => {
+      setupChrome({ snapshots: [SNAPSHOT] });
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+      expect(mock.local.snapshots).toEqual([SNAPSHOT]);
+    });
+
+    it('shows an error and keeps the library when the snapshot cannot be written', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      setupChrome({ snapshots: [SNAPSHOT] });
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
+      const dialog = await screen.findByRole('alertdialog');
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Restore Snapshot' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Failed to restore snapshot');
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+      expect(consoleError).toHaveBeenCalled();
+    });
+
+    it('changes nothing when Clear All is cancelled', async () => {
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /Clear All Saved Data/i }));
+      const dialog = await screen.findByRole('alertdialog');
+      within(dialog).getByText('Clear all saved data?');
+      expect(dialog.textContent).toContain('all 2 active and 1 archived groups');
+      expect(dialog.textContent).toMatch(/Preferences and themes are kept/i);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+      expect(ids(mock.local.archivedGroups)).toEqual([3]);
+      expect(mock.local.snapshots).toEqual([]);
+    });
+
+    it('clears all saved data on confirm, keeps preferences and snapshots the library first', async () => {
+      setupChrome({ prefs: { cardDensity: 'compact' } });
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /Clear All Saved Data/i }));
+      const dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Clear All Data' }));
+
+      await screen.findByText('All saved tabs cleared. A snapshot was kept in Rolling Backups.');
+      const data = mock.local.data;
+      expect(data.tabGroups).toBeUndefined();
+      expect(data.archivedGroups).toBeUndefined();
+      expect(data.recentlyClosed).toBeUndefined();
+      expect(data[PREFERENCES_STORAGE_KEY].cardDensity).toBe('compact');
+      expect(mock.local.snapshots).toHaveLength(1);
+      expect(ids(mock.local.snapshots[0].data.tabGroups ?? [])).toEqual([1, 2]);
+      expect(ids(mock.local.snapshots[0].data.archivedGroups ?? [])).toEqual([3]);
+
+      fireEvent.click(nav('Dashboard'));
+      await screen.findByText('No Saved Tabs Yet');
+    });
+  });
+
+  // ===========================================================================
+  // Settings: export
+  // ===========================================================================
+
+  describe('settings: export', () => {
+    let blobs: Blob[];
+    let downloads: string[];
+    let revokeObjectURL: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      blobs = [];
+      downloads = [];
+      const createObjectURL = vi.fn((blob: Blob) => {
+        blobs.push(blob);
+        return `blob:twotab/${blobs.length}`;
+      });
+      revokeObjectURL = vi.fn();
+      class StubURL extends URL {
+        static override createObjectURL = createObjectURL;
+        static override revokeObjectURL = revokeObjectURL as unknown as (url: string) => void;
+      }
+      vi.stubGlobal('URL', StubURL);
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        downloads.push(this.download);
+      });
+    });
+
+    it('downloads every export format with the right extension, type and content', async () => {
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByRole('button', { name: /Download JSON File/ }));
+      await screen.findByText('Exported as JSON successfully!');
+      expect(downloads[0]).toMatch(/^twotab-export-\d{4}-\d{2}-\d{2}\.json$/);
+      expect(blobs[0].type).toBe('application/json');
+      const json = JSON.parse(await blobs[0].text());
+      expect(ids(json.tabGroups)).toEqual([1, 2]);
+      expect(ids(json.archivedGroups)).toEqual([3]);
+      expect(json._metadata.totalTabs).toBe(4);
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:twotab/1');
+
+      const formats = [
+        { pill: 'Markdown (.md)', label: 'MARKDOWN', ext: 'md', type: 'text/markdown', contains: '- [Google Search](https://www.google.com)' },
+        { pill: 'OneTab (.txt)', label: 'ONETAB', ext: 'txt', type: 'text/plain', contains: 'https://www.google.com | Google Search' },
+        { pill: 'HTML Bookmarks', label: 'HTML', ext: 'html', type: 'text/html', contains: '<A HREF="https://www.google.com"' },
+        { pill: 'CSV Spreadsheet', label: 'CSV', ext: 'csv', type: 'text/csv', contains: '"Active","Alpha Research Group","Google Search","https://www.google.com"' },
+      ];
+      for (const [i, fmt] of formats.entries()) {
+        fireEvent.click(screen.getByText(fmt.pill));
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Download ${fmt.label} File`) }));
+        await screen.findByText(`Exported as ${fmt.label} successfully!`);
+        expect(downloads[i + 1].endsWith(`.${fmt.ext}`)).toBe(true);
+        expect(blobs[i + 1].type).toBe(fmt.type);
+        expect(await blobs[i + 1].text()).toContain(fmt.contains);
+      }
+      expect(downloads).toHaveLength(5);
+    });
+
+    it('copies the selected export to the clipboard', async () => {
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByText('OneTab (.txt)'));
+      fireEvent.click(screen.getByRole('button', { name: /Copy to Clipboard/ }));
+
+      await screen.findByText('Copied ONETAB export to clipboard!');
+      expect(writeText).toHaveBeenCalledWith(
+        'https://www.google.com | Google Search\nhttps://github.com/nickravesh/TwoTab | GitHub Repository\n\n' +
+          'https://github.com/nickravesh/TwoTab?utm_source=twitter | GitHub Repository Copy\n\n' +
+          'https://archive.org | Archive Reference'
+      );
+    });
+
+    it('shows an error when the export cannot be copied', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Document is not focused'));
+      Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true });
+      try {
+        render(<App />);
+        await openSettings();
+
+        fireEvent.click(screen.getByRole('button', { name: /Copy to Clipboard/ }));
+
+        expect((await screen.findByRole('alert')).textContent).toContain('Failed to copy JSON export');
+      } finally {
+        delete (document as unknown as Record<string, unknown>).execCommand;
+      }
+    });
+  });
+
+  // ===========================================================================
+  // Settings: import
+  // ===========================================================================
+
+  describe('settings: import', () => {
+    const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+    const chooseFile = (name: string, content: string) =>
+      fireEvent.change(fileInput(), { target: { files: [new File([content], name, { type: 'text/plain' })] } });
+    const newGroups = () => mock.local.tabGroups.filter((g) => g.id !== 1 && g.id !== 2);
+
+    it('imports a pasted OneTab list as a new group', async () => {
+      render(<App />);
+      await openSettings();
+
+      fireEvent.change(screen.getByPlaceholderText(/Paste OneTab text export here/i), {
+        target: { value: 'https://vitest.dev | Vitest Next Gen Testing\nhttps://wxt.dev | Next-Gen Framework' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
+
+      await screen.findByText(/^Imported 2 tabs in 1 group.*\(Merged\)!$/);
+      expect(ids(mock.local.tabGroups)).toEqual(expect.arrayContaining([1, 2]));
+      expect(newGroups()).toHaveLength(1);
+      expect(newGroups()[0].tabs).toEqual([
+        { title: 'Vitest Next Gen Testing', url: 'https://vitest.dev' },
+        { title: 'Next-Gen Framework', url: 'https://wxt.dev' },
+      ]);
+      expect((screen.getByPlaceholderText(/Paste OneTab text export here/i) as HTMLTextAreaElement).value).toBe('');
+    });
+
+    it('asks for confirmation before a Replace import and snapshots the library first', async () => {
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(screen.getByText('Replace All'));
+      fireEvent.change(screen.getByPlaceholderText(/Paste OneTab text export here/i), {
+        target: { value: 'https://only.example.com | Only' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toMatch(/Replace your whole library/i);
+      expect(mock.local.tabGroups).toHaveLength(2);
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /Replace Library/i }));
+
+      await waitFor(() => expect(mock.local.tabGroups).toHaveLength(1));
+      expect(mock.local.tabGroups[0].tabs).toEqual([{ title: 'Only', url: 'https://only.example.com' }]);
+      expect(mock.local.snapshots).toHaveLength(1);
+      expect(mock.local.snapshots[0].data.tabGroups).toHaveLength(2);
+    });
+
+    it('rejects a JSON paste that is not a TwoTab backup without touching data', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      render(<App />);
+      await openSettings();
+
+      fireEvent.change(screen.getByPlaceholderText(/Paste OneTab text export here/i), { target: { value: '{"hello": "world"}' } });
+      fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
+
+      expect((await screen.findByRole('alert')).textContent).toMatch(/not a TwoTab backup/i);
+      expect(mock.local.tabGroups).toEqual([ALPHA, BETA]);
+    });
+
+    it('merges a JSON backup file into the library', async () => {
+      render(<App />);
+      await openSettings();
+
+      const backup = {
+        tabGroups: [{ id: 50, date: new Date(now - 5000).toISOString(), name: 'Imported JSON Group', tabs: [{ title: 'Vitest', url: 'https://vitest.dev' }] }],
+        archivedGroups: [],
+      };
+      chooseFile('backup.json', JSON.stringify(backup));
+
+      await screen.findByText('JSON backup imported (Merged)!');
+      expect(ids(mock.local.tabGroups)).toEqual(expect.arrayContaining([1, 2]));
+      expect(newGroups().map((g) => [g.name, g.tabs])).toEqual([['Imported JSON Group', [{ title: 'Vitest', url: 'https://vitest.dev' }]]]);
+      expect(fileInput().value).toBe('');
+    });
+
+    it('imports a text file of URLs', async () => {
+      render(<App />);
+      await openSettings();
+
+      chooseFile('list.txt', 'https://vitest.dev | Vitest\nhttps://wxt.dev | WXT');
+
+      await screen.findByText(/^Imported 2 tabs in 1 group.*\(Merged\)!$/);
+      expect(newGroups()[0].tabs).toEqual([
+        { title: 'Vitest', url: 'https://vitest.dev' },
+        { title: 'WXT', url: 'https://wxt.dev' },
+      ]);
+    });
+
+    it('shows an error and keeps the library for a file without URLs', async () => {
+      render(<App />);
+      await openSettings();
+
+      chooseFile('notes.txt', 'just some words, no links');
+
+      expect((await screen.findByRole('alert')).textContent).toContain('No valid URLs found to import. Nothing was changed.');
+      expect(mock.local.tabGroups).toEqual([ALPHA, BETA]);
+    });
+
+    it('asks before a Replace file import: Cancel keeps the library, confirm replaces it', async () => {
+      render(<App />);
+      await openSettings();
+      fireEvent.click(screen.getByText('Replace All'));
+
+      chooseFile('list.txt', 'https://only.example.com | Only');
+      let dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('list.txt');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(mock.local.tabGroups).toEqual([ALPHA, BETA]);
+
+      chooseFile('list.txt', 'https://only.example.com | Only');
+      dialog = await screen.findByRole('alertdialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: /Replace Library/i }));
+
+      await screen.findByText(/^Imported 1 tab in 1 group.*\(Replaced\)!$/);
+      expect(mock.local.tabGroups.flatMap((g) => g.tabs)).toEqual([{ title: 'Only', url: 'https://only.example.com' }]);
+      expect(mock.local.archivedGroups).toEqual([]);
+    });
+  });
+
+  // ===========================================================================
+  // Intelligent Grouping
+  // ===========================================================================
+
+  describe('Intelligent Grouping', () => {
+    beforeEach(() => {
+      setupChrome({ tabGroups: AI_GROUPS, archivedGroups: [], recentlyClosed: [] });
+    });
+
+    const startGrouping = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: /Group Intelligently/ }));
+    };
+    const applyButton = () => screen.findByRole('button', { name: /^Apply Grouping/ });
+
+    it('applies the proposed groups and undoes them', async () => {
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+      const apply = await applyButton();
+      expect(apply.textContent).toContain('Apply Grouping (2 groups)');
+      expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(1);
+      expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toMatchObject({ version: 1, targetGroupIds: [11, 12] });
+
+      fireEvent.click(apply);
+
+      await screen.findByText('Intelligent grouping applied.');
+      const groups = mock.local.tabGroups;
+      expect(groups.some((g) => g.id === 11 || g.id === 12)).toBe(false);
+      expect(urls(groups)).toEqual(urls(AI_GROUPS));
+      const tabSets = groups.map((g) => g.tabs.map((t) => t.url).sort());
+      expect(tabSets).toEqual(
+        expect.arrayContaining([PYTHON_TABS.map((t) => t.url).sort(), RECIPE_TABS.map((t) => t.url).sort()])
+      );
+      expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+      expect(mock.local.snapshots).toHaveLength(1);
+      await waitFor(() => expect(screen.queryByText('Morning Tabs')).toBeNull());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+      await screen.findByText('Grouping undone. Your previous groups are back.');
+      expect(mock.local.tabGroups).toEqual(AI_GROUPS);
+      await groupCard('Morning Tabs');
+      await groupCard('Evening Tabs');
+    });
+
+    it('asks for consent before the first download and runs after Download & Enable', async () => {
+      ai.provider.isModelCached.mockResolvedValue(false);
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+      const consent = await screen.findByRole('dialog');
+      within(consent).getByText('Enable Intelligent Tab Grouping');
+      within(consent).getByText(/~90 MB One-Time Download/i);
+      expect(ai.provider.initialize).not.toHaveBeenCalled();
+
+      fireEvent.click(within(consent).getByRole('button', { name: /Download & Enable/ }));
+
+      await applyButton();
+      expect(ai.provider.initialize).toHaveBeenCalledTimes(1);
+      expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(1);
+    });
+
+    it('runs nothing when consent is declined', async () => {
+      ai.provider.isModelCached.mockResolvedValue(false);
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+      const consent = await screen.findByRole('dialog');
+      fireEvent.click(within(consent).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(ai.provider.initialize).not.toHaveBeenCalled();
+      expect(ai.provider.generateEmbeddings).not.toHaveBeenCalled();
+      expect(mock.local.tabGroups).toEqual(AI_GROUPS);
+    });
+
+    it('shows the error stage and changes nothing when embedding fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      ai.provider.generateEmbeddings.mockRejectedValue(new Error('The embedding worker crashed'));
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+
+      const dialog = await screen.findByRole('dialog');
+      await within(dialog).findByText('Analysis Failed');
+      within(dialog).getByText('The embedding worker crashed');
+      expect(consoleError).toHaveBeenCalledWith('[TwoTab AI] Grouping pipeline failed:', expect.any(Error));
+      expect(mock.local.tabGroups).toEqual(AI_GROUPS);
+      expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+
+      // The footer button (the dialog also has an icon-only "Close" in its corner)
+      const footerClose = within(dialog).getAllByRole('button', { name: 'Close' }).find((b) => b.textContent === 'Close');
+      expect(footerClose).toBeInstanceOf(HTMLElement);
+      fireEvent.click(footerClose as HTMLElement);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect((screen.getByRole('button', { name: /Group Intelligently/ }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('refuses to apply when the library changed after the scan and offers a re-scan', async () => {
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+      const apply = await applyButton();
+
+      // Another context adds a tab to a scanned group
+      const changed: TabGroup[] = [
+        AI_GROUPS[0],
+        { ...AI_GROUPS[1], tabs: [...AI_GROUPS[1].tabs, { title: 'Pasta Carbonara Recipe', url: 'https://www.seriouseats.com/carbonara-recipe' }] },
+      ];
+      await act(async () => {
+        await mock.local.set({ tabGroups: changed });
+      });
+
+      fireEvent.click(apply);
+
+      expect((await screen.findByRole('alert')).textContent).toContain(LIBRARY_CHANGED_ERROR);
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Apply Grouping/ })).toBeNull());
+      expect(mock.local.tabGroups).toEqual(changed);
+      expect(mock.local.snapshots).toEqual([]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Re-scan' }));
+
+      await applyButton();
+      expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(2);
+      expect(ai.provider.generateEmbeddings.mock.calls[1][0]).toHaveLength(7);
+    });
+
+    it('needs at least two saved tabs', async () => {
+      setupChrome({
+        tabGroups: [{ id: 21, date: new Date().toISOString(), name: 'Lonely', tabs: [PYTHON_TABS[0]] }],
+        archivedGroups: [],
+      });
+      render(<App />);
+      await groupCard('Lonely');
+
+      await startGrouping();
+
+      expect((await screen.findByRole('alert')).textContent).toContain('At least 2 saved tabs are needed for intelligent grouping');
+      expect(ai.provider.isModelCached).not.toHaveBeenCalled();
+      expect(ai.provider.generateEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it('opens a cached scan without consent or a new analysis', async () => {
+      ai.provider.isModelCached.mockResolvedValue(false);
+      const allTabs = AI_GROUPS.flatMap((g) => g.tabs);
+      const clusters: ClusterGroup[] = [
+        { id: 'c-python', name: 'Cached Python Docs', color: 'blue', tabs: PYTHON_TABS, coherenceScore: 0.9 },
+        { id: 'c-recipes', name: 'Cached Recipes', color: 'orange', tabs: RECIPE_TABS, coherenceScore: 0.9 },
+      ];
+      setupChrome({
+        tabGroups: AI_GROUPS,
+        archivedGroups: [],
+        extra: {
+          [SCAN_CACHE_STORAGE_KEY]: {
+            version: 1,
+            timestamp: Date.now() - 60_000,
+            tabsFingerprint: computeTabsFingerprint(allTabs),
+            clusters,
+            ungroupedTabs: [],
+            serializedItems: allTabs.map((tab) => ({ tab, embedding: Array.from(embed(tab.title)) })),
+            targetGroupIds: [11, 12],
+          },
+        },
+      });
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+
+      await applyButton();
+      expect(screen.getAllByText('Cached Python Docs').length).toBeGreaterThan(0);
+      expect(screen.queryByText('Enable Intelligent Tab Grouping')).toBeNull();
+      expect(ai.provider.isModelCached).not.toHaveBeenCalled();
+      expect(ai.provider.generateEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it('cancels during analysis without opening a preview or writing anything', async () => {
+      let finishEmbedding: ((vectors: Float32Array[]) => void) | undefined;
+      let prompts: string[] = [];
+      ai.provider.generateEmbeddings.mockImplementation(
+        (texts: string[]) =>
+          new Promise<Float32Array[]>((resolve) => {
+            prompts = texts;
+            finishEmbedding = resolve;
+          })
+      );
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+      const dialog = await screen.findByRole('dialog');
+      await within(dialog).findByText('Analyzing Tab Semantics...');
+      // The modal hides the page from the accessibility tree, hence `hidden: true`
+      const groupButton = screen.getByRole('button', { name: /Group Intelligently/, hidden: true }) as HTMLButtonElement;
+      expect(groupButton.disabled).toBe(true);
+      expect(groupButton.getAttribute('aria-busy')).toBe('true');
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(ai.provider.terminate).toHaveBeenCalledTimes(1);
+
+      expect(finishEmbedding).toBeTypeOf('function');
+      await act(async () => finishEmbedding!(prompts.map(embed)));
+
+      await waitFor(() => expect((screen.getByRole('button', { name: /Group Intelligently/ }) as HTMLButtonElement).disabled).toBe(false));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+      expect(mock.local.tabGroups).toEqual(AI_GROUPS);
+    });
+
+    it('closes the preview without changes when Cancel is clicked', async () => {
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      await startGrouping();
+      await applyButton();
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(mock.local.tabGroups).toEqual(AI_GROUPS);
+      expect(mock.local.snapshots).toEqual([]);
+    });
+
+    it('removes the downloaded AI model from Settings', async () => {
+      ai.checkBrowserModelCache.mockResolvedValue(true);
+      ai.deleteCachedModel.mockResolvedValue(3);
+      setupChrome({ tabGroups: AI_GROUPS, archivedGroups: [], extra: { [SCAN_CACHE_STORAGE_KEY]: { version: 1 } } });
+      render(<App />);
+      await openSettings();
+
+      await screen.findByText('Downloaded (~90 MB). Used only by Intelligent Grouping.');
+      ai.checkBrowserModelCache.mockResolvedValue(false);
+      fireEvent.click(screen.getByRole('button', { name: /Remove Model/ }));
+
+      await screen.findByText('Local AI model removed. It will be downloaded again only if you use Intelligent Grouping.');
+      expect(ai.provider.terminate).toHaveBeenCalled();
+      expect(ai.deleteCachedModel).toHaveBeenCalledTimes(1);
+      expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
+      await screen.findByText('Not downloaded. It is fetched from Hugging Face only after you agree.');
+      expect(screen.queryByRole('button', { name: /Remove Model/ })).toBeNull();
+    });
+
+    it('reports when the AI model cannot be removed', async () => {
+      ai.checkBrowserModelCache.mockResolvedValue(true);
+      ai.deleteCachedModel.mockRejectedValue(new Error('SecurityError'));
+      render(<App />);
+      await openSettings();
+
+      fireEvent.click(await screen.findByRole('button', { name: /Remove Model/ }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not remove the AI model: SecurityError');
+    });
   });
 });

@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   HELP_CATEGORIES,
   HELP_GUIDES,
@@ -145,6 +147,69 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       expect(result.shortcuts.length).toBe(0);
       expect(result.faqs.length).toBe(0);
       expect(result.contextMenus.length).toBe(0);
+    });
+  });
+
+  describe('Drift guards against the shipped product', () => {
+    /** Parses the manifest `commands` block of wxt.config.ts into { id: defaultKey }. */
+    function readManifestCommands(): Record<string, string> {
+      const source = readFileSync(resolve(process.cwd(), 'wxt.config.ts'), 'utf8');
+      const block = source.match(/commands:\s*\{([\s\S]*?)\n {4}\},/);
+      expect(block).not.toBeNull();
+      const commands: Record<string, string> = {};
+      const entry = /'([\w-]+)':\s*\{\s*suggested_key:\s*\{\s*default:\s*'([^']+)'/g;
+      for (const m of block![1].matchAll(entry)) commands[m[1]] = m[2];
+      return commands;
+    }
+
+    const toMac = (key: string) => key.replace('Alt+', '⌥').replace('Shift+', '⇧');
+
+    it('lists exactly the save shortcuts declared in the manifest, with the same default keys', () => {
+      const manifest = readManifestCommands();
+      expect(manifest).toEqual({
+        'save-window': 'Alt+Shift+W',
+        'save-all-windows': 'Alt+Shift+E',
+        'save-active-tab': 'Alt+Shift+S',
+      });
+
+      const capture = KEYBOARD_SHORTCUTS.filter((s) => s.category === 'Capture');
+      expect(Object.fromEntries(capture.map((s) => [s.id, s.winKey]))).toEqual(manifest);
+      for (const shortcut of capture) {
+        expect(shortcut.macKey).toBe(toMac(manifest[shortcut.id]));
+      }
+    });
+
+    it('documents Intelligent Tab Grouping with its exact UI terminology', () => {
+      const guide = HELP_GUIDES.find((g) => g.id === 'intelligent-tab-grouping');
+      expect(guide).not.toBeUndefined();
+      expect(guide!.category).toBe('organization');
+      expect(guide!.steps?.join(' ')).toContain('"Group Intelligently"');
+      expect(guide!.steps?.join(' ')).toContain('"Apply Grouping"');
+      // The privacy promise and the one-time download must both be stated.
+      expect(guide!.howItWorks).toMatch(/never sent anywhere/);
+      expect(guide!.howItWorks).toMatch(/downloaded once/);
+      expect(searchHelpContent('group intelligently', 'all').guides.map((g) => g.id)).toContain(
+        'intelligent-tab-grouping'
+      );
+    });
+
+    it('explains in the FAQ that grouping runs locally and never uploads tabs', () => {
+      const faq = FAQ_ITEMS.find((f) => f.id === 'faq-ai-privacy');
+      expect(faq).not.toBeUndefined();
+      expect(faq!.question).toContain('Intelligent Tab Grouping');
+      expect(faq!.answer).toMatch(/runs locally/);
+      expect(faq!.answer).toMatch(/never sent to any server/);
+    });
+
+    it('explains how to recover from mistakes with rolling backups', () => {
+      const faq = FAQ_ITEMS.find((f) => f.id === 'faq-accidental-deletion-recovery');
+      expect(faq).not.toBeUndefined();
+      expect(faq!.answer).toMatch(/snapshot/);
+      expect(faq!.steps?.[0]).toContain('Settings');
+      expect(faq!.steps?.join(' ')).toContain('"Restore"');
+
+      const guide = HELP_GUIDES.find((g) => g.id === 'automatic-rolling-backups');
+      expect(guide?.howItWorks).toMatch(/every 6 hours/);
     });
   });
 });

@@ -44,6 +44,7 @@ import {
   SORT_OPTIONS,
   COLOR_FILTER_ITEMS,
   filterAndSortTabGroups,
+  countGroupsByColor,
   type SortOption,
 } from '@/lib/storage';
 import { Button } from '@/components/ui/button';
@@ -2061,14 +2062,7 @@ function AppContent() {
     return activeTab === 'dashboard' ? allDashboardGroups : activeTab === 'archive' ? archivedGroups : [];
   }, [activeTab, allDashboardGroups, archivedGroups]);
 
-  const colorTagCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const g of currentTabGroups) {
-      const c = g.color || 'none';
-      counts.set(c, (counts.get(c) || 0) + 1);
-    }
-    return counts;
-  }, [currentTabGroups]);
+  const colorTagCounts = useMemo(() => countGroupsByColor(currentTabGroups), [currentTabGroups]);
 
   const filteredAndSortedGroups = useMemo(() => {
     return filterAndSortTabGroups(currentTabGroups, selectedColorFilters, deferredSearch, sortOption);

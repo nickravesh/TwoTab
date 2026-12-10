@@ -25,4 +25,14 @@ describe('TwoTab Utility Helpers Unit Tests', () => {
       )
     ).toBe('font-medium text-primary rounded-xl shadow-sm border border-border');
   });
+
+  it('cn: keeps a font size and a semantic text color together, but lets a later semantic color win', () => {
+    expect(cn('text-sm', 'text-muted-foreground')).toBe('text-sm text-muted-foreground');
+    expect(cn('text-foreground', 'text-destructive')).toBe('text-destructive');
+  });
+
+  it('cn: returns an empty string when given nothing usable', () => {
+    expect(cn()).toBe('');
+    expect(cn(false, null, undefined, '')).toBe('');
+  });
 });

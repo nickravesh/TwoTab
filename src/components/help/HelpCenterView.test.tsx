@@ -67,7 +67,6 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
 
     expect(screen.getByText('No matching topics found')).toBeDefined();
     const clearButton = screen.getByRole('button', { name: /Clear Search & Reset Filters/i });
-    expect(clearButton).toBeDefined();
 
     fireEvent.click(clearButton);
     expect(screen.queryByText('No matching topics found')).toBeNull();
@@ -125,7 +124,6 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
 
     expect(screen.getByText(/Frequently Asked Questions/i)).toBeDefined();
     const faqTrigger = screen.getByText('How is TwoTab different from OneTab?');
-    expect(faqTrigger).toBeDefined();
 
     fireEvent.click(faqTrigger);
     expect(screen.getByText(/TwoTab adds dormant tab restoration/i)).toBeDefined();

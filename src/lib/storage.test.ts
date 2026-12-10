@@ -1,7 +1,6 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   saveGroups,
-  getGroups,
   deleteGroup,
   deleteTabFromGroup,
   renameGroup,
@@ -55,113 +54,73 @@ import {
   generateUniqueGroupId,
   updateGroups,
   getFaviconUrl,
+  updateLibrary,
+  exportAsJson,
+  MAX_JSON_IMPORT_BYTES,
+  MAX_TEXT_IMPORT_BYTES,
   type TabGroup,
 } from './storage';
+import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMock';
 
-// In-memory store to simulate chrome.storage.local
-let mockStorageStore: Record<string, any> = {};
-let mockLastError: { message: string } | null = null;
+let mock: ChromeMock;
+/** The chrome global for this test, including the tabs/windows/tabGroups stubs. */
+let mockChrome: any;
 
-// Mock global chrome object before tests run
-const mockChrome = {
-  runtime: {
-    get lastError() {
-      return mockLastError;
-    },
-    getURL: vi.fn((path: string) => `chrome-extension://twotab/${path}`),
-  },
-  tabs: {
-    create: vi.fn((props: { url: string; active?: boolean }) => Promise.resolve({ id: 100, ...props })),
-    discard: vi.fn((tabId: number) => Promise.resolve({ id: tabId, discarded: true })),
-    group: vi.fn((props: { tabIds: number[] }) => Promise.resolve(777)),
-    onUpdated: {
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-    },
-  },
-  tabGroups: {
-    update: vi.fn((groupId: number, props: { title?: string; color?: string }) => Promise.resolve({ id: groupId, ...props })),
-  },
-  windows: {
-    create: vi.fn((props: { url?: string | string[]; focused?: boolean }) => Promise.resolve({ id: 200, tabs: [{ id: 101, url: props.url }], ...props })),
-  },
-  storage: {
-    local: {
-      get: vi.fn((keys: string | string[] | null, callback?: (result: Record<string, any>) => void) => {
-        let result: Record<string, any> = {};
-        if (keys === null) {
-          result = JSON.parse(JSON.stringify(mockStorageStore));
-        } else if (typeof keys === 'string') {
-          if (mockStorageStore[keys] !== undefined) {
-            result[keys] = JSON.parse(JSON.stringify(mockStorageStore[keys]));
-          }
-        } else if (Array.isArray(keys)) {
-          keys.forEach((k) => {
-            if (mockStorageStore[k] !== undefined) {
-              result[k] = JSON.parse(JSON.stringify(mockStorageStore[k]));
-            }
-          });
-        }
-        if (callback) callback(result);
-        return Promise.resolve(result);
-      }),
-      set: vi.fn((data: Record<string, any>, callback?: () => void) => {
-        if (!mockLastError) {
-          Object.assign(mockStorageStore, JSON.parse(JSON.stringify(data)));
-        }
-        if (callback) callback();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: string | string[], callback?: () => void) => {
-        const keyList = Array.isArray(keys) ? keys : [keys];
-        keyList.forEach((k) => delete mockStorageStore[k]);
-        if (callback) callback();
-        return Promise.resolve();
-      }),
-      clear: vi.fn((callback?: () => void) => {
-        mockStorageStore = {};
-        if (callback) callback();
-        return Promise.resolve();
-      }),
-      getBytesInUse: vi.fn(() => Promise.resolve(1024)),
-    },
-  },
+/** Replaces the whole local storage area with `values`. */
+const seed = (values: Record<string, unknown>) => {
+  mock.local.reset();
+  mock.local.seed(values);
 };
+/** A deep copy of everything in local storage. */
+const db = (): Record<string, any> => mock.local.data;
 
-(globalThis as any).chrome = mockChrome;
+beforeEach(() => {
+  mock = installChromeMock({ extensionId: 'twotab' });
+  mockChrome = mock.chrome;
+  Object.assign(mockChrome, {
+    tabs: {
+      create: vi.fn((props: { url: string; active?: boolean }) => Promise.resolve({ id: 100, ...props })),
+      discard: vi.fn((tabId: number) => Promise.resolve({ id: tabId, discarded: true })),
+      group: vi.fn((_props: { tabIds: number[] }) => Promise.resolve(777)),
+      onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+    },
+    tabGroups: {
+      update: vi.fn((groupId: number, props: { title?: string; color?: string }) => Promise.resolve({ id: groupId, ...props })),
+    },
+    windows: {
+      create: vi.fn((props: { url?: string | string[]; focused?: boolean }) =>
+        Promise.resolve({ id: 200, tabs: [{ id: 101, url: props.url }], ...props })
+      ),
+    },
+  });
+});
 
 describe('TwoTab Storage Engine Reliability Unit Tests', () => {
-  beforeEach(() => {
-    mockStorageStore = {};
-    mockLastError = null;
-    vi.clearAllMocks();
-  });
-
   // ---------------------------------------------------------------------------
   // 1. StorageQueue Mutex & Concurrent Write Safety
   // ---------------------------------------------------------------------------
-  it('StorageQueue Mutex: executes concurrent writes sequentially without state loss', async () => {
-    const group1: TabGroup = { id: 101, date: '2026-08-11T00:00:00Z', name: 'Group 1', tabs: [{ title: 'Tab 1', url: 'https://example.com/1' }] };
-    const group2: TabGroup = { id: 102, date: '2026-08-11T00:00:00Z', name: 'Group 2', tabs: [{ title: 'Tab 2', url: 'https://example.com/2' }] };
-    const group3: TabGroup = { id: 103, date: '2026-08-11T00:00:00Z', name: 'Group 3', tabs: [{ title: 'Tab 3', url: 'https://example.com/3' }] };
+  it('StorageQueue Mutex: concurrent read-modify-write calls all survive', async () => {
+    seed({ tabGroups: [{ id: 100, date: '2026-08-11T00:00:00Z', name: 'Existing', tabs: [] }] });
+    const make = (id: number): TabGroup => ({ id, date: '2026-08-11T00:00:00Z', name: `Group ${id}`, tabs: [{ title: 'T', url: `https://example.com/${id}` }] });
 
-    // Fire 3 save operations concurrently without awaiting individually
-    const p1 = saveGroups([group1]);
-    const p2 = saveGroups([group1, group2]);
-    const p3 = saveGroups([group1, group2, group3]);
+    // Fired without awaiting in between: without the queue every transform
+    // would read the same initial list and only the last write would survive.
+    await Promise.all([
+      updateGroups((cur) => [...cur, make(101)]),
+      updateGroups((cur) => [...cur, make(102)]),
+      appendTabGroup(make(103)),
+      updateGroups((cur) => [...cur, make(104)]),
+      appendTabGroup(make(105)),
+    ]);
 
-    await Promise.all([p1, p2, p3]);
-
-    const finalGroups = await getGroups();
-    expect(finalGroups).toHaveLength(3);
-    expect(finalGroups.map(g => g.id)).toEqual([101, 102, 103]);
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([105, 103, 100, 101, 102, 104]);
   });
 
   // ---------------------------------------------------------------------------
   // 2. safeStorageSet Error Detection
   // ---------------------------------------------------------------------------
   it('safeStorageSet Error Handling: throws error when chrome.runtime.lastError occurs', async () => {
-    mockLastError = { message: 'QuotaExceededError: Storage quota exceeded' };
+    mock.local.failWritesWith = 'QuotaExceededError: Storage quota exceeded';
 
     const group: TabGroup = { id: 201, date: '2026-08-11T00:00:00Z', name: 'Test', tabs: [] };
 
@@ -173,16 +132,16 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   // ---------------------------------------------------------------------------
   it('Schema Migration: migrates v0 storage state to CURRENT_SCHEMA_VERSION preserving tab data', async () => {
     const legacyGroup: TabGroup = { id: 301, date: '2026-08-10T00:00:00Z', name: 'Legacy Group', tabs: [{ title: 'Tab', url: 'https://legacy.com' }] };
-    mockStorageStore = {
+    seed({
       tabGroups: [legacyGroup],
       // missing _schemaVersion
-    };
+    });
 
     await migrateIfNeeded();
 
-    expect(mockStorageStore._schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(mockStorageStore.tabGroups).toHaveLength(1);
-    expect(mockStorageStore.tabGroups[0].name).toBe('Legacy Group');
+    expect(db()._schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(db().tabGroups).toHaveLength(1);
+    expect(db().tabGroups[0].name).toBe('Legacy Group');
   });
 
   // ---------------------------------------------------------------------------
@@ -190,13 +149,16 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   // ---------------------------------------------------------------------------
   it('Import Hardening: rejects payloads larger than 50 MB', async () => {
     // Generate string larger than 50 MB
-    const hugePayload = 'a'.repeat(50 * 1024 * 1024 + 1);
+    seed({ tabGroups: [{ id: 1, date: '2026-08-11T00:00:00Z', tabs: [] }] });
+    const hugePayload = 'a'.repeat(MAX_JSON_IMPORT_BYTES + 1);
 
     const result = await importData(hugePayload);
     expect(result).toBe(false);
+    expect(mock.local.writeCount).toBe(0);
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([1]);
   });
 
-  it('Import Hardening: rejects files containing duplicate group IDs', async () => {
+  it('Import Hardening: replace mode (the default) rejects files containing duplicate group IDs', async () => {
     const duplicateIdImport = JSON.stringify({
       tabGroups: [
         { id: 401, date: '2026-08-11T00:00:00Z', name: 'Group A', tabs: [{ title: 'T1', url: 'https://a.com' }] },
@@ -220,8 +182,8 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
 
     const result = await importData(validImport);
     expect(result).toBe(true);
-    expect(mockStorageStore.tabGroups).toHaveLength(1);
-    expect(mockStorageStore.archivedGroups).toHaveLength(1);
+    expect(db().tabGroups).toHaveLength(1);
+    expect(db().archivedGroups).toHaveLength(1);
   });
 
   // ---------------------------------------------------------------------------
@@ -229,7 +191,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   // ---------------------------------------------------------------------------
   it('Clear All Data: snapshots the library into the rolling ring, then removes data keys and caches', async () => {
     const activeGroup: TabGroup = { id: 601, date: '2026-08-11T00:00:00Z', name: 'Active', tabs: [{ title: 'T1', url: 'https://active.com' }] };
-    mockStorageStore = {
+    seed({
       tabGroups: [activeGroup],
       archivedGroups: [],
       recentlyClosed: [{ id: 'c1', title: 'Closed', url: 'https://closed.com', timestamp: '2026-08-11' }],
@@ -238,27 +200,27 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
       twotab_link_health_cache: { 'https://active.com': { status: 'healthy' } },
       twotab_link_health_scan_state: { isScanning: false },
       _emergencyBackup: { timestamp: 1, data: {} },
-    };
+    });
 
     await clearAllData();
 
     // Data keys and derived caches are removed
-    expect(mockStorageStore.tabGroups).toBeUndefined();
-    expect(mockStorageStore.archivedGroups).toBeUndefined();
-    expect(mockStorageStore.recentlyClosed).toBeUndefined();
-    expect(mockStorageStore.twotab_semantic_scan_cache).toBeUndefined();
-    expect(mockStorageStore.twotab_link_health_cache).toBeUndefined();
-    expect(mockStorageStore.twotab_link_health_scan_state).toBeUndefined();
-    expect(mockStorageStore._emergencyBackup).toBeUndefined();
+    expect(db().tabGroups).toBeUndefined();
+    expect(db().archivedGroups).toBeUndefined();
+    expect(db().recentlyClosed).toBeUndefined();
+    expect(db().twotab_semantic_scan_cache).toBeUndefined();
+    expect(db().twotab_link_health_cache).toBeUndefined();
+    expect(db().twotab_link_health_scan_state).toBeUndefined();
+    expect(db()._emergencyBackup).toBeUndefined();
 
     // Preferences survive
-    expect(mockStorageStore.twotab_user_preferences.cardDensity).toBe('list');
+    expect(db().twotab_user_preferences.cardDensity).toBe('list');
 
     // The pre-clear library is restorable from the rolling ring
     const snapshots = await getRollingBackupSnapshots();
     expect(snapshots[0].data.tabGroups?.[0].id).toBe(601);
     expect(await restoreFromRollingBackup(snapshots[0].timestamp)).toBe(true);
-    expect(mockStorageStore.tabGroups[0].id).toBe(601);
+    expect(db().tabGroups[0].id).toBe(601);
   });
 
   it('Clear All Data: DERIVED_DATA_KEYS stay in sync with the modules that own those caches', async () => {
@@ -273,9 +235,9 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   // 6. Startup Health Check
   // ---------------------------------------------------------------------------
   it('Startup Health Check: verifies intact storage structure', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [{ id: 701, date: '2026-08-11', tabs: [{ title: 'A', url: 'https://a.com' }] }]
-    };
+    });
 
     const health = await runHealthCheck();
     expect(health.valid).toBe(true);
@@ -366,9 +328,9 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
       name: 'Temporary',
       tabs: [{ title: 'Temp', url: 'https://temp.com' }],
     };
-    mockStorageStore = {
+    seed({
       tabGroups: [group],
-    };
+    });
 
     const result = await restoreTabGroup(group, {
       protectPinnedTabs: true,
@@ -379,7 +341,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
 
     expect(result.count).toBe(1);
     expect(result.removed).toBe(true);
-    expect(mockStorageStore.tabGroups).toEqual([]);
+    expect(db().tabGroups).toEqual([]);
   });
 
   // ---------------------------------------------------------------------------
@@ -408,7 +370,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   // 10. Multi-Format Exporters
   // ---------------------------------------------------------------------------
   it('Multi-Format Export: generates valid Markdown outline with links', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 1,
@@ -421,7 +383,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
         },
       ],
       archivedGroups: [],
-    };
+    });
 
     const md = await exportAsMarkdown();
     expect(md).toContain('# TwoTab Saved Collections');
@@ -431,7 +393,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   });
 
   it('Multi-Format Export: generates OneTab-compatible plain text list', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 1,
@@ -451,7 +413,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
           ],
         },
       ],
-    };
+    });
 
     const txt = await exportAsPlainText();
     expect(txt).toContain('https://a.com | A');
@@ -460,7 +422,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   });
 
   it('Multi-Format Export: generates valid Netscape HTML Bookmarks and CSV', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 1,
@@ -469,7 +431,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
           tabs: [{ title: 'Figma', url: 'https://figma.com' }],
         },
       ],
-    };
+    });
 
     const html = await exportAsHtmlBookmarks();
     expect(html).toContain('<!DOCTYPE NETSCAPE-Bookmark-file-1>');
@@ -485,12 +447,12 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
   // 11. Multi-Source Importers (Merge vs Replace)
   // ---------------------------------------------------------------------------
   it('Import Engine: merges JSON backup without duplicate ID collisions', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         { id: 100, date: '2026-08-11', name: 'Existing Group', tabs: [{ title: 'E', url: 'https://e.com' }] },
       ],
       archivedGroups: [],
-    };
+    });
 
     const importPayload = JSON.stringify({
       tabGroups: [
@@ -500,14 +462,14 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
 
     const success = await importData(importPayload, 'merge');
     expect(success).toBe(true);
-    expect(mockStorageStore.tabGroups.length).toBe(2);
+    expect(db().tabGroups.length).toBe(2);
     // IDs should be unique
-    const ids = mockStorageStore.tabGroups.map((g: TabGroup) => g.id);
+    const ids = db().tabGroups.map((g: TabGroup) => g.id);
     expect(new Set(ids).size).toBe(2);
   });
 
   it('Import Engine: parses OneTab plain text and multi-group blocks', async () => {
-    mockStorageStore = { tabGroups: [] };
+    seed({ tabGroups: [] });
 
     const oneTabText = `
 https://site1.com | Site One
@@ -520,29 +482,29 @@ https://site3.com | Site Three
     expect(res.success).toBe(true);
     expect(res.importedGroupsCount).toBe(2);
     expect(res.importedTabsCount).toBe(3);
-    expect(mockStorageStore.tabGroups.length).toBe(2);
-    expect(mockStorageStore.tabGroups[0].tabs.length).toBe(2);
-    expect(mockStorageStore.tabGroups[1].tabs.length).toBe(1);
+    expect(db().tabGroups.length).toBe(2);
+    expect(db().tabGroups[0].tabs.length).toBe(2);
+    expect(db().tabGroups[1].tabs.length).toBe(1);
   });
 
   // ---------------------------------------------------------------------------
   // 12. Tab Group Operations & Mutations
   // ---------------------------------------------------------------------------
   it('Group Operations: deleteGroup removes matching group from storage', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         { id: 1, date: '2026-08-11', name: 'Group 1', tabs: [{ title: 'A', url: 'https://a.com' }] },
         { id: 2, date: '2026-08-11', name: 'Group 2', tabs: [{ title: 'B', url: 'https://b.com' }] },
       ],
-    };
+    });
 
     await deleteGroup(1);
-    expect(mockStorageStore.tabGroups.length).toBe(1);
-    expect(mockStorageStore.tabGroups[0].id).toBe(2);
+    expect(db().tabGroups.length).toBe(1);
+    expect(db().tabGroups[0].id).toBe(2);
   });
 
   it('Group Operations: deleteTabFromGroup removes specific tab and auto-deletes group when empty', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 1,
@@ -554,72 +516,72 @@ https://site3.com | Site Three
           ],
         },
       ],
-    };
+    });
 
     // Remove first tab -> group still has 1 tab
     await deleteTabFromGroup(1, 'https://a.com');
-    expect(mockStorageStore.tabGroups.length).toBe(1);
-    expect(mockStorageStore.tabGroups[0].tabs.length).toBe(1);
-    expect(mockStorageStore.tabGroups[0].tabs[0].url).toBe('https://b.com');
+    expect(db().tabGroups.length).toBe(1);
+    expect(db().tabGroups[0].tabs.length).toBe(1);
+    expect(db().tabGroups[0].tabs[0].url).toBe('https://b.com');
 
     // Remove last tab -> group itself is removed from storage
     await deleteTabFromGroup(1, 'https://b.com');
-    expect(mockStorageStore.tabGroups.length).toBe(0);
+    expect(db().tabGroups.length).toBe(0);
   });
 
   it('Group Operations: renameGroup updates group name with trimmed whitespace', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         { id: 1, date: '2026-08-11', name: 'Original Name', tabs: [{ title: 'A', url: 'https://a.com' }] },
       ],
-    };
+    });
 
     await renameGroup(1, '   New Renamed Group   ');
-    expect(mockStorageStore.tabGroups[0].name).toBe('New Renamed Group');
+    expect(db().tabGroups[0].name).toBe('New Renamed Group');
   });
 
   // ---------------------------------------------------------------------------
   // 13. Archiving & Lifecycle Engine
   // ---------------------------------------------------------------------------
   it('Archiving Engine: archiveGroup transfers group from active to archive', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         { id: 501, date: '2026-08-11', name: 'To Archive', tabs: [{ title: 'A', url: 'https://a.com' }] },
       ],
       archivedGroups: [],
-    };
+    });
 
     await archiveGroup(501);
-    expect(mockStorageStore.tabGroups.length).toBe(0);
-    expect(mockStorageStore.archivedGroups.length).toBe(1);
-    expect(mockStorageStore.archivedGroups[0].id).toBe(501);
+    expect(db().tabGroups.length).toBe(0);
+    expect(db().archivedGroups.length).toBe(1);
+    expect(db().archivedGroups[0].id).toBe(501);
   });
 
   it('Archiving Engine: unarchiveGroup transfers group from archive back to active', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [],
       archivedGroups: [
         { id: 502, date: '2026-08-11', name: 'Archived Group', tabs: [{ title: 'A', url: 'https://a.com' }] },
       ],
-    };
+    });
 
     await unarchiveGroup(502);
-    expect(mockStorageStore.archivedGroups.length).toBe(0);
-    expect(mockStorageStore.tabGroups.length).toBe(1);
-    expect(mockStorageStore.tabGroups[0].id).toBe(502);
+    expect(db().archivedGroups.length).toBe(0);
+    expect(db().tabGroups.length).toBe(1);
+    expect(db().tabGroups[0].id).toBe(502);
   });
 
   it('Archiving Engine: deleteArchivedGroup permanently removes group from archive', async () => {
-    mockStorageStore = {
+    seed({
       archivedGroups: [
         { id: 503, date: '2026-08-11', name: 'Archive 1', tabs: [{ title: 'A', url: 'https://a.com' }] },
         { id: 504, date: '2026-08-11', name: 'Archive 2', tabs: [{ title: 'B', url: 'https://b.com' }] },
       ],
-    };
+    });
 
     await deleteArchivedGroup(503);
-    expect(mockStorageStore.archivedGroups.length).toBe(1);
-    expect(mockStorageStore.archivedGroups[0].id).toBe(504);
+    expect(db().archivedGroups.length).toBe(1);
+    expect(db().archivedGroups[0].id).toBe(504);
   });
 
   // ---------------------------------------------------------------------------
@@ -630,7 +592,7 @@ https://site3.com | Site Three
       { id: 601, date: '2026-08-11', name: 'Group 1', tabs: [{ title: '1', url: 'https://1.com' }] },
       { id: 602, date: '2026-08-11', name: 'Group 2', tabs: [{ title: '2', url: 'https://2.com' }] },
     ];
-    mockStorageStore = { tabGroups: [...groups] };
+    seed({ tabGroups: [...groups] });
 
     const result = await restoreAllTabGroups(groups, {
       protectPinnedTabs: true,
@@ -642,7 +604,7 @@ https://site3.com | Site Three
     expect(result.groupsCount).toBe(2);
     expect(result.count).toBe(2);
     expect(result.removed).toBe(true);
-    expect(mockStorageStore.tabGroups).toEqual([]);
+    expect(db().tabGroups).toEqual([]);
     expect(mockChrome.windows.create).toHaveBeenCalledWith({
       url: ['https://1.com', 'https://2.com'],
       focused: true,
@@ -653,7 +615,7 @@ https://site3.com | Site Three
     const groups: TabGroup[] = [
       { id: 603, date: '2026-08-11', name: 'Group 3', tabs: [{ title: '3', url: 'https://3.com' }] },
     ];
-    mockStorageStore = { tabGroups: [...groups] };
+    seed({ tabGroups: [...groups] });
 
     const result = await restoreAllTabGroups(groups, {
       protectPinnedTabs: true,
@@ -665,59 +627,22 @@ https://site3.com | Site Three
     expect(result.groupsCount).toBe(1);
     expect(result.count).toBe(1);
     expect(result.removed).toBe(false);
-    expect(mockStorageStore.tabGroups.length).toBe(1);
+    expect(db().tabGroups.length).toBe(1);
     expect(mockChrome.tabs.create).toHaveBeenCalledWith({ url: 'https://3.com', active: false });
-  });
-
-  // ---------------------------------------------------------------------------
-  // 15. URL Sanitization & Domain Formatting Utilities
-  // ---------------------------------------------------------------------------
-  it('URL Utilities: getSafeDomain extracts clean domains and rejects invalid protocols', () => {
-    expect(getSafeDomain('https://github.com/nickravesh/TwoTab')).toBe('github.com');
-    expect(getSafeDomain('http://localhost:3000/dashboard')).toBe('localhost');
-    expect(getSafeDomain('https://sub.domain.example.co.uk/page?id=1')).toBe('sub.domain.example.co.uk');
-
-    // Should return null for non-http protocols or malformed inputs
-    expect(getSafeDomain('javascript:alert(1)')).toBeNull();
-    expect(getSafeDomain('data:text/html,<h1>Hello</h1>')).toBeNull();
-    expect(getSafeDomain('chrome-extension://xyz/popup.html')).toBeNull();
-    expect(getSafeDomain('')).toBeNull();
-  });
-
-  it('URL Utilities: formatDisplayUrl handles URI decoding and fallbacks cleanly', () => {
-    expect(formatDisplayUrl('https://example.com/search%20query')).toBe('https://example.com/search query');
-    expect(formatDisplayUrl('https://github.com/nickravesh')).toBe('https://github.com/nickravesh');
-    expect(formatDisplayUrl('')).toBe('');
-  });
-
-  it('URL Utilities: getRelativeTime formats elapsed time human-readably', () => {
-    const now = Date.now();
-    const tenSecAgo = new Date(now - 10 * 1000).toISOString();
-    const fiveMinAgo = new Date(now - 5 * 60 * 1000).toISOString();
-    const threeHoursAgo = new Date(now - 3 * 3600 * 1000).toISOString();
-    const yesterday = new Date(now - 25 * 3600 * 1000).toISOString();
-    const fiveDaysAgo = new Date(now - 5 * 24 * 3600 * 1000).toISOString();
-
-    expect(getRelativeTime(tenSecAgo)).toBe('just now');
-    expect(getRelativeTime(fiveMinAgo)).toBe('5m ago');
-    expect(getRelativeTime(threeHoursAgo)).toBe('3h ago');
-    expect(getRelativeTime(yesterday)).toBe('yesterday');
-    expect(getRelativeTime(fiveDaysAgo)).toBe('5d ago');
-    expect(getRelativeTime('')).toBe('N/A');
   });
 
   // ---------------------------------------------------------------------------
   // 16. Rolling Backups & Snapshots
   // ---------------------------------------------------------------------------
   it('Rolling Backups: creates snapshots, deduplicates unchanged data, trims to MAX_BACKUP_SNAPSHOTS, and restores successfully', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [{ id: 101, date: '2026-08-11', name: 'Snapshot Tab', tabs: [{ title: 'A', url: 'https://a.com' }] }],
       archivedGroups: [{ id: 201, date: '2026-08-11', name: 'Archived Tab', tabs: [] }],
       _backupSnapshots: Array.from({ length: MAX_BACKUP_SNAPSHOTS }, (_, i) => ({
         timestamp: (i + 1) * 1000,
         data: { tabGroups: [] },
       })),
-    };
+    });
 
     // 1. First backup with new data should succeed
     const createdFirst = await createRollingBackup();
@@ -736,17 +661,17 @@ https://site3.com | Site Three
     expect((await getRollingBackupSnapshots()).length).toBe(MAX_BACKUP_SNAPSHOTS);
 
     // 3. Restoring snapshots the current state first, so the restore is undoable
-    mockStorageStore.tabGroups = [{ id: 999, date: '2026-08-12', name: 'Newer', tabs: [{ title: 'B', url: 'https://b.com' }] }];
+    mock.local.seed({ tabGroups: [{ id: 999, date: '2026-08-12', name: 'Newer', tabs: [{ title: 'B', url: 'https://b.com' }] }] });
     const restored = await restoreFromRollingBackup(snapshots[0].timestamp);
     expect(restored).toBe(true);
-    expect(mockStorageStore.tabGroups.length).toBe(1);
-    expect(mockStorageStore.tabGroups[0].id).toBe(101);
+    expect(db().tabGroups.length).toBe(1);
+    expect(db().tabGroups[0].id).toBe(101);
     const after = await getRollingBackupSnapshots();
     expect(after[0].data.tabGroups?.[0].id).toBe(999);
   });
 
   it('Rolling Backups: force bypasses only the empty-library check', async () => {
-    mockStorageStore = { tabGroups: [], archivedGroups: [] };
+    seed({ tabGroups: [], archivedGroups: [] });
     expect(await createRollingBackup(false)).toBe(false);
     expect(await createRollingBackup(true)).toBe(true);
     expect((await getRollingBackupSnapshots()).length).toBe(1);
@@ -756,17 +681,17 @@ https://site3.com | Site Three
   // 17. Recently Closed History Management
   // ---------------------------------------------------------------------------
   it('Recently Closed: removeRecentlyClosedItem and clearRecentlyClosedItems manage history', async () => {
-    mockStorageStore = {
+    seed({
       recentlyClosed: [
         { id: 'close_1', title: 'T1', url: 'https://1.com', timestamp: '2026-08-11' },
         { id: 'close_2', title: 'T2', url: 'https://2.com', timestamp: '2026-08-11' },
       ],
-    };
+    });
 
     // Remove single closed item
     await removeRecentlyClosedItem('close_1');
-    expect(mockStorageStore.recentlyClosed.length).toBe(1);
-    expect(mockStorageStore.recentlyClosed[0].id).toBe('close_2');
+    expect(db().recentlyClosed.length).toBe(1);
+    expect(db().recentlyClosed[0].id).toBe('close_2');
 
     // Clear all closed history
     await clearRecentlyClosedItems();
@@ -778,7 +703,7 @@ https://site3.com | Site Three
   // 18. Import Edge Cases (Markdown links & Replace mode)
   // ---------------------------------------------------------------------------
   it('Import Engine: parses markdown links format [Title](URL) in text import', async () => {
-    mockStorageStore = { tabGroups: [] };
+    seed({ tabGroups: [] });
 
     const mdText = `
 - [GitHub](https://github.com)
@@ -788,15 +713,15 @@ https://site3.com | Site Three
     const res = await importOneTabOrPlainText(mdText, 'merge');
     expect(res.success).toBe(true);
     expect(res.importedTabsCount).toBe(2);
-    expect(mockStorageStore.tabGroups[0].tabs[0].title).toBe('GitHub');
-    expect(mockStorageStore.tabGroups[0].tabs[0].url).toBe('https://github.com');
+    expect(db().tabGroups[0].tabs[0].title).toBe('GitHub');
+    expect(db().tabGroups[0].tabs[0].url).toBe('https://github.com');
   });
 
   it('Import Engine: replace mode wipes existing data and installs imported state', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [{ id: 99, date: '2026-08-11', name: 'Old Group', tabs: [{ title: 'Old', url: 'https://old.com' }] }],
       archivedGroups: [{ id: 98, date: '2026-08-11', name: 'Old Archive', tabs: [] }],
-    };
+    });
 
     const payload = JSON.stringify({
       tabGroups: [{ id: 1, date: '2026-08-11', name: 'New Group', tabs: [{ title: 'New', url: 'https://new.com' }] }],
@@ -805,9 +730,9 @@ https://site3.com | Site Three
 
     const success = await importData(payload, 'replace');
     expect(success).toBe(true);
-    expect(mockStorageStore.tabGroups.length).toBe(1);
-    expect(mockStorageStore.tabGroups[0].id).toBe(1);
-    expect(mockStorageStore.archivedGroups.length).toBe(0);
+    expect(db().tabGroups.length).toBe(1);
+    expect(db().tabGroups[0].id).toBe(1);
+    expect(db().archivedGroups.length).toBe(0);
   });
 
   // ---------------------------------------------------------------------------
@@ -815,36 +740,61 @@ https://site3.com | Site Three
   // ---------------------------------------------------------------------------
   it('safeStorageSet: writes data safely into storage engine', async () => {
     await safeStorageSet({ customKey: 'hello_twotab' });
-    expect(mockStorageStore.customKey).toBe('hello_twotab');
+    expect(db().customKey).toBe('hello_twotab');
   });
 
   // ---------------------------------------------------------------------------
   // 20. Clipboard Safe Engine
   // ---------------------------------------------------------------------------
-  it('copyToClipboardSafe: handles empty text and copies with navigator.clipboard or fallback', async () => {
-    const emptyResult = await copyToClipboardSafe('');
-    expect(emptyResult).toBe(false);
-
-    // Mock navigator.clipboard
-    const mockWriteText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        writeText: mockWriteText,
-      },
-      configurable: true,
-      writable: true,
+  describe('copyToClipboardSafe', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete (document as any).execCommand;
     });
 
-    const success = await copyToClipboardSafe('https://example.com');
-    expect(success).toBe(true);
-    expect(mockWriteText).toHaveBeenCalledWith('https://example.com');
+    it('returns false for empty or missing text', async () => {
+      expect(await copyToClipboardSafe('')).toBe(false);
+      expect(await copyToClipboardSafe(null as any)).toBe(false);
+      expect(await copyToClipboardSafe(undefined as any)).toBe(false);
+    });
+
+    it('copies with navigator.clipboard when available', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+
+      expect(await copyToClipboardSafe('https://example.com')).toBe(true);
+      expect(writeText).toHaveBeenCalledWith('https://example.com');
+    });
+
+    it('falls back to a hidden textarea and execCommand when navigator.clipboard rejects', async () => {
+      const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+      vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue({ writeText } as unknown as Clipboard);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let copied: string | null = null;
+      (document as any).execCommand = vi.fn((command: string) => {
+        copied = command === 'copy' ? (document.activeElement as HTMLTextAreaElement | null)?.value ?? null : null;
+        return true;
+      });
+
+      expect(await copyToClipboardSafe('fallback text')).toBe(true);
+      expect(copied).toBe('fallback text');
+      // The temporary textarea is removed again
+      expect(document.querySelectorAll('textarea')).toHaveLength(0);
+    });
+
+    it('reports failure when the execCommand fallback fails', async () => {
+      vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard);
+      (document as any).execCommand = vi.fn(() => false);
+
+      expect(await copyToClipboardSafe('text')).toBe(false);
+    });
   });
 
   // ---------------------------------------------------------------------------
   // 21. Inspector Tab Group Operations (Reorder, Batch Delete, Add, Color, Extract)
   // ---------------------------------------------------------------------------
   it('reorderTabsInGroup: reorders tabs within a group accurately', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 801,
@@ -857,14 +807,14 @@ https://site3.com | Site Three
           ],
         },
       ],
-    };
+    });
 
     await reorderTabsInGroup(801, 0, 2);
-    expect(mockStorageStore.tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['Tab 1', 'Tab 2', 'Tab 0']);
+    expect(db().tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['Tab 1', 'Tab 2', 'Tab 0']);
   });
 
   it('deleteMultipleTabsFromGroup: deletes selected tabs by index and cleans empty groups', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 802,
@@ -877,19 +827,19 @@ https://site3.com | Site Three
           ],
         },
       ],
-    };
+    });
 
     await deleteMultipleTabsFromGroup(802, [0, 2]);
-    expect(mockStorageStore.tabGroups[0].tabs.length).toBe(1);
-    expect(mockStorageStore.tabGroups[0].tabs[0].title).toBe('Tab B');
+    expect(db().tabGroups[0].tabs.length).toBe(1);
+    expect(db().tabGroups[0].tabs[0].title).toBe('Tab B');
 
     // Deleting the last tab removes the group
     await deleteMultipleTabsFromGroup(802, [0]);
-    expect(mockStorageStore.tabGroups.length).toBe(0);
+    expect(db().tabGroups.length).toBe(0);
   });
 
   it('addTabToGroup: appends new tab safely', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 803,
@@ -898,15 +848,15 @@ https://site3.com | Site Three
           tabs: [{ title: 'Existing', url: 'https://existing.com' }],
         },
       ],
-    };
+    });
 
     await addTabToGroup(803, { title: 'New Tab', url: 'https://newtab.com' });
-    expect(mockStorageStore.tabGroups[0].tabs.length).toBe(2);
-    expect(mockStorageStore.tabGroups[0].tabs[1].url).toBe('https://newtab.com');
+    expect(db().tabGroups[0].tabs.length).toBe(2);
+    expect(db().tabGroups[0].tabs[1].url).toBe('https://newtab.com');
   });
 
   it('setGroupColor: updates group color accent', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 804,
@@ -915,14 +865,14 @@ https://site3.com | Site Three
           tabs: [{ title: 'Tab', url: 'https://tab.com' }],
         },
       ],
-    };
+    });
 
     await setGroupColor(804, 'purple');
-    expect(mockStorageStore.tabGroups[0].color).toBe('purple');
+    expect(db().tabGroups[0].color).toBe('purple');
   });
 
   it('extractTabsToNewGroup: splits selected tabs into a new group atomically', async () => {
-    mockStorageStore = {
+    seed({
       tabGroups: [
         {
           id: 805,
@@ -936,17 +886,17 @@ https://site3.com | Site Three
           ],
         },
       ],
-    };
+    });
 
     const newId = await extractTabsToNewGroup(805, [0, 2], 'Extracted Project');
     expect(newId).toBeTruthy();
-    expect(mockStorageStore.tabGroups.length).toBe(2);
-    expect(mockStorageStore.tabGroups[0].name).toBe('Extracted Project');
-    expect(mockStorageStore.tabGroups[0].tabs.length).toBe(2);
-    expect(mockStorageStore.tabGroups[0].color).toBe('cyan');
+    expect(db().tabGroups.length).toBe(2);
+    expect(db().tabGroups[0].name).toBe('Extracted Project');
+    expect(db().tabGroups[0].tabs.length).toBe(2);
+    expect(db().tabGroups[0].color).toBe('cyan');
     // Source group has 1 tab left
-    expect(mockStorageStore.tabGroups[1].tabs.length).toBe(1);
-    expect(mockStorageStore.tabGroups[1].tabs[0].title).toBe('Tab 2');
+    expect(db().tabGroups[1].tabs.length).toBe(1);
+    expect(db().tabGroups[1].tabs[0].title).toBe('Tab 2');
   });
 
   it('exportSingleGroup formats markdown and plaintext correctly', () => {
@@ -975,9 +925,15 @@ https://site3.com | Site Three
       expect(getSafeDomain('http://sub.domain.example.co.uk:8080/path')).toBe('sub.domain.example.co.uk');
       expect(getSafeDomain('https://192.168.1.1/dashboard')).toBe('192.168.1.1');
       expect(getSafeDomain('https://localhost:3000')).toBe('localhost');
+      expect(getSafeDomain('https://github.com/nickravesh/TwoTab')).toBe('github.com');
 
       // Invalid or non-web protocols return null
       expect(getSafeDomain('about:blank')).toBeNull();
+      expect(getSafeDomain('javascript:alert(1)')).toBeNull();
+      expect(getSafeDomain('data:text/html,<h1>Hello</h1>')).toBeNull();
+      expect(getSafeDomain('chrome-extension://xyz/popup.html')).toBeNull();
+      expect(getSafeDomain('chrome://settings')).toBeNull();
+      expect(getSafeDomain('edge://flags')).toBeNull();
       expect(getSafeDomain('javascript:void(0)')).toBeNull();
       expect(getSafeDomain('')).toBeNull();
       expect(getSafeDomain('invalid-url-string')).toBeNull();
@@ -986,24 +942,59 @@ https://site3.com | Site Three
     it('formatDisplayUrl: handles URI decoding and fallbacks cleanly', () => {
       expect(formatDisplayUrl('https://example.com/hello%20world')).toBe('https://example.com/hello world');
       expect(formatDisplayUrl('https://example.com/path?q=1')).toBe('https://example.com/path?q=1');
+      // Malformed escapes are returned unchanged
+      expect(formatDisplayUrl('https://example.com/100%')).toBe('https://example.com/100%');
       expect(formatDisplayUrl('')).toBe('');
     });
 
-    it('getRelativeTime: formats relative intervals accurately', () => {
-      const now = new Date();
-      expect(getRelativeTime(now.toISOString())).toBe('just now');
+    describe('getRelativeTime', () => {
+      // Pinned "now": 2026-08-20T12:00:00Z
+      const NOW = Date.UTC(2026, 7, 20, 12, 0, 0);
+      const SEC = 1000;
+      const MIN = 60 * SEC;
+      const HOUR = 60 * MIN;
+      const DAY = 24 * HOUR;
 
-      const fiveMinutesAgo = new Date(now.getTime() - 5 * 60 * 1000);
-      expect(getRelativeTime(fiveMinutesAgo.toISOString())).toBe('5m ago');
+      beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(NOW);
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
 
-      const twoHoursAgo = new Date(now.getTime() - 2 * 60 * 60 * 1000);
-      expect(getRelativeTime(twoHoursAgo.toISOString())).toBe('2h ago');
+      it('formats ISO strings relative to now', () => {
+        expect(getRelativeTime(new Date(NOW).toISOString())).toBe('just now');
+        expect(getRelativeTime(new Date(NOW - 10 * SEC).toISOString())).toBe('just now');
+        expect(getRelativeTime(new Date(NOW - 59 * SEC).toISOString())).toBe('just now');
+        expect(getRelativeTime(new Date(NOW - 60 * SEC).toISOString())).toBe('1m ago');
+        expect(getRelativeTime(new Date(NOW - 5 * MIN).toISOString())).toBe('5m ago');
+        expect(getRelativeTime(new Date(NOW - 2 * HOUR).toISOString())).toBe('2h ago');
+        expect(getRelativeTime(new Date(NOW - 23 * HOUR).toISOString())).toBe('23h ago');
+        expect(getRelativeTime(new Date(NOW - 25 * HOUR).toISOString())).toBe('yesterday');
+        expect(getRelativeTime(new Date(NOW - 4 * DAY).toISOString())).toBe('4d ago');
+        expect(getRelativeTime(new Date(NOW - 6 * DAY).toISOString())).toBe('6d ago');
+      });
 
-      const yesterday = new Date(now.getTime() - 26 * 60 * 60 * 1000);
-      expect(getRelativeTime(yesterday.toISOString())).toBe('yesterday');
+      it('formats dates a week or more ago as a short calendar date', () => {
+        const distant = NOW - 15 * DAY;
+        const expected = new Date(distant).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        expect(getRelativeTime(distant)).toBe(expected);
+        expect(getRelativeTime(NOW - 7 * DAY)).not.toMatch(/ago$/);
+      });
 
-      const fourDaysAgo = new Date(now.getTime() - 4 * 24 * 60 * 60 * 1000);
-      expect(getRelativeTime(fourDaysAgo.toISOString())).toBe('4d ago');
+      it('accepts millisecond and second timestamps, as numbers or strings', () => {
+        expect(getRelativeTime(NOW - 3 * HOUR)).toBe('3h ago');
+        expect(getRelativeTime(Math.floor((NOW - 3 * HOUR) / 1000))).toBe('3h ago');
+        expect(getRelativeTime(String(NOW - 5 * MIN))).toBe('5m ago');
+        expect(getRelativeTime(String(Math.floor((NOW - 5 * MIN) / 1000)))).toBe('5m ago');
+      });
+
+      it('treats future dates as just now and handles missing or invalid input', () => {
+        expect(getRelativeTime(NOW + 5 * MIN)).toBe('just now');
+        expect(getRelativeTime('')).toBe('N/A');
+        expect(getRelativeTime('not-a-valid-date')).toBe('Unknown');
+      });
     });
   });
 
@@ -1039,7 +1030,7 @@ https://site3.com | Site Three
 
   describe('Inspector Storage Operations Edge Cases', () => {
     it('reorderTabsInGroup: ignores invalid or out-of-bound indices safely', async () => {
-      mockStorageStore = {
+      seed({
         tabGroups: [
           {
             id: 880,
@@ -1050,14 +1041,14 @@ https://site3.com | Site Three
             ],
           },
         ],
-      };
+      });
 
       await reorderTabsInGroup(880, -1, 5);
-      expect(mockStorageStore.tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['T1', 'T2']);
+      expect(db().tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['T1', 'T2']);
     });
 
     it('addTabToGroup: rejects empty or whitespace-only URLs without throwing', async () => {
-      mockStorageStore = {
+      seed({
         tabGroups: [
           {
             id: 881,
@@ -1065,14 +1056,14 @@ https://site3.com | Site Three
             tabs: [{ title: 'T1', url: 'https://1.com' }],
           },
         ],
-      };
+      });
 
       await addTabToGroup(881, { title: 'Empty', url: '   ' });
-      expect(mockStorageStore.tabGroups[0].tabs.length).toBe(1);
+      expect(db().tabGroups[0].tabs.length).toBe(1);
     });
 
     it('setGroupColor: clears group color when undefined is passed', async () => {
-      mockStorageStore = {
+      seed({
         tabGroups: [
           {
             id: 882,
@@ -1081,14 +1072,14 @@ https://site3.com | Site Three
             tabs: [{ title: 'T1', url: 'https://1.com' }],
           },
         ],
-      };
+      });
 
       await setGroupColor(882, undefined);
-      expect(mockStorageStore.tabGroups[0].color).toBeUndefined();
+      expect(db().tabGroups[0].color).toBeUndefined();
     });
 
     it('extractTabsToNewGroup: returns null when passed empty indices or non-existent group', async () => {
-      mockStorageStore = {
+      seed({
         tabGroups: [
           {
             id: 883,
@@ -1096,11 +1087,11 @@ https://site3.com | Site Three
             tabs: [{ title: 'T1', url: 'https://1.com' }],
           },
         ],
-      };
+      });
 
       const result1 = await extractTabsToNewGroup(883, []);
       expect(result1).toBeNull();
-      expect(mockStorageStore.tabGroups.length).toBe(1);
+      expect(db().tabGroups.length).toBe(1);
 
       const result2 = await extractTabsToNewGroup(99999, [0]);
       expect(result2).toBeNull();
@@ -1111,10 +1102,6 @@ https://site3.com | Site Three
   // 17. Tab Restoration Engine & Dormant Tab Auto-Wake Pipeline
   // ---------------------------------------------------------------------------
   describe('Tab Restoration Engine & Dormant Tab Auto-Wake Pipeline', () => {
-    beforeEach(() => {
-      vi.clearAllMocks();
-    });
-
     it('Dormant URL Helpers: correctly encodes and unwraps dormant tab URLs and titles', () => {
       const rawUrl = 'https://github.com/nickravesh/TwoTab?ref=search';
       const title = 'TwoTab: GitHub Repository';
@@ -1281,12 +1268,12 @@ https://site3.com | Site Three
     });
 
     it('Restoration: restoreAllTabGroups restores multiple groups and cleans storage when remove is configured', async () => {
-      mockStorageStore.tabGroups = [
+      mock.local.seed({ tabGroups: [
         { id: 1, date: '2026-08-18', name: 'G1', tabs: [{ title: 'T1', url: 'https://1.com' }] },
         { id: 2, date: '2026-08-18', name: 'G2', tabs: [{ title: 'T2', url: 'https://2.com' }] },
-      ];
+      ] });
 
-      const groups: TabGroup[] = mockStorageStore.tabGroups;
+      const groups: TabGroup[] = mock.local.tabGroups;
 
       const result = await restoreAllTabGroups(groups, {
         protectPinnedTabs: true,
@@ -1303,18 +1290,18 @@ https://site3.com | Site Three
         url: ['https://1.com', 'https://2.com'],
         focused: true,
       });
-      expect(mockStorageStore.tabGroups).toEqual([]);
+      expect(db().tabGroups).toEqual([]);
     });
 
     it('Restoration: restoreAllTabGroups preserves non-restored groups when restoring a subset with remove behavior', async () => {
-      mockStorageStore.tabGroups = [
+      mock.local.seed({ tabGroups: [
         { id: 101, date: '2026-08-18', name: 'Group 1', tabs: [{ title: 'T1', url: 'https://site1.com' }] },
         { id: 102, date: '2026-08-18', name: 'Group 2', tabs: [{ title: 'T2', url: 'https://site2.com' }] },
         { id: 103, date: '2026-08-18', name: 'Group 3', tabs: [{ title: 'T3', url: 'https://site3.com' }] },
-      ];
+      ] });
 
       // Restore only Group 1 and Group 3
-      const toRestore: TabGroup[] = [mockStorageStore.tabGroups[0], mockStorageStore.tabGroups[2]];
+      const toRestore: TabGroup[] = [db().tabGroups[0], db().tabGroups[2]];
 
       const result = await restoreAllTabGroups(toRestore, {
         protectPinnedTabs: true,
@@ -1328,14 +1315,14 @@ https://site3.com | Site Three
       expect(result.groupsCount).toBe(2);
       expect(result.removed).toBe(true);
       // Group 2 MUST still exist and not be wiped!
-      expect(mockStorageStore.tabGroups).toHaveLength(1);
-      expect(mockStorageStore.tabGroups[0].id).toBe(102);
+      expect(db().tabGroups).toHaveLength(1);
+      expect(db().tabGroups[0].id).toBe(102);
     });
 
     it('appendTabGroup: prepends group safely via mutex queue', async () => {
-      mockStorageStore.tabGroups = [
+      mock.local.seed({ tabGroups: [
         { id: 1, date: '2026-08-18', name: 'Old Group', tabs: [{ title: 'T1', url: 'https://old.com' }] },
-      ];
+      ] });
 
       const newGroup: TabGroup = {
         id: 2,
@@ -1345,15 +1332,15 @@ https://site3.com | Site Three
       };
 
       await appendTabGroup(newGroup);
-      expect(mockStorageStore.tabGroups).toHaveLength(2);
-      expect(mockStorageStore.tabGroups[0].id).toBe(2);
-      expect(mockStorageStore.tabGroups[1].id).toBe(1);
+      expect(db().tabGroups).toHaveLength(2);
+      expect(db().tabGroups[0].id).toBe(2);
+      expect(db().tabGroups[1].id).toBe(1);
     });
 
-    it('addRecentlyClosedItem: adds item to recentlyClosed and respects limit', async () => {
-      mockStorageStore.recentlyClosed = [
+    it('addRecentlyClosedItem: prepends the item to recentlyClosed', async () => {
+      mock.local.seed({ recentlyClosed: [
         { id: 'c1', title: 'Site 1', url: 'https://site1.com', timestamp: '2026-08-18' },
-      ];
+      ] });
 
       await addRecentlyClosedItem({
         id: 'c2',
@@ -1362,30 +1349,32 @@ https://site3.com | Site Three
         timestamp: '2026-08-19',
       });
 
-      expect(mockStorageStore.recentlyClosed).toHaveLength(2);
-      expect(mockStorageStore.recentlyClosed[0].id).toBe('c2');
-      expect(mockStorageStore.recentlyClosed[1].id).toBe('c1');
+      expect(db().recentlyClosed).toHaveLength(2);
+      expect(db().recentlyClosed[0].id).toBe('c2');
+      expect(db().recentlyClosed[1].id).toBe('c1');
     });
 
     it('unwrapDormantUrl: preserves encoded query parameters without double decoding', () => {
       const complexUrl = 'https://example.com/search?q=foo%2Bbar&page=1';
-      const dormantUrl = `chrome-extension://twotab/dormant.html?url=${encodeURIComponent(complexUrl)}&title=Search`;
+      const dormantUrl = `chrome-extension://twotab/dormant.html?url=${encodeURIComponent(complexUrl)}&title=${encodeURIComponent('Search results')}`;
 
       const unwrapped = unwrapDormantUrl(dormantUrl);
       expect(unwrapped).toBe(complexUrl);
 
-      // Title unwrap
-      const unwrappedTitle = unwrapDormantTitle('Search', dormantUrl);
-      expect(unwrappedTitle).toBe('Search');
+      // The title embedded in the dormant URL wins over the placeholder page title
+      expect(unwrapDormantTitle('Opening…', dormantUrl)).toBe('Search results');
+      // Without an embedded title the given title is kept
+      const noTitle = `chrome-extension://twotab/dormant.html?url=${encodeURIComponent(complexUrl)}&title=`;
+      expect(unwrapDormantTitle('Opening…', noTitle)).toBe('Opening…');
     });
 
     it('runHealthCheck: detects invalid tab structures and corrupted recentlyClosed items', async () => {
-      mockStorageStore.tabGroups = [
+      mock.local.seed({ tabGroups: [
         { id: 1, tabs: [{ title: 'Bad Tab', url: 12345 }] }, // invalid URL type
-      ];
-      mockStorageStore.recentlyClosed = [
+      ] });
+      mock.local.seed({ recentlyClosed: [
         { id: 999, url: null }, // invalid item
-      ];
+      ] });
 
       const health = await runHealthCheck();
       expect(health.valid).toBe(false);
@@ -1393,34 +1382,6 @@ https://site3.com | Site Three
       expect(health.errors.some((e) => e.includes('recentlyClosed[0]'))).toBe(true);
     });
 
-    it('copyToClipboardSafe: handles empty text and invalid inputs safely', async () => {
-      expect(await copyToClipboardSafe('')).toBe(false);
-      expect(await copyToClipboardSafe(null as any)).toBe(false);
-      expect(await copyToClipboardSafe(undefined as any)).toBe(false);
-    });
-
-    it('getRelativeTime: handles timestamps, unix numbers, distant dates, and returns Unknown for invalid dates', () => {
-      const now = Date.now();
-      // Seconds
-      expect(getRelativeTime(now)).toBe('just now');
-      // Minutes
-      expect(getRelativeTime(now - 5 * 60 * 1000)).toBe('5m ago');
-      // Hours
-      expect(getRelativeTime(now - 3 * 3600 * 1000)).toBe('3h ago');
-      // Yesterday
-      expect(getRelativeTime(now - 25 * 3600 * 1000)).toBe('yesterday');
-      // Days (3 days ago)
-      expect(getRelativeTime(now - 3 * 86400 * 1000)).toBe('3d ago');
-      // Distant date (> 10 days ago)
-      const distant = new Date(now - 15 * 86400 * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-      expect(getRelativeTime(now - 15 * 86400 * 1000)).toBe(distant);
-      // Unix timestamp in seconds (10 digits)
-      expect(getRelativeTime(Math.floor(now / 1000))).toBe('just now');
-      // Number as string
-      expect(getRelativeTime(String(now))).toBe('just now');
-      // Invalid date string
-      expect(getRelativeTime('not-a-valid-date')).toBe('Unknown');
-    });
   });
 });
 
@@ -1449,77 +1410,75 @@ describe('Storage integrity guarantees', () => {
   });
 
   beforeEach(() => {
-    mockStorageStore = { tabGroups: [active()], archivedGroups: [archived()] };
-    mockLastError = null;
-    vi.clearAllMocks();
+    seed({ tabGroups: [active()], archivedGroups: [archived()] });
   });
 
   describe('edits apply to archived groups too', () => {
     it('renameGroup and setGroupColor update an archived group', async () => {
       await renameGroup(2, '  Renamed  ');
       await setGroupColor(2, 'red');
-      expect(mockStorageStore.archivedGroups[0]).toMatchObject({ name: 'Renamed', color: 'red' });
-      expect(mockStorageStore.tabGroups[0].name).toBe('Active');
+      expect(db().archivedGroups[0]).toMatchObject({ name: 'Renamed', color: 'red' });
+      expect(db().tabGroups[0].name).toBe('Active');
     });
 
     it('renameGroup ignores blank names', async () => {
       await renameGroup(1, '   ');
-      expect(mockStorageStore.tabGroups[0].name).toBe('Active');
+      expect(db().tabGroups[0].name).toBe('Active');
     });
 
     it('reorder, add, batch delete and setGroupTabs work on archived groups', async () => {
       await reorderTabsInGroup(2, 0, 1);
-      expect(mockStorageStore.archivedGroups[0].tabs.map((t: any) => t.title)).toEqual(['D', 'C']);
+      expect(db().archivedGroups[0].tabs.map((t: any) => t.title)).toEqual(['D', 'C']);
       await addTabToGroup(2, { title: '', url: ' https://e.com ' });
-      expect(mockStorageStore.archivedGroups[0].tabs[2]).toEqual({ title: 'https://e.com', url: 'https://e.com' });
+      expect(db().archivedGroups[0].tabs[2]).toEqual({ title: 'https://e.com', url: 'https://e.com' });
       await deleteMultipleTabsFromGroup(2, [0]);
-      expect(mockStorageStore.archivedGroups[0].tabs.map((t: any) => t.title)).toEqual(['C', 'https://e.com']);
+      expect(db().archivedGroups[0].tabs.map((t: any) => t.title)).toEqual(['C', 'https://e.com']);
       await setGroupTabs(2, [{ title: 'Z', url: 'https://z.com' }]);
-      expect(mockStorageStore.archivedGroups[0].tabs).toEqual([{ title: 'Z', url: 'https://z.com' }]);
+      expect(db().archivedGroups[0].tabs).toEqual([{ title: 'Z', url: 'https://z.com' }]);
     });
 
     it('extractTabsToNewGroup keeps the new group in the archive', async () => {
       const newId = await extractTabsToNewGroup(2, [1]);
       expect(newId).not.toBeNull();
-      expect(mockStorageStore.archivedGroups.map((g: any) => g.id)).toEqual([newId, 2]);
-      expect(mockStorageStore.archivedGroups[0].tabs).toEqual([{ title: 'D', url: 'https://d.com' }]);
-      expect(mockStorageStore.tabGroups).toHaveLength(1);
+      expect(db().archivedGroups.map((g: any) => g.id)).toEqual([newId, 2]);
+      expect(db().archivedGroups[0].tabs).toEqual([{ title: 'D', url: 'https://d.com' }]);
+      expect(db().tabGroups).toHaveLength(1);
     });
 
     it('deleting the last tab of an archived group removes the group', async () => {
       await deleteMultipleTabsFromGroup(2, [0, 1]);
-      expect(mockStorageStore.archivedGroups).toEqual([]);
+      expect(db().archivedGroups).toEqual([]);
     });
   });
 
   describe('deleteTabFromGroup', () => {
     it('removes only one tab when several share a URL', async () => {
       await deleteTabFromGroup(1, 'https://a.com');
-      expect(mockStorageStore.tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['A again', 'B']);
+      expect(db().tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['A again', 'B']);
     });
 
     it('prefers the exact index when it matches the URL', async () => {
       await deleteTabFromGroup(1, 'https://a.com', 1);
-      expect(mockStorageStore.tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['A', 'B']);
+      expect(db().tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['A', 'B']);
     });
 
     it('falls back to the first match when the index is stale', async () => {
       await deleteTabFromGroup(1, 'https://b.com', 0);
-      expect(mockStorageStore.tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['A', 'A again']);
+      expect(db().tabGroups[0].tabs.map((t: any) => t.title)).toEqual(['A', 'A again']);
     });
   });
 
   describe('group removal and ids', () => {
     it('deleteGroupFromAnyList removes archived groups', async () => {
       expect(await deleteGroupFromAnyList(2)).toBe(true);
-      expect(mockStorageStore.archivedGroups).toEqual([]);
+      expect(db().archivedGroups).toEqual([]);
       expect(await deleteGroupFromAnyList(42)).toBe(false);
     });
 
     it('restoreTabGroup with "remove" deletes an archived group', async () => {
       const res = await restoreTabGroup(archived(), { ...DEFAULT_USER_PREFERENCES, restoreBehavior: 'remove' });
       expect(res).toEqual({ count: 2, removed: true });
-      expect(mockStorageStore.archivedGroups).toEqual([]);
+      expect(db().archivedGroups).toEqual([]);
     });
 
     it('restoreTabGroup honours per-call overrides', async () => {
@@ -1535,7 +1494,7 @@ describe('Storage integrity guarantees', () => {
     it('appendTabGroup re-keys a colliding id', async () => {
       const stored = await appendTabGroup({ id: 2, date: '2026-08-12', tabs: [{ title: 'N', url: 'https://n.com' }] });
       expect(stored.id).toBe(3);
-      expect(mockStorageStore.tabGroups[0].id).toBe(3);
+      expect(db().tabGroups[0].id).toBe(3);
     });
 
     it('generateUniqueGroupId skips taken ids', () => {
@@ -1545,34 +1504,32 @@ describe('Storage integrity guarantees', () => {
 
     it('updateGroups reads inside the queue and skips writes when the transform returns null', async () => {
       await updateGroups((current) => [...current, { id: 9, date: '2026-08-12', tabs: [] }]);
-      expect(mockStorageStore.tabGroups.map((g: any) => g.id)).toEqual([1, 9]);
-      mockChrome.storage.local.set.mockClear();
-      await updateGroups(() => null);
-      expect(mockChrome.storage.local.set).not.toHaveBeenCalled();
+      expect(db().tabGroups.map((g: any) => g.id)).toEqual([1, 9]);
+      const writesBefore = mock.local.writeCount;
+      expect(await updateGroups(() => null)).toBeNull();
+      expect(mock.local.writeCount).toBe(writesBefore);
     });
   });
 
   describe('cross-context locking', () => {
     it('runs queued operations under the shared Web Lock when navigator.locks exists', async () => {
       const request = vi.fn((_name: string, cb: () => Promise<unknown>) => cb());
-      const nav = globalThis.navigator as any;
-      const original = nav.locks;
-      Object.defineProperty(nav, 'locks', { value: { request }, configurable: true });
+      const spy = vi.spyOn(navigator, 'locks', 'get').mockReturnValue({ request } as unknown as LockManager);
       try {
         await renameGroup(1, 'Locked');
         expect(request).toHaveBeenCalledWith('twotab-storage-write', expect.any(Function));
-        expect(mockStorageStore.tabGroups[0].name).toBe('Locked');
+        expect(db().tabGroups[0].name).toBe('Locked');
       } finally {
-        Object.defineProperty(nav, 'locks', { value: original, configurable: true });
+        spy.mockRestore();
       }
     });
 
     it('a failed operation does not block later ones', async () => {
-      mockLastError = { message: 'boom' };
+      mock.local.failWritesWith = 'boom';
       await expect(renameGroup(1, 'X')).rejects.toThrow('boom');
-      mockLastError = null;
+      mock.local.failWritesWith = null;
       await renameGroup(1, 'Y');
-      expect(mockStorageStore.tabGroups[0].name).toBe('Y');
+      expect(db().tabGroups[0].name).toBe('Y');
     });
   });
 
@@ -1580,14 +1537,14 @@ describe('Storage integrity guarantees', () => {
     it('rejects objects without tabGroups/archivedGroups instead of wiping data', async () => {
       expect(await importData('{}', 'replace')).toBe(false);
       expect(await importData('{"foo": []}', 'replace')).toBe(false);
-      expect(mockStorageStore.tabGroups).toHaveLength(1);
-      expect(mockStorageStore.archivedGroups).toHaveLength(1);
+      expect(db().tabGroups).toHaveLength(1);
+      expect(db().archivedGroups).toHaveLength(1);
     });
 
     it('rejects backups that contain no groups', async () => {
       expect(await importData('{"tabGroups": [], "archivedGroups": []}', 'replace')).toBe(false);
       expect(await importData('[]', 'merge')).toBe(false);
-      expect(mockStorageStore.tabGroups).toHaveLength(1);
+      expect(db().tabGroups).toHaveLength(1);
     });
 
     it('rejects invalid JSON', async () => {
@@ -1597,8 +1554,8 @@ describe('Storage integrity guarantees', () => {
     it('imports a legacy bare array of groups as active groups', async () => {
       const ok = await importData(JSON.stringify([{ id: 50, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://x.com' }] }]), 'merge');
       expect(ok).toBe(true);
-      expect(mockStorageStore.tabGroups.map((g: any) => g.id)).toEqual([1, 50]);
-      expect(mockStorageStore.tabGroups[1].tabs[0]).toEqual({ title: 'https://x.com', url: 'https://x.com' });
+      expect(db().tabGroups.map((g: any) => g.id)).toEqual([1, 50]);
+      expect(db().tabGroups[1].tabs[0]).toEqual({ title: 'https://x.com', url: 'https://x.com' });
     });
 
     it('sanitises imported groups (unknown fields, invalid colors, missing dates)', async () => {
@@ -1606,7 +1563,7 @@ describe('Storage integrity guarantees', () => {
         tabGroups: [{ id: 60, tabs: [{ url: 'https://y.com', title: 'Y', extra: 1 }], color: 'magenta', locked: true }],
       }), 'merge');
       expect(ok).toBe(true);
-      const g = mockStorageStore.tabGroups[1];
+      const g = db().tabGroups[1];
       expect(g.color).toBeUndefined();
       expect(g.locked).toBeUndefined();
       expect(typeof g.date).toBe('string');
@@ -1616,8 +1573,8 @@ describe('Storage integrity guarantees', () => {
     it('replace snapshots the previous library first', async () => {
       const ok = await importData(JSON.stringify({ tabGroups: [{ id: 70, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://z.com' }] }] }), 'replace');
       expect(ok).toBe(true);
-      expect(mockStorageStore.tabGroups.map((g: any) => g.id)).toEqual([70]);
-      expect(mockStorageStore.archivedGroups).toEqual([]);
+      expect(db().tabGroups.map((g: any) => g.id)).toEqual([70]);
+      expect(db().archivedGroups).toEqual([]);
       const snapshots = await getRollingBackupSnapshots();
       expect(snapshots[0].data.tabGroups?.[0].id).toBe(1);
     });
@@ -1630,7 +1587,7 @@ describe('Storage integrity guarantees', () => {
         ],
       }), 'merge');
       expect(ok).toBe(true);
-      const ids = mockStorageStore.tabGroups.map((g: any) => g.id);
+      const ids = db().tabGroups.map((g: any) => g.id);
       expect(new Set(ids).size).toBe(ids.length);
     });
   });
@@ -1649,11 +1606,11 @@ describe('Storage integrity guarantees', () => {
     });
 
     const roundTrip = async (exporter: () => Promise<string>) => {
-      mockStorageStore = library();
+      seed(library());
       const text = await exporter();
-      mockStorageStore = {};
+      seed({});
       const res = await importOneTabOrPlainText(text, 'merge');
-      return { res, store: mockStorageStore };
+      return { res, store: db() };
     };
 
     it('HTML bookmarks', async () => {
@@ -1690,8 +1647,8 @@ describe('Storage integrity guarantees', () => {
     it('text replace snapshots first and replaces both lists', async () => {
       const res = await importOneTabOrPlainText('https://only.com | Only', 'replace');
       expect(res.success).toBe(true);
-      expect(mockStorageStore.tabGroups).toHaveLength(1);
-      expect(mockStorageStore.archivedGroups).toEqual([]);
+      expect(db().tabGroups).toHaveLength(1);
+      expect(db().archivedGroups).toEqual([]);
       const snapshots = await getRollingBackupSnapshots();
       expect(snapshots[0].data.archivedGroups?.[0].id).toBe(2);
     });
@@ -1699,7 +1656,242 @@ describe('Storage integrity guarantees', () => {
     it('ignores prose lines that merely contain a dot', async () => {
       const res = await importOneTabOrPlainText('Read this. Then that.\nexample.com/page', 'merge');
       expect(res.importedTabsCount).toBe(1);
-      expect(mockStorageStore.tabGroups[1].tabs[0].url).toBe('https://example.com/page');
+      expect(db().tabGroups[1].tabs[0].url).toBe('https://example.com/page');
+    });
+  });
+});
+
+describe('Storage round trips, limits and failure paths', () => {
+  const library = () => ({
+    tabGroups: [
+      { id: 11, date: '2026-08-11T09:30:00.000Z', name: 'Research, "quoted" <b>', color: 'purple' as const, tabs: [
+        { title: 'Doc', url: 'https://docs.example.com/a?x=1&y=2#frag' },
+        { title: 'Ünïcødé ✓', url: 'https://example.org/b' },
+      ] },
+      { id: 12, date: '2025-12-31T23:59:59.000Z', tabs: [{ title: 'Untitled group tab', url: 'https://example.net/' }] },
+    ],
+    archivedGroups: [
+      { id: 21, date: '2024-02-29T00:00:00.000Z', name: 'Old Stuff', color: 'cyan' as const, tabs: [{ title: 'Three', url: 'https://example.net/c' }] },
+    ],
+  });
+  const other = () => ({
+    tabGroups: [{ id: 99, date: '2026-01-01T00:00:00.000Z', name: 'Current', tabs: [{ title: 'Now', url: 'https://now.com' }] }],
+    archivedGroups: [] as TabGroup[],
+  });
+
+  describe('exportAsJson → importData', () => {
+    it('round-trips names, colors, dates, tabs and archived groups losslessly', async () => {
+      seed(library());
+      const json = await exportAsJson();
+      const meta = JSON.parse(json)._metadata;
+      expect(meta).toMatchObject({ version: CURRENT_SCHEMA_VERSION, totalGroups: 3, totalTabs: 4 });
+
+      seed(other());
+      expect(await importData(json, 'replace')).toBe(true);
+
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
+      expect(mock.local.archivedGroups).toEqual(library().archivedGroups);
+    });
+  });
+
+  describe('restoreTabGroup when opening tabs fails', () => {
+    it('keeps the group when windows.create rejects in "remove" mode', async () => {
+      seed(library());
+      mockChrome.windows.create.mockRejectedValueOnce(new Error('No window'));
+      const group = library().tabGroups[0];
+
+      await expect(
+        restoreTabGroup(group, { ...DEFAULT_USER_PREFERENCES, restoreDestination: 'new_window', restoreBehavior: 'remove' })
+      ).rejects.toThrow('No window');
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
+    });
+
+    it('keeps the group when tabs.create rejects in "remove" mode', async () => {
+      seed(library());
+      mockChrome.tabs.create.mockRejectedValueOnce(new Error('Tab limit'));
+      const group = library().archivedGroups[0];
+
+      await expect(
+        restoreTabGroup(group, { ...DEFAULT_USER_PREFERENCES, restoreDestination: 'current_window', restoreBehavior: 'remove' })
+      ).rejects.toThrow('Tab limit');
+      expect(mock.local.archivedGroups).toEqual(library().archivedGroups);
+    });
+  });
+
+  describe('imports when storage writes fail', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const payload = JSON.stringify({ tabGroups: [{ id: 50, date: '2026-01-01T00:00:00.000Z', tabs: [{ title: 'X', url: 'https://x.com' }] }] });
+
+    it.each(['merge', 'replace'] as const)('importData (%s) returns false and leaves the library unchanged', async (mode) => {
+      seed(library());
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+
+      expect(await importData(payload, mode)).toBe(false);
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
+      expect(mock.local.archivedGroups).toEqual(library().archivedGroups);
+      expect(mock.local.snapshots).toEqual([]);
+    });
+
+    it.each(['merge', 'replace'] as const)('importOneTabOrPlainText (%s) reports failure and leaves the library unchanged', async (mode) => {
+      seed(library());
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+
+      const res = await importOneTabOrPlainText('https://x.com | X\nhttps://y.com | Y', mode);
+      expect(res).toEqual({ success: false, importedGroupsCount: 0, importedTabsCount: 0 });
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
+      expect(mock.local.archivedGroups).toEqual(library().archivedGroups);
+    });
+  });
+
+  describe('import input limits', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('rejects empty JSON input without writing', async () => {
+      seed(library());
+      expect(await importData('', 'replace')).toBe(false);
+      expect(await importData('   ', 'merge')).toBe(false);
+      expect(mock.local.writeCount).toBe(0);
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
+    });
+
+    it('rejects empty or whitespace-only text input without writing', async () => {
+      seed(library());
+      for (const text of ['', '   \n\t ']) {
+        expect(await importOneTabOrPlainText(text, 'replace')).toEqual({ success: false, importedGroupsCount: 0, importedTabsCount: 0 });
+      }
+      expect(mock.local.writeCount).toBe(0);
+    });
+
+    it('accepts JSON exactly at MAX_JSON_IMPORT_BYTES and rejects one byte more', async () => {
+      seed(other());
+      const base = JSON.stringify({ tabGroups: [{ id: 50, date: '2026-01-01T00:00:00.000Z', tabs: [{ title: 'X', url: 'https://x.com' }] }] });
+      // Pad with insignificant whitespace so the payload stays valid JSON.
+      const atLimit = base + ' '.repeat(MAX_JSON_IMPORT_BYTES - base.length);
+      expect(atLimit.length).toBe(MAX_JSON_IMPORT_BYTES);
+
+      expect(await importData(atLimit + ' ', 'replace')).toBe(false);
+      expect(mock.local.tabGroups).toEqual(other().tabGroups);
+
+      expect(await importData(atLimit, 'replace')).toBe(true);
+      expect(mock.local.tabGroups.map((g) => g.id)).toEqual([50]);
+    });
+
+    it('accepts text exactly at MAX_TEXT_IMPORT_BYTES and rejects one byte more', async () => {
+      seed(other());
+      const base = 'https://x.com | X\n';
+      const atLimit = base + ' '.repeat(MAX_TEXT_IMPORT_BYTES - base.length);
+      expect(atLimit.length).toBe(MAX_TEXT_IMPORT_BYTES);
+
+      expect((await importOneTabOrPlainText(atLimit + ' ', 'merge')).success).toBe(false);
+      expect(mock.local.tabGroups).toEqual(other().tabGroups);
+
+      expect((await importOneTabOrPlainText(atLimit, 'merge')).success).toBe(true);
+      expect(mock.local.tabGroups).toHaveLength(2);
+    });
+  });
+
+  describe('runHealthCheck', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('reports a non-array tabGroups and archivedGroups', async () => {
+      seed({ tabGroups: { 0: { id: 1, tabs: [] } }, archivedGroups: 'corrupt' });
+      const health = await runHealthCheck();
+      expect(health.valid).toBe(false);
+      expect(health.errors).toEqual([
+        'tabGroups exists but is not an array — data may be corrupted',
+        'archivedGroups exists but is not an array — data may be corrupted',
+      ]);
+    });
+
+    it('reports bad ids and tabs in archived groups', async () => {
+      seed({ archivedGroups: [{ id: '7', tabs: 'nope' }] });
+      const health = await runHealthCheck();
+      expect(health.errors).toEqual([
+        'archivedGroups[0] has invalid or missing id',
+        'archivedGroups[0] has invalid or missing tabs array',
+      ]);
+    });
+
+    it('reports a getBytesInUse failure without throwing', async () => {
+      seed(library());
+      mockChrome.storage.local.getBytesInUse = vi.fn(() => Promise.reject(new Error('unsupported')));
+      const health = await runHealthCheck();
+      expect(health).toEqual({ valid: false, errors: ['Unable to read storage quota usage'], bytesUsed: 0 });
+    });
+
+    it('returns the bytes in use for a valid library', async () => {
+      seed(library());
+      const health = await runHealthCheck();
+      expect(health.valid).toBe(true);
+      expect(health.bytesUsed).toBeGreaterThan(0);
+    });
+  });
+
+  describe('updateLibrary', () => {
+    it('passes the current lists to the transform and writes only the lists returned', async () => {
+      seed(library());
+      const result = await updateLibrary((state) => {
+        expect(state).toEqual(library());
+        return { next: { archivedGroups: [] }, result: 'done' };
+      });
+
+      expect(result).toBe('done');
+      expect(mock.local.archivedGroups).toEqual([]);
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
+      expect(mock.local.snapshots).toEqual([]);
+    });
+
+    it('does not write when the transform returns null', async () => {
+      seed(library());
+      const onSnapshot = vi.fn();
+      expect(await updateLibrary(() => null, { snapshot: true, onSnapshot })).toBeNull();
+      expect(mock.local.writeCount).toBe(0);
+      expect(onSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('snapshots the pre-change state and reports its timestamp', async () => {
+      seed(library());
+      let snapshotTs = 0;
+      await updateLibrary(
+        (state) => ({ next: { tabGroups: state.tabGroups.slice(1) }, result: null }),
+        { snapshot: true, onSnapshot: (ts) => { snapshotTs = ts; } }
+      );
+
+      expect(mock.local.tabGroups.map((g) => g.id)).toEqual([12]);
+      const snaps = mock.local.snapshots;
+      expect(snaps).toHaveLength(1);
+      expect(snapshotTs).toBe(snaps[0].timestamp);
+      expect(snaps[0].data).toEqual(library());
+      expect(await restoreFromRollingBackup(snapshotTs)).toBe(true);
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
+    });
+
+    it('rejects and leaves the library unchanged when the write fails', async () => {
+      seed(library());
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mock.local.failWritesWith = 'disk full';
+      try {
+        await expect(updateLibrary(() => ({ next: { tabGroups: [] }, result: 1 }))).rejects.toThrow('disk full');
+      } finally {
+        vi.restoreAllMocks();
+      }
+      expect(mock.local.tabGroups).toEqual(library().tabGroups);
     });
   });
 });
@@ -1707,7 +1899,7 @@ describe('Storage integrity guarantees', () => {
 describe('getFaviconUrl', () => {
   it('builds Chrome\'s local _favicon URL for page URLs and bare domains', () => {
     expect(getFaviconUrl('https://a.com/x?y=1', 16)).toBe(
-      'chrome-extension://twotab//_favicon/?pageUrl=https%3A%2F%2Fa.com%2Fx%3Fy%3D1&size=16'
+      'chrome-extension://twotab/_favicon/?pageUrl=https%3A%2F%2Fa.com%2Fx%3Fy%3D1&size=16'
     );
     expect(getFaviconUrl('github.com')).toContain('pageUrl=https%3A%2F%2Fgithub.com%2F&size=32');
     expect(getFaviconUrl('')).toBe('');

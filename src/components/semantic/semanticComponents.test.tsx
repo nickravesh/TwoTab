@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ConsentDialog } from './ConsentDialog';
 import { ProgressDialog } from './ProgressDialog';
 import { GroupingPreviewDialog } from './GroupingPreviewDialog';
@@ -7,6 +7,10 @@ import type { ClusterGroup } from '@/lib/semantic';
 import type { Tab } from '@/lib/storage';
 
 describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   describe('<ConsentDialog />', () => {
     it('renders consent disclosure with model size, privacy guarantees, and action buttons', () => {
       const handleConfirm = vi.fn();
@@ -128,6 +132,27 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       );
 
       expect(screen.getByText('Analyzing Tab Semantics...')).toBeDefined();
+    });
+
+    it('renders the clustering stage with its own title, description and a Cancel action', () => {
+      const handleCancel = vi.fn();
+      render(
+        <ProgressDialog
+          open={true}
+          stage="clustering"
+          downloadProgress={null}
+          error={null}
+          onCancel={handleCancel}
+        />
+      );
+
+      expect(screen.getByText('Discovering Related Tab Groups...')).toBeDefined();
+      expect(screen.getByText(/complete-linkage agglomerative clustering/i)).toBeDefined();
+      expect(screen.getByText(/Running on this device/i)).toBeDefined();
+      expect(screen.queryByText('Analysis Failed')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(handleCancel).toHaveBeenCalledTimes(1);
     });
 
     it('renders error stage with error message and close button', () => {
@@ -397,7 +422,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       expect(screen.getAllByText('2 tabs').length).toBeGreaterThan(0);
     });
 
-    it('dynamically excludes a tab from a cluster using the ✕ button, moving it to ungrouped', () => {
+    it('dissolves a two-tab cluster into ungrouped when one of its tabs is excluded', () => {
       render(
         <GroupingPreviewDialog
           open={true}
@@ -409,58 +434,143 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      const excludeBtns = screen.getAllByTitle('Exclude from group');
-      expect(excludeBtns.length).toBeGreaterThan(0);
+      expect(screen.getByText('Ungrouped Tabs (1 tab)')).toBeDefined();
 
-      // Exclude first tab (Django Authentication)
-      fireEvent.click(excludeBtns[0]);
+      // Exclude "Django Authentication" (first tab of cluster-1)
+      fireEvent.click(screen.getAllByTitle('Exclude from group')[0]);
 
-      // Because cluster-1 now only had 1 tab remaining, that cluster dissolved into ungrouped
-      expect(screen.getByText(/Ungrouped Tabs \(\d+ tabs?\)/i)).toBeDefined();
-      expect(screen.getByText(/Saved together in a grey "Ungrouped Tabs" group/i)).toBeDefined();
+      // Only one tab would remain, so the whole cluster dissolves: both its
+      // tabs join the single pre-existing ungrouped tab.
+      expect(screen.queryByText('Django & Python Web Development')).toBeNull();
+      expect(screen.getByText('Ungrouped Tabs (3 tabs)')).toBeDefined();
+      expect(screen.getByText('PostgreSQL Database Optimization')).toBeDefined();
+      expect(screen.getByRole('button', { name: 'Apply Grouping (1 group)' })).toBeDefined();
     });
 
-    it('re-clusters dynamically when granularity preset buttons are clicked', () => {
-      const mockItems = [
-        {
-          tab: { title: 'Django Auth', url: 'https://docs.djangoproject.com/en/5.0/topics/auth/' },
-          embedding: new Float32Array(384).fill(0.1),
-        },
-        {
-          tab: { title: 'Django REST', url: 'https://www.django-rest-framework.org/' },
-          embedding: new Float32Array(384).fill(0.1),
-        },
-        {
-          tab: { title: 'PostgreSQL', url: 'https://www.postgresql.org/' },
-          embedding: new Float32Array(384).fill(0.9),
-        },
-        {
-          tab: { title: 'Postgres Explain', url: 'https://pgmustard.com/' },
-          embedding: new Float32Array(384).fill(0.9),
-        },
-      ];
-
+    it('removes an excluded tab from a larger cluster and sends it to ungrouped in the Apply payload', async () => {
+      const threeTabCluster: ClusterGroup = {
+        id: 'cluster-3',
+        name: 'Python Docs',
+        color: 'blue',
+        coherenceScore: 0.9,
+        tabs: [
+          { title: 'Python Tutorial', url: 'https://docs.python.org/3/tutorial/' },
+          { title: 'Python Library', url: 'https://docs.python.org/3/library/' },
+          { title: 'Python Glossary', url: 'https://docs.python.org/3/glossary.html' },
+        ],
+      };
+      const handleApply = vi.fn().mockResolvedValue(true);
       render(
         <GroupingPreviewDialog
           open={true}
           onOpenChange={vi.fn()}
-          clusters={mockClusters}
+          clusters={[threeTabCluster]}
           ungroupedTabs={mockUngrouped}
-          items={mockItems}
-          onApply={vi.fn()}
+          onApply={handleApply}
           onCancel={vi.fn()}
         />
       );
 
-      expect(screen.getByText('Granularity:')).toBeDefined();
-      const broadBtn = screen.getByRole('button', { name: 'Broad Themes' });
-      fireEvent.click(broadBtn);
+      expect(screen.getByText('3 tabs included')).toBeDefined();
+      // Exclude "Python Library" (second tab)
+      fireEvent.click(screen.getAllByTitle('Exclude from group')[1]);
 
-      const focusedBtn = screen.getByRole('button', { name: 'Tight & Focused' });
-      fireEvent.click(focusedBtn);
+      expect(screen.getByText('2 tabs included')).toBeDefined();
+      expect(screen.getByText('Ungrouped Tabs (2 tabs)')).toBeDefined();
+      // The excluded tab now has a "Move to" control, i.e. it lives in the ungrouped shelf.
+      const excludedRow = screen.getByText('Python Library').parentElement!.parentElement!;
+      expect(within(excludedRow).getByRole('button', { name: /Move to/i })).toBeDefined();
+      // Only the two remaining tabs can still be excluded from the cluster.
+      expect(screen.getAllByTitle('Exclude from group')).toHaveLength(2);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (1 group)' }));
+      await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
+
+      const [appliedClusters, appliedUngrouped] = handleApply.mock.calls[0];
+      expect(appliedClusters).toHaveLength(1);
+      expect(appliedClusters[0].tabs.map((t: Tab) => t.title)).toEqual(['Python Tutorial', 'Python Glossary']);
+      expect(appliedUngrouped.map((t: Tab) => t.title)).toEqual(['Radiohead Spotify', 'Python Library']);
+    });
+
+    describe('granularity presets', () => {
+      // Two pairs of tabs whose embeddings have cosine similarity 0.73 within a
+      // pair and 0 across pairs: grouped at Broad (0.64), split at Focused (0.76).
+      const DIMS = 384;
+      const vec = (entries: Record<number, number>) => {
+        const v = new Float32Array(DIMS);
+        for (const [i, x] of Object.entries(entries)) v[Number(i)] = x;
+        return v;
+      };
+      const sin = Math.sqrt(1 - 0.73 * 0.73);
+      const granularityItems = [
+        { tab: { title: 'Kubernetes pod scheduling guide', url: 'https://kubernetes.io/docs/scheduling/' }, embedding: vec({ 0: 1 }) },
+        { tab: { title: 'Kubernetes deployment rollout strategies', url: 'https://kubernetes.io/docs/deployments/' }, embedding: vec({ 0: 0.73, 1: sin }) },
+        { tab: { title: 'Sourdough bread starter recipe', url: 'https://www.kingarthurbaking.com/sourdough' }, embedding: vec({ 2: 1 }) },
+        { tab: { title: 'Sourdough bread hydration ratios', url: 'https://www.seriouseats.com/sourdough-hydration' }, embedding: vec({ 2: 0.73, 3: sin }) },
+      ];
+
+      const renderWithItems = (onApply = vi.fn().mockResolvedValue(true)) =>
+        render(
+          <GroupingPreviewDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            clusters={mockClusters}
+            ungroupedTabs={mockUngrouped}
+            items={granularityItems}
+            onApply={onApply}
+            onCancel={vi.fn()}
+          />
+        );
+
+      it('replaces the proposal with a fresh in-memory clustering when a preset is chosen', () => {
+        renderWithItems();
+        expect(screen.getByText('Found 2 semantic groups across 5 tabs')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Tight & Focused' }));
+
+        // At 0.76 neither pair reaches the threshold: no groups, the four item tabs are ungrouped.
+        expect(screen.queryByText('Django & Python Web Development')).toBeNull();
+        expect(screen.getByText('No confident groups found')).toBeDefined();
+        expect(screen.getByText('Found 0 semantic groups across 4 tabs')).toBeDefined();
+        expect(screen.getByText('Ungrouped Tabs (4 tabs)')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Broad Themes' }));
+
+        // At 0.64 each pair forms its own group.
+        expect(screen.getByText('Found 2 semantic groups across 4 tabs')).toBeDefined();
+        expect(screen.queryByText('No confident groups found')).toBeNull();
+        expect(screen.getAllByText('2 tabs included')).toHaveLength(2);
+        expect(screen.queryByText(/^Ungrouped Tabs/)).toBeNull();
+        expect(screen.getByText('Kubernetes pod scheduling guide')).toBeDefined();
+        expect(screen.getByText('Sourdough bread hydration ratios')).toBeDefined();
+      });
+
+      it('asks before re-clustering over custom edits and keeps the edits when cancelled', () => {
+        renderWithItems();
+
+        fireEvent.click(screen.getAllByTitle('Dissolve group into ungrouped')[0]);
+        expect(screen.getByText('Found 1 semantic group across 5 tabs')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Tight & Focused' }));
+        expect(screen.getByText(/Re-clustering will recalculate groups from scratch/i)).toBeDefined();
+        // Nothing re-clustered yet.
+        expect(screen.getByText('Found 1 semantic group across 5 tabs')).toBeDefined();
+
+        const banner = screen.getByText(/Re-clustering will recalculate groups from scratch/i).parentElement!;
+        fireEvent.click(within(banner).getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByText(/Re-clustering will recalculate groups from scratch/i)).toBeNull();
+        expect(screen.getByText('Found 1 semantic group across 5 tabs')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Tight & Focused' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Re-cluster' }));
+        expect(screen.queryByText(/Re-clustering will recalculate groups from scratch/i)).toBeNull();
+        expect(screen.getByText('Found 0 semantic groups across 4 tabs')).toBeDefined();
+      });
     });
 
     it('displays cached scan badge and relative time when cachedTimestamp is provided', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-03-01T12:00:00Z'));
       const fiveMinsAgo = Date.now() - 5 * 60 * 1000;
       render(
         <GroupingPreviewDialog
@@ -557,6 +667,123 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       // Match summary in card footer
       expect(screen.getByText('1 of 2 tabs match')).toBeDefined();
     });
+
+    it('calls onCancel from the footer Cancel button without applying', () => {
+      const handleCancel = vi.fn();
+      const handleApply = vi.fn();
+      render(
+        <GroupingPreviewDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          clusters={mockClusters}
+          ungroupedTabs={mockUngrouped}
+          onApply={handleApply}
+          onCancel={handleCancel}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(handleCancel).toHaveBeenCalledTimes(1);
+      expect(handleApply).not.toHaveBeenCalled();
+    });
+
+    it('disables Apply and Cancel while applying so a double click applies only once', async () => {
+      let resolveApply!: (applied: boolean) => void;
+      const handleApply = vi.fn(
+        () => new Promise<boolean>((resolve) => { resolveApply = resolve; })
+      );
+      const handleOpenChange = vi.fn();
+      render(
+        <GroupingPreviewDialog
+          open={true}
+          onOpenChange={handleOpenChange}
+          clusters={mockClusters}
+          ungroupedTabs={mockUngrouped}
+          onApply={handleApply}
+          onCancel={vi.fn()}
+        />
+      );
+
+      const applyBtn = screen.getByRole('button', { name: 'Apply Grouping (2 groups)' });
+      fireEvent.click(applyBtn);
+      fireEvent.click(applyBtn);
+
+      const applyingBtn = await screen.findByRole('button', { name: 'Applying...' });
+      expect((applyingBtn as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(applyingBtn);
+      expect(handleApply).toHaveBeenCalledTimes(1);
+
+      resolveApply(true);
+      await waitFor(() => expect(handleOpenChange).toHaveBeenCalledWith(false));
+      expect(handleApply).toHaveBeenCalledTimes(1);
+      const enabledBtn = await screen.findByRole('button', { name: 'Apply Grouping (2 groups)' });
+      expect((enabledBtn as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('ignores a rename to whitespace and keeps the previous name', async () => {
+      const handleApply = vi.fn().mockResolvedValue(true);
+      render(
+        <GroupingPreviewDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          clusters={mockClusters}
+          ungroupedTabs={mockUngrouped}
+          onApply={handleApply}
+          onCancel={vi.fn()}
+        />
+      );
+
+      fireEvent.click(screen.getAllByTitle('Rename group')[0]);
+      fireEvent.change(screen.getByDisplayValue('Django & Python Web Development'), {
+        target: { value: '   ' },
+      });
+      fireEvent.click(screen.getByTitle('Save name'));
+
+      expect(screen.queryByTitle('Save name')).toBeNull();
+      expect(screen.getByText('Django & Python Web Development')).toBeDefined();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (2 groups)' }));
+      await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
+      expect(handleApply.mock.calls[0][0].map((c: ClusterGroup) => c.name)).toEqual([
+        'Django & Python Web Development',
+        'PostgreSQL Database Optimization',
+      ]);
+    });
+
+    it('applies a color picked from the group options menu', async () => {
+      const handleApply = vi.fn().mockResolvedValue(true);
+      render(
+        <GroupingPreviewDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          clusters={mockClusters}
+          ungroupedTabs={mockUngrouped}
+          onApply={handleApply}
+          onCancel={vi.fn()}
+        />
+      );
+
+      fireEvent.pointerDown(screen.getAllByRole('button', { name: 'Group options' })[0]);
+      const redSwatch = await screen.findByTitle('Red');
+      expect(redSwatch.className).not.toContain('ring-2');
+      fireEvent.click(redSwatch);
+      // The picked swatch is now marked as the current color.
+      await waitFor(() => expect(screen.getByTitle('Red').className).toContain('ring-2'));
+      expect(screen.getByTitle('Blue').className).not.toContain('ring-2');
+
+      // Swatches are plain buttons, so the menu stays open until dismissed.
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (2 groups)' }));
+      await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
+      const appliedClusters: ClusterGroup[] = handleApply.mock.calls[0][0];
+      expect(appliedClusters.map((c) => [c.id, c.color])).toEqual([
+        ['cluster-1', 'red'],
+        ['cluster-2', 'green'],
+      ]);
+    });
   });
 
   describe('Advanced Studio Controls & Two-Way Tab Flow', () => {
@@ -624,33 +851,36 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
     });
 
     it('allows moving an ungrouped tab into an existing group', async () => {
+      const handleApply = vi.fn().mockResolvedValue(true);
       render(
         <GroupingPreviewDialog
           open={true}
           onOpenChange={vi.fn()}
           clusters={mockClusters}
           ungroupedTabs={mockUngrouped}
-          onApply={vi.fn()}
+          onApply={handleApply}
           onCancel={vi.fn()}
         />
       );
 
-      // "Move to" trigger button
-      const moveBtns = screen.getAllByRole('button', { name: /Move to/i });
-      expect(moveBtns.length).toBeGreaterThan(0);
-      fireEvent.pointerDown(moveBtns[0]);
+      expect(screen.getByText('2 tabs included')).toBeDefined();
+      fireEvent.pointerDown(screen.getByRole('button', { name: /Move to/i }));
 
-      // Wait for Radix portal menu item to open
-      await waitFor(() => {
-        expect(screen.getAllByText('Web Frameworks').length).toBeGreaterThan(0);
-      });
-      const groupMenuItems = screen.getAllByText('Web Frameworks');
-      fireEvent.click(groupMenuItems[groupMenuItems.length - 1]);
+      // The menu item only exists once the Radix menu has opened.
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Web Frameworks' }));
 
-      // Group now has 3 tabs
-      await waitFor(() => {
-        expect(screen.getByText('3 tabs')).toBeDefined();
-      });
+      await waitFor(() => expect(screen.getByText('3 tabs included')).toBeDefined());
+      expect(screen.queryByText(/^Ungrouped Tabs/)).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (1 group)' }));
+      await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
+      const [appliedClusters, appliedUngrouped] = handleApply.mock.calls[0];
+      expect(appliedClusters[0].tabs.map((t: Tab) => t.title)).toEqual([
+        'React Documentation',
+        'Next.js Framework',
+        'Vue.js Progressive Framework',
+      ]);
+      expect(appliedUngrouped).toEqual([]);
     });
   });
 });

@@ -7,81 +7,27 @@ import {
   cleanAllDuplicates,
   removeSpecificInstances,
   mergeGroups,
+  getDeduplicationSummary,
+  pickInstanceToKeep,
 } from './deduplication';
 import { type TabGroup } from './storage';
+import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMock';
 
 // =============================================================================
 // Chrome Storage Mock
 // =============================================================================
 
-const mockStorageStore: Record<string, any> = {};
+let mock: ChromeMock;
+/** A deep copy of everything in chrome.storage.local. */
+const db = (): Record<string, any> => mock.local.data;
 
-const mockChrome = {
-  storage: {
-    local: {
-      get: vi.fn((keys: any) => {
-        if (!keys) return Promise.resolve({ ...mockStorageStore });
-        if (typeof keys === 'string') return Promise.resolve({ [keys]: mockStorageStore[keys] });
-        if (Array.isArray(keys)) {
-          const res: Record<string, any> = {};
-          for (const k of keys) res[k] = mockStorageStore[k];
-          return Promise.resolve(res);
-        }
-        if (typeof keys === 'object' && keys !== null) {
-          const res: Record<string, any> = { ...keys };
-          for (const k in keys) {
-            if (mockStorageStore[k] !== undefined) res[k] = mockStorageStore[k];
-          }
-          return Promise.resolve(res);
-        }
-        return Promise.resolve({ ...mockStorageStore });
-      }),
-      set: vi.fn((items: Record<string, any>, cb?: () => void) => {
-        Object.assign(mockStorageStore, items);
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: any, cb?: () => void) => {
-        const arr = Array.isArray(keys) ? keys : [keys];
-        for (const k of arr) delete mockStorageStore[k];
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      clear: vi.fn((cb?: () => void) => {
-        for (const k in mockStorageStore) delete mockStorageStore[k];
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      getBytesInUse: vi.fn((_keys, cb) => {
-        if (cb) cb(1024);
-        return Promise.resolve(1024);
-      }),
-    },
-    session: {
-      get: vi.fn(() => Promise.resolve({})),
-      set: vi.fn((_items, cb) => {
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((_keys, cb) => {
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-    },
-  },
-  runtime: {
-    lastError: null,
-  },
-};
-
-(globalThis as any).chrome = mockChrome;
+beforeEach(() => {
+  mock = installChromeMock();
+});
 
 describe('Deduplication Engine Unit & Invariant Tests', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-    mockStorageStore._backupSnapshots = [];
-    mockStorageStore._schemaVersion = 1;
+    mock.local.seed({ _backupSnapshots: [], _schemaVersion: 1 });
   });
 
   describe('URL Normalization Engine (normalizeUrl)', () => {
@@ -271,7 +217,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
     ];
 
     it('keeps oldest instance and automatically garbage-collects empty groups', async () => {
-      mockStorageStore.tabGroups = [...initialGroups];
+      mock.local.seed({ tabGroups: [...initialGroups] });
 
       const clusters = findDuplicateClusters(initialGroups);
       expect(clusters.length).toBe(1);
@@ -281,17 +227,17 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       expect(result.cleanedGroupsCount).toBe(1); // Group 102 had only 1 tab and was removed
 
       // Verify storage state
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated.length).toBe(1);
       expect(updated[0].id).toBe(101);
       expect(updated[0].tabs.length).toBe(2);
 
       // Verify rolling backup snapshot was recorded
-      expect(mockStorageStore._backupSnapshots.length).toBeGreaterThan(0);
+      expect(db()._backupSnapshots.length).toBeGreaterThan(0);
     });
 
     it('supports keep_newest strategy', async () => {
-      mockStorageStore.tabGroups = [
+      mock.local.seed({ tabGroups: [
         {
           id: 101,
           name: 'Old',
@@ -310,12 +256,12 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
             { title: 'New Extra', url: 'https://extra-new.com' },
           ],
         },
-      ];
+      ] });
 
-      const clusters = findDuplicateClusters(mockStorageStore.tabGroups);
+      const clusters = findDuplicateClusters(db().tabGroups);
       await cleanAllDuplicates('keep_newest', clusters);
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       const oldGroup = updated.find((g) => g.id === 101)!;
       const newGroup = updated.find((g) => g.id === 102)!;
 
@@ -326,7 +272,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
     });
 
     it('supports keep_largest strategy by preserving tab in the group with most tabs', async () => {
-      mockStorageStore.tabGroups = [
+      mock.local.seed({ tabGroups: [
         {
           id: 101,
           name: 'Small Group',
@@ -345,15 +291,15 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
             { title: 'Extra 2', url: 'https://extra2.com' },
           ],
         },
-      ];
+      ] });
 
-      const clusters = findDuplicateClusters(mockStorageStore.tabGroups);
+      const clusters = findDuplicateClusters(db().tabGroups);
       const result = await cleanAllDuplicates('keep_largest', clusters);
 
       expect(result.removedCount).toBe(1);
       expect(result.cleanedGroupsCount).toBe(1); // Small group had only 1 tab and was cleanly pruned
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated.length).toBe(1);
       expect(updated[0].id).toBe(102);
       expect(updated[0].tabs.some((t) => t.url.includes('example.com/page'))).toBe(true);
@@ -373,11 +319,11 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...groups];
+      mock.local.seed({ tabGroups: [...groups] });
 
       await removeSpecificInstances([{ groupId: 1, url: 'https://site1.com' }]);
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated[0].tabs.length).toBe(1);
       expect(updated[0].tabs[0].url).toBe('https://site2.com');
     });
@@ -403,11 +349,11 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...groups];
+      mock.local.seed({ tabGroups: [...groups] });
 
       await mergeGroups(1, 2);
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated.length).toBe(1);
       expect(updated[0].id).toBe(2);
       expect(updated[0].tabs.length).toBe(3); // Shared, Target Exclusive, Source Exclusive
@@ -461,7 +407,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...singleGroupWithDuplicates];
+      mock.local.seed({ tabGroups: [...singleGroupWithDuplicates] });
 
       const clusters = findDuplicateClusters(singleGroupWithDuplicates);
       expect(clusters.length).toBe(1);
@@ -470,7 +416,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       const result = await cleanAllDuplicates('keep_oldest', clusters);
       expect(result.removedCount).toBe(2);
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated[0].tabs.length).toBe(2); // Kept 1 copy of doc + 1 unique
       expect(updated[0].tabs[0].url).toBe('https://example.com/doc');
       expect(updated[0].tabs[1].url).toBe('https://example.com/unique');
@@ -514,10 +460,6 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
 // Audit remediation regressions
 // =============================================================================
 describe('Deduplication audit remediation', () => {
-  beforeEach(() => {
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-  });
-
   it('keeps app-route fragments so different Gmail threads are not duplicates', () => {
     expect(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/FMfcA')).toBe('https://mail.google.com/mail/u/0#inbox/FMfcA');
     expect(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/AAA')).not.toBe(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/BBB'));
@@ -544,16 +486,16 @@ describe('Deduplication audit remediation', () => {
     const clusters = findDuplicateClusters(analysed);
 
     // Storage changed after analysis: group 2's tabs were reordered.
-    mockStorageStore.tabGroups = [
+    mock.local.seed({ tabGroups: [
       analysed[0],
       { ...analysed[1], tabs: [{ title: 'Keep me', url: 'https://keep.com' }, { title: 'A', url: 'https://a.com' }] },
-    ];
+    ] });
 
     const result = await cleanAllDuplicates('keep_oldest', clusters);
 
     expect(result.removedCount).toBe(1);
-    expect(mockStorageStore.tabGroups[1].tabs).toEqual([{ title: 'Keep me', url: 'https://keep.com' }]);
-    expect(mockStorageStore._backupSnapshots).toHaveLength(1);
+    expect(db().tabGroups[1].tabs).toEqual([{ title: 'Keep me', url: 'https://keep.com' }]);
+    expect(db()._backupSnapshots).toHaveLength(1);
   });
 
   it('skips duplicates that no longer exist instead of deleting something else', async () => {
@@ -562,21 +504,237 @@ describe('Deduplication audit remediation', () => {
       { id: 2, date: '2026-01-02T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }] },
     ];
     const clusters = findDuplicateClusters(analysed);
-    mockStorageStore.tabGroups = [analysed[0], { ...analysed[1], tabs: [{ title: 'Other', url: 'https://other.com' }] }];
+    mock.local.seed({ tabGroups: [analysed[0], { ...analysed[1], tabs: [{ title: 'Other', url: 'https://other.com' }] }] });
 
     const result = await cleanAllDuplicates('keep_oldest', clusters);
 
     expect(result.removedCount).toBe(0);
-    expect(mockStorageStore.tabGroups[1].tabs).toEqual([{ title: 'Other', url: 'https://other.com' }]);
+    expect(db().tabGroups[1].tabs).toEqual([{ title: 'Other', url: 'https://other.com' }]);
   });
 
   it('mergeGroups reports how many tabs were added and returns null for missing groups', async () => {
-    mockStorageStore.tabGroups = [
+    mock.local.seed({ tabGroups: [
       { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }, { title: 'B', url: 'https://b.com' }] },
       { id: 2, date: '2026-01-02T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com/' }] },
-    ];
+    ] });
     expect(await mergeGroups(1, 2)).toEqual({ mergedCount: 1 });
-    expect(mockStorageStore.tabGroups).toHaveLength(1);
+    expect(db().tabGroups).toHaveLength(1);
     expect(await mergeGroups(1, 2)).toBeNull();
+  });
+});
+
+// =============================================================================
+// Summary, tie-breaks, archive isolation and failure paths
+// =============================================================================
+describe('Deduplication summary, edge cases and safety', () => {
+  const MB35 = 35 * 1024 * 1024;
+
+  describe('getDeduplicationSummary', () => {
+    it('counts scanned tabs, duplicate copies and match types', () => {
+      const groups: TabGroup[] = [
+        { id: 1, date: '2026-01-01T00:00:00Z', tabs: [
+          { title: 'Exact', url: 'https://exact.com/a' },
+          { title: 'Canonical', url: 'https://canon.com/page' },
+          { title: 'Next.js 15 Deep Dive Tutorial - YouTube', url: 'https://youtube.com/watch?v=aaa' },
+          { title: 'Unique', url: 'https://unique.com' },
+        ] },
+        { id: 2, date: '2026-02-01T00:00:00Z', tabs: [
+          { title: 'Exact', url: 'https://exact.com/a' },
+          { title: 'Canonical', url: 'https://www.canon.com/page?utm_source=x' },
+          { title: 'Next.js 15 Deep Dive Tutorial', url: 'https://youtube.com/watch?v=bbb' },
+        ] },
+        { id: 3, date: '2026-03-01T00:00:00Z', tabs: [{ title: 'Exact again', url: 'https://exact.com/a' }] },
+      ];
+      const clusters = findDuplicateClusters(groups);
+      const pairs = findDuplicateGroups(groups, 0.1);
+
+      const summary = getDeduplicationSummary(groups, clusters, pairs);
+
+      expect(summary).toEqual({
+        totalTabsScanned: 8,
+        totalDuplicateTabs: 4, // exact: 2 extra copies, canonical: 1, fuzzy title: 1
+        uniqueClustersCount: 3,
+        exactMatchesCount: 1,
+        canonicalMatchesCount: 1,
+        fuzzyTitleMatchesCount: 1,
+        duplicateGroupsCount: pairs.length,
+        estimatedMemorySavedBytes: 4 * MB35,
+      });
+      expect(pairs.length).toBeGreaterThan(0);
+    });
+
+    it('reports zeros for an empty library', () => {
+      expect(getDeduplicationSummary([], [], [])).toEqual({
+        totalTabsScanned: 0,
+        totalDuplicateTabs: 0,
+        uniqueClustersCount: 0,
+        exactMatchesCount: 0,
+        canonicalMatchesCount: 0,
+        fuzzyTitleMatchesCount: 0,
+        duplicateGroupsCount: 0,
+        estimatedMemorySavedBytes: 0,
+      });
+    });
+  });
+
+  describe('keep_largest tie-break', () => {
+    it('keeps the copy in the oldest group when the largest groups are the same size', async () => {
+      // Listed newest first so array order cannot decide the winner.
+      const groups: TabGroup[] = [
+        { id: 2, name: 'Newer', date: '2026-02-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }, { title: 'N', url: 'https://n.com' }] },
+        { id: 1, name: 'Older', date: '2026-01-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }, { title: 'O', url: 'https://o.com' }] },
+      ];
+      mock.local.seed({ tabGroups: groups });
+
+      const result = await cleanAllDuplicates('keep_largest', findDuplicateClusters(groups));
+
+      expect(result).toEqual({ removedCount: 1, cleanedGroupsCount: 0 });
+      const stored = mock.local.tabGroups;
+      expect(stored.find((g) => g.id === 1)!.tabs.map((t) => t.url)).toEqual(['https://dup.com', 'https://o.com']);
+      expect(stored.find((g) => g.id === 2)!.tabs.map((t) => t.url)).toEqual(['https://n.com']);
+    });
+
+    it('pickInstanceToKeep prefers the larger group over the older one', () => {
+      const groups: TabGroup[] = [
+        { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }] },
+        { id: 2, date: '2026-02-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }, { title: 'X', url: 'https://x.com' }] },
+      ];
+      const [cluster] = findDuplicateClusters(groups);
+      const sizes = new Map(groups.map((g) => [g.id, g.tabs.length]));
+      expect(pickInstanceToKeep(cluster, 'keep_largest', sizes).groupId).toBe(2);
+      expect(pickInstanceToKeep(cluster, 'keep_oldest', sizes).groupId).toBe(1);
+      expect(pickInstanceToKeep(cluster, 'keep_newest', sizes).groupId).toBe(2);
+    });
+  });
+
+  describe('findDuplicateGroups', () => {
+    const a: TabGroup = { id: 1, name: 'A', date: '2026-01-01T00:00:00Z', tabs: [
+      { title: 'Shared page', url: 'https://shared.com/page?utm_source=a' },
+      { title: 'A1', url: 'https://a1.com' },
+      { title: 'A2', url: 'https://a2.com' },
+    ] };
+    const b: TabGroup = { id: 2, name: 'B', date: '2026-02-01T00:00:00Z', tabs: [
+      { title: 'Shared (B title)', url: 'https://www.shared.com/page' },
+      { title: 'B1', url: 'https://b1.com' },
+      { title: 'B2', url: 'https://b2.com' },
+    ] };
+
+    it('ignores pairs below the similarity threshold', () => {
+      // 1 shared of 5 unique URLs = 0.2
+      expect(findDuplicateGroups([a, b], 0.7)).toEqual([]);
+      expect(findDuplicateGroups([a, b], 0.21)).toEqual([]);
+    });
+
+    it('reports the shared tabs (as saved in the first group) at or above the threshold', () => {
+      const pairs = findDuplicateGroups([a, b], 0.2);
+      expect(pairs).toHaveLength(1);
+      expect(pairs[0]).toMatchObject({
+        groupA: { id: 1, name: 'A', tabCount: 3 },
+        groupB: { id: 2, name: 'B', tabCount: 3 },
+        similarityScore: 0.2,
+        sharedTabsCount: 1,
+        totalUniqueTabsCount: 5,
+        sharedTabs: [{ title: 'Shared page', url: 'https://shared.com/page?utm_source=a' }],
+      });
+    });
+
+    it('returns no pairs for fewer than two groups or groups without tabs', () => {
+      expect(findDuplicateGroups([a], 0)).toEqual([]);
+      expect(findDuplicateGroups([a, { id: 3, date: '2026-01-01', tabs: [] }], 0)).toEqual([]);
+    });
+  });
+
+  describe('mergeGroups', () => {
+    const groups = (): TabGroup[] => [
+      { id: 1, name: 'Source', date: '2026-01-01T00:00:00Z', tabs: [{ title: 'S', url: 'https://s.com' }, { title: 'Shared', url: 'https://shared.com' }] },
+      { id: 2, name: 'Target', date: '2026-02-01T00:00:00Z', tabs: [{ title: 'Shared', url: 'https://shared.com/' }] },
+    ];
+
+    it('returns null and writes nothing when merging a group into itself', async () => {
+      mock.local.seed({ tabGroups: groups() });
+      expect(await mergeGroups(1, 1)).toBeNull();
+      expect(mock.local.writeCount).toBe(0);
+      expect(mock.local.tabGroups).toEqual(groups());
+    });
+
+    it('snapshots the library as it was before the merge', async () => {
+      mock.local.seed({ tabGroups: groups() });
+      expect(await mergeGroups(1, 2)).toEqual({ mergedCount: 1 });
+
+      expect(mock.local.tabGroups).toEqual([
+        { ...groups()[1], tabs: [{ title: 'Shared', url: 'https://shared.com/' }, { title: 'S', url: 'https://s.com' }] },
+      ]);
+      const snaps = mock.local.snapshots;
+      expect(snaps).toHaveLength(1);
+      expect(snaps[0].data.tabGroups).toEqual(groups());
+    });
+
+    it('does not merge archived groups', async () => {
+      mock.local.seed({ tabGroups: [groups()[1]], archivedGroups: [groups()[0]] });
+      expect(await mergeGroups(1, 2)).toBeNull();
+      expect(mock.local.writeCount).toBe(0);
+      expect(mock.local.archivedGroups).toEqual([groups()[0]]);
+    });
+  });
+
+  describe('archived groups', () => {
+    it('cleanAllDuplicates and removeSpecificInstances leave the archive untouched', async () => {
+      const active: TabGroup[] = [
+        { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }, { title: 'K', url: 'https://k.com' }] },
+        { id: 2, date: '2026-02-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }, { title: 'L', url: 'https://l.com' }] },
+      ];
+      const archived: TabGroup[] = [
+        { id: 3, date: '2025-01-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }, { title: 'L', url: 'https://l.com' }] },
+      ];
+      mock.local.seed({ tabGroups: active, archivedGroups: archived });
+
+      // Clusters computed over everything, including the archived group.
+      const clusters = findDuplicateClusters([...active, ...archived]);
+      await cleanAllDuplicates('keep_newest', clusters);
+      expect(mock.local.archivedGroups).toEqual(archived);
+      expect(mock.local.tabGroups.find((g) => g.id === 2)!.tabs).toHaveLength(2);
+
+      await removeSpecificInstances([{ groupId: 3, tabIndex: 0, url: 'https://dup.com' }]);
+      expect(mock.local.archivedGroups).toEqual(archived);
+    });
+  });
+
+  describe('normalizeUrl on unusual input', () => {
+    it('returns an empty string for empty or non-string input', () => {
+      expect(normalizeUrl('')).toBe('');
+      expect(normalizeUrl('   ')).toBe('');
+      expect(normalizeUrl(null as unknown as string)).toBe('');
+      expect(normalizeUrl(42 as unknown as string)).toBe('');
+    });
+
+    it('returns invalid URLs trimmed but otherwise unchanged', () => {
+      expect(normalizeUrl('  not a url  ')).toBe('not a url');
+      expect(normalizeUrl('example.com/page?utm_source=x')).toBe('example.com/page?utm_source=x');
+    });
+
+    it('leaves non-http(s) URLs unchanged', () => {
+      expect(normalizeUrl('chrome://settings/?utm_source=x')).toBe('chrome://settings/?utm_source=x');
+      expect(normalizeUrl('ftp://www.example.com/file/')).toBe('ftp://www.example.com/file/');
+      expect(normalizeUrl('file:///Users/me/notes.txt#top')).toBe('file:///Users/me/notes.txt#top');
+    });
+  });
+
+  describe('write failures', () => {
+    it('cleanAllDuplicates rejects and leaves the library unchanged', async () => {
+      const groups: TabGroup[] = [
+        { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }] },
+        { id: 2, date: '2026-02-01T00:00:00Z', tabs: [{ title: 'Dup', url: 'https://dup.com' }] },
+      ];
+      mock.local.seed({ tabGroups: groups });
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      try {
+        await expect(cleanAllDuplicates('keep_oldest', findDuplicateClusters(groups))).rejects.toThrow('QUOTA_BYTES quota exceeded');
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(mock.local.tabGroups).toEqual(groups);
+    });
   });
 });

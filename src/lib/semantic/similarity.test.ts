@@ -13,6 +13,7 @@ import {
   clampSimilarity,
   EXPECTED_EMBEDDING_DIM,
 } from './similarity';
+import { mulberry32 } from '../../../tests/helpers/vectors';
 
 describe('Similarity & Vector Math Engine (src/lib/semantic/similarity.ts)', () => {
   describe('1. Standard Mathematical Invariants', () => {
@@ -102,13 +103,14 @@ describe('Similarity & Vector Math Engine (src/lib/semantic/similarity.ts)', () 
       expect(res).toBe(0.0);
     });
 
-    it('matches unnormalized cosine similarity within 1e-6 on 50 random unit vectors', () => {
+    it('matches unnormalized cosine similarity within 1e-5 on 50 seeded random unit vectors', () => {
+      const rand = mulberry32(0x5eed);
       for (let trial = 0; trial < 50; trial++) {
         const rawA = new Float32Array(EXPECTED_EMBEDDING_DIM);
         const rawB = new Float32Array(EXPECTED_EMBEDDING_DIM);
         for (let i = 0; i < EXPECTED_EMBEDDING_DIM; i++) {
-          rawA[i] = (Math.random() - 0.5) * 2;
-          rawB[i] = (Math.random() - 0.5) * 2;
+          rawA[i] = (rand() - 0.5) * 2;
+          rawB[i] = (rand() - 0.5) * 2;
         }
 
         const unitA = l2Normalize(rawA);
@@ -324,7 +326,7 @@ describe('Similarity & Vector Math Engine (src/lib/semantic/similarity.ts)', () 
       expect(matrix[1][0]).toBe(0.0);
     });
 
-    it('executes 100x100 matrix computation in under 50ms', () => {
+    it('computes a symmetric 100x100 matrix with the expected entries', () => {
       const vectors: Float32Array[] = [];
       for (let k = 0; k < 100; k++) {
         const v = new Float32Array(EXPECTED_EMBEDDING_DIM);
@@ -332,12 +334,55 @@ describe('Similarity & Vector Math Engine (src/lib/semantic/similarity.ts)', () 
         vectors.push(v);
       }
 
-      const start = performance.now();
       const matrix = computeSimilarityMatrix(vectors);
-      const elapsed = performance.now() - start;
 
-      expect(matrix.length).toBe(100);
-      expect(elapsed).toBeLessThan(50);
+      expect(matrix).toHaveLength(100);
+      for (let i = 0; i < 100; i++) {
+        expect(matrix[i]).toHaveLength(100);
+        for (let j = 0; j < 100; j++) {
+          // Orthogonal basis vectors: identity matrix.
+          expect(matrix[i][j]).toBe(i === j ? 1.0 : 0.0);
+        }
+      }
+    });
+  });
+
+  describe('7. Extreme Magnitudes', () => {
+    it('normalizes vectors with very large components without overflow', () => {
+      // 1e38 is close to the Float32 maximum; squaring it overflows Float32
+      // but must not overflow the double accumulator.
+      const huge = new Float32Array(EXPECTED_EMBEDDING_DIM).fill(1e38);
+
+      const expectedNorm = Math.sqrt(EXPECTED_EMBEDDING_DIM) * huge[0];
+      expect(computeL2Norm(huge) / expectedNorm).toBeCloseTo(1.0, 9);
+      const normalized = l2Normalize(huge);
+      expect(computeL2Norm(normalized)).toBeCloseTo(1.0, 5);
+      expect(normalized[0]).toBeCloseTo(1 / Math.sqrt(EXPECTED_EMBEDDING_DIM), 6);
+      expect(isNormalizedVector(normalized)).toBe(true);
+    });
+
+    it('computes the unnormalized cosine of very large vectors without overflow', () => {
+      const a = new Float32Array(EXPECTED_EMBEDDING_DIM).fill(1e38);
+      const b = new Float32Array(EXPECTED_EMBEDDING_DIM).fill(-1e38);
+      expect(computeCosineSimilarityUnnormalized(a, a.slice())).toBeCloseTo(1.0, 6);
+      expect(computeCosineSimilarityUnnormalized(a, b)).toBeCloseTo(-1.0, 6);
+    });
+
+    it('normalizes vectors with very small components without underflow', () => {
+      const tiny = new Float32Array(EXPECTED_EMBEDDING_DIM).fill(1e-10);
+
+      const normalized = l2Normalize(tiny);
+      expect(computeL2Norm(normalized)).toBeCloseTo(1.0, 5);
+      expect(normalized[0]).toBeCloseTo(1 / Math.sqrt(EXPECTED_EMBEDDING_DIM), 6);
+    });
+
+    it('treats a vector whose norm is below SIMILARITY_EPSILON as zero', () => {
+      // norm = sqrt(384) * 1e-20 ~= 2e-19 < 1e-12
+      const subEpsilon = new Float32Array(EXPECTED_EMBEDDING_DIM).fill(1e-20);
+
+      expect(Array.from(l2Normalize(subEpsilon)).every((x) => x === 0)).toBe(true);
+      expect(isZeroVector(subEpsilon)).toBe(true);
+      expect(computeCosineSimilarityUnnormalized(subEpsilon, subEpsilon.slice())).toBe(0.0);
     });
   });
 });

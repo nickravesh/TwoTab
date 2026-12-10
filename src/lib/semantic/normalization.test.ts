@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Tab } from '../storage';
+import { BOUNDARY_TABS } from '../../../tests/helpers/fixtures';
 import {
   normalizeTab,
   sanitizeUrl,
@@ -141,8 +142,10 @@ describe('Normalization Engine (src/lib/semantic/normalization.ts)', () => {
 
     it('decodes double-encoded dormant target URLs', () => {
       const innerTarget = 'https://example.com/search?query=hello%20world';
+      // The target is encoded twice: searchParams decodes one layer and the
+      // unwrapper must decode the remaining `https%3A...` layer itself.
       const dormantUrl = `chrome-extension://twotab/dormant.html?url=${encodeURIComponent(
-        innerTarget
+        encodeURIComponent(innerTarget)
       )}&title=Search`;
       const unwrapped = unwrapDormantTab(dormantUrl, 'Dormant Tab');
       expect(unwrapped.cleanUrl).toBe(innerTarget);
@@ -425,6 +428,164 @@ describe('Normalization Engine (src/lib/semantic/normalization.ts)', () => {
       expect(norm1.cleanUrl).toBe('https://example.com/page');
       expect(norm2.cleanUrl).toBe('https://example.com/page');
       expect(norm1.hash).toBe(norm2.hash);
+    });
+  });
+
+  describe('9. Boundary Inputs (normalizeTab)', () => {
+    it('falls back to an "unknown" placeholder for an empty title and URL', () => {
+      const meta = normalizeTab({ title: '', url: '' });
+      expect(meta.cleanUrl).toBe('');
+      expect(meta.cleanTitle).toBe('unknown');
+      expect(meta.domain).toBe('unknown');
+      expect(meta.pathSegments).toEqual([]);
+      expect(meta.semanticPrompt).toBe('Title: unknown. Domain: unknown.');
+    });
+
+    it('treats whitespace-only title and URL like empty ones', () => {
+      const meta = normalizeTab({ title: '   \t  \n ', url: '   ' });
+      expect(meta.cleanUrl).toBe('');
+      expect(meta.cleanTitle).toBe('unknown');
+      expect(meta.semanticPrompt).toBe('Title: unknown. Domain: unknown.');
+    });
+
+    it('keeps a titled tab with an empty URL usable', () => {
+      const meta = normalizeTab(BOUNDARY_TABS.emptyUrl);
+      expect(meta.cleanTitle).toBe('Tab with Missing URL');
+      expect(meta.semanticPrompt).toBe('Title: Tab with Missing URL. Domain: unknown.');
+    });
+
+    it('normalizes chrome:// and edge:// tabs to their scheme host', () => {
+      const chromeTab = normalizeTab({ title: 'Settings — System', url: 'chrome://settings/system' });
+      expect(chromeTab.cleanUrl).toBe('chrome://settings/system');
+      expect(chromeTab.domain).toBe('chrome://settings');
+      expect(chromeTab.pathSegments).toEqual(['system']);
+      expect(chromeTab.semanticPrompt).toBe(
+        'Title: Settings — System. Domain: chrome://settings. Path: system.'
+      );
+
+      const edgeTab = normalizeTab({ title: 'Edge Experiments', url: 'edge://flags' });
+      expect(edgeTab.cleanUrl).toBe('edge://flags');
+      expect(edgeTab.domain).toBe('edge://flags');
+      expect(edgeTab.semanticPrompt).toBe('Title: Edge Experiments. Domain: edge://flags.');
+    });
+
+    it('marks an about:blank "New Tab" as low-information', () => {
+      const meta = normalizeTab({ title: 'New Tab', url: 'about:blank' });
+      expect(meta.cleanUrl).toBe('about:blank');
+      expect(meta.domain).toBe('about:blank');
+      expect(meta.cleanTitle).toBe('New Tab');
+      expect(meta.isLowInformation).toBe(true);
+    });
+
+    it('caps deep path hierarchies at 6 segments', () => {
+      const path = Array.from({ length: 35 }, (_, i) => `level${i}`).join('/');
+      const meta = normalizeTab({
+        title: 'Deep Nested Resource',
+        url: `https://docs.enterprise.org/${path}/index.html`,
+      });
+      expect(meta.pathSegments).toEqual(['level0', 'level1', 'level2', 'level3', 'level4', 'level5']);
+      expect(meta.semanticPrompt).not.toContain('level6');
+    });
+
+    it('caps the prompt at 512 characters for massive query strings and titles', () => {
+      const massiveQuery = normalizeTab(BOUNDARY_TABS.massiveUrl);
+      expect(massiveQuery.domain).toBe('example.com');
+      expect(massiveQuery.semanticPrompt.length).toBe(512);
+      expect(massiveQuery.semanticPrompt.startsWith('Title: Massive Query String Tab. Domain: example.com. Path: search q aaa')).toBe(true);
+
+      const massiveTitle = normalizeTab(BOUNDARY_TABS.massiveTitle);
+      expect(massiveTitle.semanticPrompt.length).toBeLessThanOrEqual(512);
+      expect(massiveTitle.semanticPrompt.length).toBeGreaterThan(500);
+      expect(massiveTitle.semanticPrompt.startsWith('Title: Very Long Semantic Title Very Long')).toBe(true);
+    });
+
+    it('decodes "+" as a space in a semantic query parameter', () => {
+      const plain = normalizeTab({
+        title: 'Search',
+        url: 'https://www.google.com/search?q=rust+async+runtime',
+      });
+      expect(plain.cleanUrl).toBe('https://www.google.com/search?q=rust+async+runtime');
+      expect(plain.pathSegments).toEqual(['search', 'q rust async runtime']);
+
+      // An encoded "+" (%2B) is a literal plus, not a space.
+      const encodedPlus = normalizeTab({
+        title: 'Results',
+        url: 'https://example.com/search?q=c%2B%2B+templates&page=2',
+      });
+      expect(encodedPlus.pathSegments).toEqual(['search', 'q c++ templates']);
+    });
+
+    it('keeps the port of localhost in the domain and drops it from the path', () => {
+      const meta = normalizeTab({
+        title: 'Local Dev Server',
+        url: 'http://localhost:3000/dashboard/analytics',
+      });
+      expect(meta.cleanUrl).toBe('http://localhost:3000/dashboard/analytics');
+      expect(meta.domain).toBe('localhost:3000');
+      expect(meta.pathSegments).toEqual(['dashboard', 'analytics']);
+    });
+
+    it('preserves non-Latin scripts and emoji in the title and prompt', () => {
+      const title = '🚀 TwoTab Local AI 分类 & グループ化! Привет мир! مرحبا بالعالم';
+      const meta = normalizeTab({ title, url: 'https://i18n.example.com/welcome' });
+      expect(meta.cleanTitle).toBe(title);
+      expect(meta.semanticPrompt).toBe(`Title: ${title}. Domain: i18n.example.com. Path: welcome.`);
+    });
+
+    it('does not throw on malformed percent-encoding in the path', () => {
+      const meta = normalizeTab({ title: 'Malformed', url: 'https://example.com/broken-%ZZ-path/test' });
+      expect(meta.domain).toBe('example.com');
+      expect(meta.pathSegments).toEqual(['broken %ZZ path', 'test']);
+    });
+
+    it('lower-cases the scheme and host and strips www.', () => {
+      const meta = normalizeTab({ title: 'Mixed Case', url: 'HTTP://WWW.EXAMPLE.COM/Page' });
+      expect(meta.cleanUrl).toBe('http://www.example.com/Page');
+      expect(meta.domain).toBe('example.com');
+    });
+
+    it('strips duplicated tracking keys while keeping functional ones', () => {
+      const meta = normalizeTab({
+        title: 'Duplicate Tracking',
+        url: 'https://example.com/page?utm_source=first&utm_source=second&keep=true',
+      });
+      expect(meta.cleanUrl).toBe('https://example.com/page?keep=true');
+    });
+
+    it('strips ref, source, campaign, trk and si tracking keys', () => {
+      const meta = normalizeTab({
+        title: 'Documentation Hub',
+        url: 'https://docs.example.com/guide?ref=homepage&source=sidebar&campaign=promo&trk=direct&si=user_session_456',
+      });
+      expect(meta.cleanUrl).toBe('https://docs.example.com/guide');
+      expect(meta.semanticPrompt).toBe('Title: Documentation Hub. Domain: docs.example.com. Path: guide.');
+    });
+
+    it('marks a title-less API root as low-information', () => {
+      const meta = normalizeTab({ title: '', url: 'https://api.github.com/' });
+      expect(meta.cleanTitle).toBe('api.github.com');
+      expect(meta.semanticPrompt).toBe('Title: api.github.com. Domain: api.github.com.');
+      expect(meta.isLowInformation).toBe(true);
+    });
+
+    it('yields a bounded, non-empty prompt and domain for anomalous real-world tabs', () => {
+      const anomalousTabs: Tab[] = [
+        { title: 'مدارک لازم جهت تشکیل پرونده پذیرفته شدگان کارشناسی 1404 -', url: 'https://ctb.iau.ir/file/download/page/1759565689-68e0d779c0275-69cd548d-04fb-4b32-9178-b20e5191cee0.pdf' },
+        { title: 'تحریم شکن شلتر - بهترین دی ان اس ( DNS ) گیمینگ در ایران', url: 'https://www.sheltertm.com/#Plan' },
+        { title: 'Pricing', url: 'https://mullvad.net/en/pricing' },
+        { title: '68b51bf7c448be2b.zip — تولزچی', url: 'https://dl.toolschi.com/view.php?f=68b51bf7c448be2b.zip' },
+        { title: 'Command Safety Explanation', url: 'https://chatgpt.com/c/00000000-0000-0000-0000-000000000001' },
+        { title: 'قیمت و خرید ماوس بی سیم بیسوس مدل F01A B01055502833-00', url: 'https://www.digikala.com/product/dkp-12712468/%D9%85%D8%A7%D9%88%D8%B3-%D8%A8%DB%8C-%D8%B3%DB%8C%D9%85-%D8%A8%DB%8C%D8%B3%D9%88%D8%B3-%D9%85%D8%AF%D9%84-f01a-b01055502833-00/' },
+        { title: 'ویدیوی آموزشی مدل OSI - بخش اول - مکتب‌خونه', url: 'https://maktabkhooneh.org/course/%D8%A2%D9%85%D9%88%D8%B2%D8%B4-%D9%86%D8%AA%D9%88%D8%B1%DA%A9-%D9%BE%D9%84%D8%A7%D8%B3-mk7044/%D9%81%D8%B5%D9%84-%D8%B3%D9%88%D9%85-%D9%85%D8%AF%D9%84-%D9%85%D8%B1%D8%AC%D8%B9-%D9%85%D9%81%D9%87%D9%88%D9%85%DB%8C-osi-ch15660/%D9%88%DB%8C%D8%AF%DB%8C%D9%88-%D9%85%D8%AF%D9%84-osi-%D8%A8%D8%AE%D8%B4-%D8%A7%D9%88%D9%84/' },
+        { title: 'پاسخ_تشریحی_سوالات_آزمون_سیستم_عامل_پیشرفته_راست_چین.pdf', url: 'file:///Users/example/Downloads/exam-answers.pdf' },
+      ];
+
+      for (const tab of anomalousTabs) {
+        const meta = normalizeTab(tab);
+        expect(meta.semanticPrompt.length, tab.url).toBeGreaterThan(0);
+        expect(meta.semanticPrompt.length, tab.url).toBeLessThanOrEqual(512);
+        expect(meta.domain.length, tab.url).toBeGreaterThan(0);
+      }
     });
   });
 

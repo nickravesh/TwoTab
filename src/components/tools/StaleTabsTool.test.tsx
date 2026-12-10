@@ -1,14 +1,35 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { StaleTabsTool } from './StaleTabsTool';
 import { type TabGroup } from '@/lib/storage';
 import * as staleTabsLib from '@/lib/staleTabs';
 import * as storageLib from '@/lib/storage';
 
+const DAY = 24 * 60 * 60 * 1000;
+const GROUP_NAMES = ['Old Summer Vacation', 'Legacy Project Spec', 'Fresh Daily Tabs'];
+
+/** Names of the rendered collection cards, in DOM order. */
+function collectionOrder(): string[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('span[title]'))
+    .filter((el) => GROUP_NAMES.includes(el.getAttribute('title') ?? '') && el.textContent === el.getAttribute('title'))
+    .map((el) => el.textContent ?? '');
+}
+
+/** The card for a collection name. */
+function collectionCard(name: string): HTMLElement {
+  const nameEl = Array.from(document.querySelectorAll<HTMLElement>(`span[title="${name}"]`)).find(
+    (el) => el.textContent === name
+  );
+  let el: HTMLElement | null = nameEl ?? null;
+  while (el && !within(el).queryByTitle('Permanently delete collection (Safety backup taken)')) el = el.parentElement;
+  if (!el?.parentElement) throw new Error(`No card for ${name}`);
+  return el.parentElement;
+}
+
 describe('<StaleTabsTool /> Power Tool Component Suite', () => {
-  const oneHundredDaysAgo = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000).toISOString();
-  const twoHundredDaysAgo = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString();
-  const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
+  const oneHundredDaysAgo = new Date(Date.now() - 100 * DAY).toISOString();
+  const twoHundredDaysAgo = new Date(Date.now() - 200 * DAY).toISOString();
+  const fiveDaysAgo = new Date(Date.now() - 5 * DAY).toISOString();
 
   const mockTabGroups: TabGroup[] = [
     {
@@ -16,9 +37,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
       name: 'Old Summer Vacation',
       color: 'orange',
       date: oneHundredDaysAgo,
-      tabs: [
-        { title: 'Airbnb Booking', url: 'https://airbnb.com/rooms/1' },
-      ],
+      tabs: [{ title: 'Airbnb Booking', url: 'https://airbnb.com/rooms/1' }],
     },
     {
       id: 102,
@@ -35,18 +54,11 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
       name: 'Fresh Daily Tabs',
       color: 'blue',
       date: fiveDaysAgo,
-      tabs: [
-        { title: 'Daily News', url: 'https://news.ycombinator.com' },
-      ],
+      tabs: [{ title: 'Daily News', url: 'https://news.ycombinator.com' }],
     },
   ];
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   afterEach(() => {
-    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -71,8 +83,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
     expect(screen.getByText('Inactive Collections Review')).toBeTruthy();
-    expect(screen.getByText(/Old Summer Vacation/i)).toBeTruthy();
-    expect(screen.getByText(/Legacy Project Spec/i)).toBeTruthy();
+    expect(collectionOrder()).toEqual(['Legacy Project Spec', 'Old Summer Vacation']);
     // 5-day old group should NOT appear under 90-day horizon
     expect(screen.queryByText(/Fresh Daily Tabs/i)).toBeNull();
   });
@@ -80,20 +91,11 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
   it('switches time horizon filter to 1 Month and 6 Months', () => {
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
-    // Switch to 6 Months (180 days)
-    const sixMonthsBtn = screen.getByRole('button', { name: /6 Months ago/i });
-    fireEvent.click(sixMonthsBtn);
+    fireEvent.click(screen.getByRole('button', { name: /6 Months ago/i }));
+    expect(collectionOrder()).toEqual(['Legacy Project Spec']);
 
-    // Only Legacy Project Spec (200 days old) should remain
-    expect(screen.getByText(/Legacy Project Spec/i)).toBeTruthy();
-    expect(screen.queryByText(/Old Summer Vacation/i)).toBeNull();
-
-    // Switch to 1 Month (30 days)
-    const oneMonthBtn = screen.getByRole('button', { name: /1 Month ago/i });
-    fireEvent.click(oneMonthBtn);
-
-    expect(screen.getByText(/Old Summer Vacation/i)).toBeTruthy();
-    expect(screen.getByText(/Legacy Project Spec/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /1 Month ago/i }));
+    expect(collectionOrder()).toEqual(['Legacy Project Spec', 'Old Summer Vacation']);
   });
 
   it('searches stale collections by name or tab url', () => {
@@ -101,53 +103,58 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     const searchInput = screen.getByPlaceholderText('Search older collections...');
     fireEvent.change(searchInput, { target: { value: 'Vacation' } });
+    expect(collectionOrder()).toEqual(['Old Summer Vacation']);
 
-    expect(screen.getByText(/Old Summer Vacation/i)).toBeTruthy();
-    expect(screen.queryByText(/Legacy Project Spec/i)).toBeNull();
+    fireEvent.change(searchInput, { target: { value: 'github.com/org' } });
+    expect(collectionOrder()).toEqual(['Legacy Project Spec']);
 
-    // Search query with no match
     fireEvent.change(searchInput, { target: { value: 'NonexistentSearch' } });
     expect(screen.getByText(/No collections match "NonexistentSearch"/i)).toBeTruthy();
   });
 
-  it('sorts stale collections using sort selector', () => {
+  it('reorders collections with the sort selector', () => {
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
     const sortSelect = screen.getByDisplayValue('Oldest First') as HTMLSelectElement;
-    expect(sortSelect.value).toBe('oldest');
+    expect(collectionOrder()).toEqual(['Legacy Project Spec', 'Old Summer Vacation']);
 
     fireEvent.change(sortSelect, { target: { value: 'newest' } });
-    expect(sortSelect.value).toBe('newest');
+    expect(collectionOrder()).toEqual(['Old Summer Vacation', 'Legacy Project Spec']);
 
     fireEvent.change(sortSelect, { target: { value: 'most_tabs' } });
-    expect(sortSelect.value).toBe('most_tabs');
+    expect(collectionOrder()).toEqual(['Legacy Project Spec', 'Old Summer Vacation']);
+
+    fireEvent.change(sortSelect, { target: { value: 'fewest_tabs' } });
+    expect(collectionOrder()).toEqual(['Old Summer Vacation', 'Legacy Project Spec']);
   });
 
   it('toggles selection of individual groups and select/deselect all', () => {
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
-    // Click Deselect All
-    const selectAllCheckbox = screen.getByLabelText(/Select All|Deselect All/i);
+    const selectAllCheckbox = screen.getByLabelText(/Deselect All/i);
     fireEvent.click(selectAllCheckbox);
 
-    // Button should now be disabled because 0 selected
-    const archiveBtn = screen.getByRole('button', { name: /Move 0 to Archive/i }) as HTMLButtonElement;
-    expect(archiveBtn.disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /Move 0 to Archive/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('0 of 2 selected (0 tabs)')).toBeTruthy();
 
-    // Toggle select all back on
-    fireEvent.click(selectAllCheckbox);
-    const activeArchiveBtn = screen.getByRole('button', { name: /Move 2 to Archive/i }) as HTMLButtonElement;
-    expect(activeArchiveBtn.disabled).toBe(false);
+    fireEvent.click(screen.getByLabelText(/Select All \(2\)/i));
+    expect((screen.getByRole('button', { name: /Move 2 to Archive/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText('2 of 2 selected (3 tabs)')).toBeTruthy();
   });
 
-  it('toggles expand and collapse for all collections', () => {
+  it('expands and collapses every collection to show its tabs', () => {
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
-    const expandAllBtn = screen.getByTitle('Expand All');
-    fireEvent.click(expandAllBtn);
+    expect(screen.queryByText('Airbnb Booking')).toBeNull();
+    expect(screen.queryAllByTitle('Remove tab')).toHaveLength(0);
 
-    // After expanding, title should be Collapse All
-    expect(screen.getByTitle('Collapse All')).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Expand All'));
+    expect(screen.getByText('Airbnb Booking')).toBeTruthy();
+    expect(screen.getByText('Project Spec RFC')).toBeTruthy();
+    expect(screen.getAllByTitle('Remove tab')).toHaveLength(3);
+
+    fireEvent.click(screen.getByTitle('Collapse All'));
+    expect(screen.queryByText('Airbnb Booking')).toBeNull();
   });
 
   it('executes batch move to archive flow with confirmation modal', async () => {
@@ -159,26 +166,52 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Click Move to Archive button
-    const archiveBtn = screen.getByRole('button', { name: /Move 2 to Archive/i });
-    fireEvent.click(archiveBtn);
-
-    // Modal dialog is shown
+    fireEvent.click(screen.getByRole('button', { name: /Move 2 to Archive/i }));
     expect(screen.getByText(/Move 2 Collections to Archive\?/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Move to Archive/i }));
 
-    // Confirm archive
-    const confirmBtn = screen.getByRole('button', { name: /Confirm & Move to Archive/i });
-    fireEvent.click(confirmBtn);
-
-    await waitFor(() => {
-      expect(archiveSpy).toHaveBeenCalledWith(expect.arrayContaining([101, 102]));
-      expect(onDataMutated).toHaveBeenCalled();
-    });
-
-    expect(await screen.findByText(/Moved 2 collections \(3 tabs\) to Archive/i)).toBeTruthy();
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(archiveSpy).toHaveBeenCalledWith([102, 101]);
+    expect((await screen.findByRole('status')).textContent).toContain('Moved 2 collections (3 tabs) to Archive');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('bundles small collections when 2+ small collections exist', async () => {
+  it('archives only the collections still selected after "Keep Active"', async () => {
+    const archiveSpy = vi.spyOn(staleTabsLib, 'archiveStaleGroups').mockResolvedValue({ count: 1, tabsArchived: 2 });
+
+    render(<StaleTabsTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(within(collectionCard('Old Summer Vacation')).getByRole('button', { name: 'Keep Active' }));
+    expect(within(collectionCard('Old Summer Vacation')).getByRole('button', { name: 'Mark to Archive' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Move 1 to Archive/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Move to Archive/i }));
+
+    await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith([102]));
+    expect((await screen.findByRole('status')).textContent).toContain('Moved 1 collection (2 tabs) to Archive');
+  });
+
+  it('keeps the dialog open and posts an error when archiving fails', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onDataMutated = vi.fn();
+    vi.spyOn(staleTabsLib, 'archiveStaleGroups').mockRejectedValue(new Error('disk'));
+
+    render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+
+    fireEvent.click(within(collectionCard('Legacy Project Spec')).getByTitle('Move this collection to Archive'));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Move to Archive/i }));
+
+    // The dialog stays open, so the message renders behind it (aria-hidden by the modal);
+    // see the report: the error is not announced while the dialog is open.
+    const alert = await screen.findByRole('alert', { hidden: true });
+    expect(alert.textContent).toContain('Failed to archive collections. Nothing was changed.');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Confirm & Move to Archive/i }) as HTMLButtonElement).disabled).toBe(false);
+    expect(onDataMutated).not.toHaveBeenCalled();
+    expect(consoleSpy).toHaveBeenCalledWith('[TwoTab] Failed to archive collections:', expect.any(Error));
+  });
+
+  it('bundles the selected small collections with the default name', async () => {
     const onDataMutated = vi.fn();
     const bundleSpy = vi.spyOn(staleTabsLib, 'consolidateStaleFragments').mockResolvedValue({
       prunedGroupsCount: 2,
@@ -188,55 +221,103 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Bundle Small Groups banner button
-    const bundleBtn = screen.getByRole('button', { name: /Bundle Small Groups/i });
-    fireEvent.click(bundleBtn);
-
-    // Bundle dialog opens
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
     expect(screen.getByText('Bundle Small Collections into One')).toBeTruthy();
+    const nameInput = screen.getByPlaceholderText(/Cold Storage Archive \(Q1 2026\)/) as HTMLInputElement;
+    expect(nameInput.value).toMatch(/^Cold Storage Archive \(.+\)$/);
 
-    // Confirm bundle
-    const confirmBundleBtn = screen.getByRole('button', { name: /Bundle into 1 Collection/i });
-    fireEvent.click(confirmBundleBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Bundle into 1 Collection/i }));
 
-    await waitFor(() => {
-      expect(bundleSpy).toHaveBeenCalled();
-      expect(onDataMutated).toHaveBeenCalled();
-    });
-
-    // Only the selected, visible small collections are bundled
-    const bundledIds = bundleSpy.mock.calls[0][0];
-    expect(bundledIds.length).toBeGreaterThan(0);
-    expect(await screen.findByText(/Bundled 2 small collections \(3 tabs\) into one group in your Archive/i)).toBeTruthy();
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(bundleSpy).toHaveBeenCalledWith([102, 101], { groupName: nameInput.value, groupColor: 'purple' });
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Bundled 2 small collections (3 tabs) into one group in your Archive'
+    );
   });
 
-  it('opens delete confirmation modal and permanently deletes selected collections', async () => {
+  it('passes a custom bundle name and color through, and treats a blank name as none', async () => {
+    const bundleSpy = vi.spyOn(staleTabsLib, 'consolidateStaleFragments').mockResolvedValue({
+      prunedGroupsCount: 2,
+      consolidatedTabsCount: 3,
+      newGroupId: 301,
+    });
+
+    const { unmount } = render(<StaleTabsTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
+    let dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByPlaceholderText(/Cold Storage Archive/), { target: { value: '  Trip leftovers  ' } });
+    fireEvent.click(within(dialog).getByTitle('Cyan'));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Bundle into 1 Collection/i }));
+
+    await waitFor(() => expect(bundleSpy).toHaveBeenCalledTimes(1));
+    expect(bundleSpy).toHaveBeenLastCalledWith([102, 101], { groupName: 'Trip leftovers', groupColor: 'cyan' });
+    unmount();
+
+    render(<StaleTabsTool tabGroups={mockTabGroups} />);
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
+    dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByPlaceholderText(/Cold Storage Archive/), { target: { value: '   ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Bundle into 1 Collection/i }));
+
+    await waitFor(() => expect(bundleSpy).toHaveBeenCalledTimes(2));
+    expect(bundleSpy).toHaveBeenLastCalledWith([102, 101], { groupName: undefined, groupColor: 'purple' });
+  });
+
+  it('keeps the dialog open and posts an error when bundling fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(staleTabsLib, 'consolidateStaleFragments').mockRejectedValue(new Error('nope'));
+
+    render(<StaleTabsTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Bundle into 1 Collection/i }));
+
+    expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain(
+      'Failed to bundle collections. Nothing was changed.'
+    );
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('permanently deletes the collection whose delete button was clicked', async () => {
     const onDataMutated = vi.fn();
     const deleteSpy = vi.spyOn(staleTabsLib, 'deleteStaleGroups').mockResolvedValue({
       count: 1,
-      tabsDeleted: 1,
+      tabsDeleted: 2,
     });
 
     render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Individual delete button on card
-    const deleteButtons = screen.getAllByTitle('Permanently delete collection (Safety backup taken)');
-    expect(deleteButtons.length).toBeGreaterThan(0);
-    fireEvent.click(deleteButtons[0]);
-
-    // Modal opens
+    fireEvent.click(
+      within(collectionCard('Legacy Project Spec')).getByTitle('Permanently delete collection (Safety backup taken)')
+    );
     expect(screen.getByText('Confirm Permanent Deletion')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Delete Collections/i }));
 
-    // Confirm deletion
-    const confirmDeleteBtn = screen.getByRole('button', { name: /Delete Collections/i });
-    fireEvent.click(confirmDeleteBtn);
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(deleteSpy).toHaveBeenCalledWith([102]);
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Deleted 1 collection (2 tabs). Safety backup snapshot saved.'
+    );
+  });
 
-    await waitFor(() => {
-      expect(deleteSpy).toHaveBeenCalled();
-      expect(onDataMutated).toHaveBeenCalled();
-    });
+  it('keeps the dialog open and posts an error when deleting collections fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onDataMutated = vi.fn();
+    vi.spyOn(staleTabsLib, 'deleteStaleGroups').mockRejectedValue(new Error('x'));
 
-    expect(await screen.findByText(/Deleted 1 collection \(1 tab\)\. Safety backup snapshot saved\./i)).toBeTruthy();
+    render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+
+    fireEvent.click(
+      within(collectionCard('Old Summer Vacation')).getByTitle('Permanently delete collection (Safety backup taken)')
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Delete Collections/i }));
+
+    expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain(
+      'Failed to delete collections. Nothing was changed.'
+    );
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(onDataMutated).not.toHaveBeenCalled();
   });
 
   it('deletes a single tab inside an expanded stale collection', async () => {
@@ -249,37 +330,83 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Expand the first group
-    const expandButtons = screen.getAllByLabelText('Expand collection');
-    if (expandButtons.length > 0) {
-      fireEvent.click(expandButtons[0]);
-    }
+    const card = collectionCard('Legacy Project Spec');
+    fireEvent.click(within(card).getByLabelText('Expand collection'));
+    const removeButtons = within(card).getAllByTitle('Remove tab');
+    expect(removeButtons).toHaveLength(2);
+    fireEvent.click(removeButtons[1]);
 
-    // Delete tab button
-    const deleteTabBtns = screen.getAllByTitle('Remove tab');
-    expect(deleteTabBtns.length).toBeGreaterThan(0);
-    fireEvent.click(deleteTabBtns[0]);
-
-    await waitFor(() => {
-      expect(deleteTabSpy).toHaveBeenCalled();
-      expect(onDataMutated).toHaveBeenCalled();
-    });
-
-    expect(await screen.findByText('Tab removed from collection.')).toBeTruthy();
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(deleteTabSpy).toHaveBeenCalledWith(102, 1, 'https://github.com/org/repo');
+    expect((await screen.findByRole('status')).textContent).toContain('Tab removed from collection.');
   });
 
-  it('exports stale collections to Markdown', async () => {
+  it('reports a pruned collection and a failed single-tab removal', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const deleteTabSpy = vi
+      .spyOn(staleTabsLib, 'deleteSingleStaleTab')
+      .mockResolvedValueOnce({ groupPruned: true, remainingTabsCount: 0, removed: true })
+      .mockRejectedValueOnce(new Error('gone'));
+
+    render(<StaleTabsTool tabGroups={mockTabGroups} />);
+
+    const card = collectionCard('Old Summer Vacation');
+    fireEvent.click(within(card).getByLabelText('Expand collection'));
+    fireEvent.click(within(card).getByTitle('Remove tab'));
+    expect((await screen.findByRole('status')).textContent).toContain('Tab removed and the empty collection deleted.');
+    expect(deleteTabSpy).toHaveBeenCalledWith(101, 0, 'https://airbnb.com/rooms/1');
+
+    fireEvent.click(within(card).getByTitle('Remove tab'));
+    expect((await screen.findByRole('alert')).textContent).toContain('Failed to remove the tab.');
+    expect(consoleSpy).toHaveBeenCalledWith('[TwoTab] Failed to delete tab:', expect.any(Error));
+  });
+
+  it('exports the stale collections as Markdown to the clipboard', async () => {
     const copySpy = vi.spyOn(storageLib, 'copyToClipboardSafe').mockResolvedValue(true);
 
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
-    const exportBtn = screen.getByRole('button', { name: /Export/i });
-    fireEvent.click(exportBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Export/i }));
 
-    await waitFor(() => {
-      expect(copySpy).toHaveBeenCalled();
+    await waitFor(() => expect(copySpy).toHaveBeenCalledTimes(1));
+    const md = copySpy.mock.calls[0][0];
+    expect(md).toContain('# TwoTab Dormant Collections Archive');
+    expect(md).toContain('2 groups, 3 total tabs');
+    expect(md).toContain('## Legacy Project Spec (2 tabs)');
+    expect(md).toContain('- [Project Spec RFC](https://docs.google.com/document/d/1)');
+    expect(md).toContain('- [Legacy Architecture](https://github.com/org/repo)');
+    expect(md).toContain('## Old Summer Vacation (1 tab)');
+    expect(md).toContain('- [Airbnb Booking](https://airbnb.com/rooms/1)');
+    expect(md).not.toContain('Fresh Daily Tabs');
+    expect(md.indexOf('Legacy Project Spec')).toBeLessThan(md.indexOf('Old Summer Vacation'));
+
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Copied Markdown archive of 2 collections to clipboard!'
+    );
+  });
+
+  it('exports only the selected collections, and downloads a file when copying fails', async () => {
+    vi.spyOn(storageLib, 'copyToClipboardSafe').mockResolvedValue(false);
+    const createUrl = vi.fn((_blob: Blob) => 'blob:twotab-export');
+    const revokeUrl = vi.fn();
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(createUrl as any);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(revokeUrl);
+    let downloadName = '';
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadName = this.download;
     });
 
-    expect(await screen.findByText(/Copied Markdown archive of 2 collections to clipboard!/i)).toBeTruthy();
+    render(<StaleTabsTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(within(collectionCard('Legacy Project Spec')).getByRole('button', { name: 'Keep Active' }));
+    fireEvent.click(screen.getByRole('button', { name: /Export/i }));
+
+    expect((await screen.findByRole('status')).textContent).toContain('Downloaded Markdown archive for 1 collections.');
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(downloadName).toMatch(/^twotab-inactive-archive-\d{4}-\d{2}-\d{2}\.md$/);
+    expect(revokeUrl).toHaveBeenCalledWith('blob:twotab-export');
+    const md = await createUrl.mock.calls[0][0].text();
+    expect(md).toContain('## Old Summer Vacation (1 tab)');
+    expect(md).not.toContain('Legacy Project Spec');
   });
 });

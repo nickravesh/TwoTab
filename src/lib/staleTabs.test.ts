@@ -14,81 +14,25 @@ import {
   escapeMarkdownUrl,
 } from './staleTabs';
 import { type TabGroup, getGroups, getArchivedGroups } from './storage';
+import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMock';
 
 // =============================================================================
 // Chrome Storage Mock
 // =============================================================================
 
-const mockStorageStore: Record<string, any> = {};
+let mock: ChromeMock;
+/** A deep copy of everything in chrome.storage.local. */
+const db = (): Record<string, any> => mock.local.data;
 
-const mockChrome = {
-  storage: {
-    local: {
-      get: vi.fn((keys: any) => {
-        if (!keys) return Promise.resolve({ ...mockStorageStore });
-        if (typeof keys === 'string') return Promise.resolve({ [keys]: mockStorageStore[keys] });
-        if (Array.isArray(keys)) {
-          const res: Record<string, any> = {};
-          for (const k of keys) res[k] = mockStorageStore[k];
-          return Promise.resolve(res);
-        }
-        if (typeof keys === 'object' && keys !== null) {
-          const res: Record<string, any> = { ...keys };
-          for (const k in keys) {
-            if (mockStorageStore[k] !== undefined) res[k] = mockStorageStore[k];
-          }
-          return Promise.resolve(res);
-        }
-        return Promise.resolve({ ...mockStorageStore });
-      }),
-      set: vi.fn((items: Record<string, any>, cb?: () => void) => {
-        Object.assign(mockStorageStore, items);
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: any, cb?: () => void) => {
-        const arr = Array.isArray(keys) ? keys : [keys];
-        for (const k of arr) delete mockStorageStore[k];
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      clear: vi.fn((cb?: () => void) => {
-        for (const k in mockStorageStore) delete mockStorageStore[k];
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      getBytesInUse: vi.fn((_keys, cb) => {
-        if (cb) cb(1024);
-        return Promise.resolve(1024);
-      }),
-    },
-    session: {
-      get: vi.fn(() => Promise.resolve({})),
-      set: vi.fn(() => Promise.resolve()),
-      remove: vi.fn(() => Promise.resolve()),
-    },
-    onChanged: {
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-    },
-  },
-  runtime: {
-    lastError: null,
-  },
-};
-
-(globalThis as any).chrome = mockChrome;
+beforeEach(() => {
+  mock = installChromeMock();
+});
 
 describe('Stale Tabs & Aging Purifier Engine', () => {
   const FIXED_NOW = new Date('2026-10-01T12:00:00Z');
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-    mockStorageStore._backupSnapshots = [];
-    mockStorageStore._schemaVersion = 1;
-    mockStorageStore.tabGroups = [];
-    mockStorageStore.archivedGroups = [];
+    mock.local.seed({ _backupSnapshots: [], _schemaVersion: 1, tabGroups: [], archivedGroups: [] });
   });
 
   describe('1. calculateAgeInDays', () => {
@@ -334,8 +278,7 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
     ];
 
     beforeEach(() => {
-      mockStorageStore.tabGroups = JSON.parse(JSON.stringify(testGroups));
-      mockStorageStore.archivedGroups = [];
+      mock.local.seed({ tabGroups: testGroups, archivedGroups: [] });
     });
 
     it('archiveStaleGroups moves targeted groups to archivedGroups and creates a backup snapshot', () => {
@@ -354,7 +297,7 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
         expect(archived.map((g) => g.id)).toContain(102);
 
         // Verification of backup snapshot creation
-        expect(mockStorageStore._backupSnapshots.length).toBeGreaterThan(0);
+        expect(db()._backupSnapshots.length).toBeGreaterThan(0);
       });
     });
 
@@ -371,9 +314,9 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
       expect(active.length).toBe(1); // only the fresh active group remains
 
       // The bundle lives in the Archive, matching its "Cold Storage" purpose
-      const archived = (mockStorageStore.archivedGroups || []) as TabGroup[];
+      const archived = (db().archivedGroups || []) as TabGroup[];
       const consolidated = archived.find((g) => g.id === res.newGroupId);
-      expect(consolidated).toBeDefined();
+      expect(consolidated).not.toBeUndefined();
       expect(consolidated?.name).toBe('Consolidated Test Archive');
       expect(consolidated?.color).toBe('purple');
       expect(consolidated?.tabs.length).toBe(2);
@@ -381,7 +324,7 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
       // Verify source groups were removed and a snapshot was taken
       expect(active.find((g) => g.id === 101)).toBeUndefined();
       expect(active.find((g) => g.id === 102)).toBeUndefined();
-      expect(mockStorageStore._backupSnapshots.length).toBeGreaterThan(0);
+      expect(db()._backupSnapshots.length).toBeGreaterThan(0);
     });
 
     it('deleteStaleGroups prunes target groups and records a backup snapshot', async () => {
@@ -392,7 +335,72 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
       const active = await getGroups();
       expect(active.length).toBe(2);
       expect(active.find((g) => g.id === 101)).toBeUndefined();
-      expect(mockStorageStore._backupSnapshots.length).toBeGreaterThan(0);
+      expect(db()._backupSnapshots.length).toBeGreaterThan(0);
+    });
+
+    it('deleteStaleGroups snapshot holds the deleted group, so the delete can be undone', async () => {
+      await deleteStaleGroups([101]);
+
+      const snaps = mock.local.snapshots;
+      expect(snaps).toHaveLength(1);
+      expect(snaps[0].data.tabGroups).toEqual(testGroups);
+      expect(snaps[0].data.tabGroups?.find((g) => g.id === 101)).toEqual(testGroups[0]);
+    });
+
+    describe.each([
+      ['archiveStaleGroups', () => archiveStaleGroups([999, 998])],
+      ['consolidateStaleFragments', () => consolidateStaleFragments([999])],
+      ['deleteStaleGroups', () => deleteStaleGroups([999])],
+    ] as const)('%s with ids that no longer exist', (_name, run) => {
+      it('writes nothing and takes no snapshot', async () => {
+        const res = await run();
+        expect(Object.values(res).every((v) => v === 0)).toBe(true);
+        expect(mock.local.writeCount).toBe(0);
+        expect(mock.local.snapshots).toEqual([]);
+        expect(mock.local.tabGroups).toEqual(testGroups);
+      });
+    });
+
+    describe('archived-group ids are ignored', () => {
+      const archivedGroup: TabGroup = {
+        id: 201,
+        name: 'Already archived',
+        date: new Date(FIXED_NOW.getTime() - 400 * 24 * 3600 * 1000).toISOString(),
+        tabs: [{ title: 'Old', url: 'https://old.com' }],
+      };
+      beforeEach(() => {
+        mock.local.seed({ archivedGroups: [archivedGroup] });
+      });
+
+      it.each([
+        ['archiveStaleGroups', () => archiveStaleGroups([201])],
+        ['consolidateStaleFragments', () => consolidateStaleFragments([201])],
+        ['deleteStaleGroups', () => deleteStaleGroups([201])],
+      ] as const)('%s leaves an archived group alone', async (_name, run) => {
+        await run();
+        expect(mock.local.archivedGroups).toEqual([archivedGroup]);
+        expect(mock.local.tabGroups).toEqual(testGroups);
+        expect(mock.local.writeCount).toBe(0);
+      });
+
+      it('a mixed selection only acts on the active groups', async () => {
+        const res = await deleteStaleGroups([101, 201]);
+        expect(res).toEqual({ count: 1, tabsDeleted: 1 });
+        expect(mock.local.archivedGroups).toEqual([archivedGroup]);
+        expect(mock.local.tabGroups.map((g) => g.id)).toEqual([102, 103]);
+      });
+    });
+
+    it('a failed write rejects and leaves the library unchanged', async () => {
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await expect(archiveStaleGroups([101])).rejects.toThrow('QUOTA_BYTES quota exceeded');
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(mock.local.tabGroups).toEqual(testGroups);
+      expect(mock.local.archivedGroups).toEqual([]);
     });
 
     it('deleteSingleStaleTab removes a single tab and prunes parent group when it becomes empty', async () => {
@@ -432,10 +440,6 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
 });
 
 describe('Stale Tabs audit remediation', () => {
-  beforeEach(() => {
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-  });
-
   it('escapes parentheses and spaces in Markdown link URLs', () => {
     expect(escapeMarkdownUrl('https://en.wikipedia.org/wiki/React_(software)')).toBe('https://en.wikipedia.org/wiki/React_%28software%29');
     const md = exportStaleTabsToMarkdown([
@@ -448,26 +452,26 @@ describe('Stale Tabs audit remediation', () => {
   });
 
   it('deleteSingleStaleTab verifies the URL and never removes a different tab', async () => {
-    mockStorageStore.tabGroups = [
+    mock.local.seed({ tabGroups: [
       { id: 1, date: '2026-01-01', tabs: [{ title: 'Keep', url: 'https://keep.com' }, { title: 'Del', url: 'https://del.com' }] },
-    ];
+    ] });
     const first = await deleteSingleStaleTab(1, 0, 'https://del.com');
     expect(first.removed).toBe(true);
-    expect(mockStorageStore.tabGroups[0].tabs).toEqual([{ title: 'Keep', url: 'https://keep.com' }]);
+    expect(db().tabGroups[0].tabs).toEqual([{ title: 'Keep', url: 'https://keep.com' }]);
 
     const second = await deleteSingleStaleTab(1, 0, 'https://del.com');
     expect(second.removed).toBe(false);
-    expect(mockStorageStore.tabGroups[0].tabs).toHaveLength(1);
+    expect(db().tabGroups[0].tabs).toHaveLength(1);
   });
 
   it('bundling keeps paths that differ only in case and uses the newest source date', async () => {
-    mockStorageStore.tabGroups = [
+    mock.local.seed({ tabGroups: [
       { id: 1, date: '2026-01-01T00:00:00.000Z', tabs: [{ title: 'A', url: 'https://Site.com/Path' }] },
       { id: 2, date: '2026-02-01T00:00:00.000Z', tabs: [{ title: 'a', url: 'https://site.com/path' }, { title: 'Dup', url: 'https://site.com/Path' }] },
-    ];
+    ] });
     const res = await consolidateStaleFragments([1, 2]);
     expect(res.consolidatedTabsCount).toBe(2);
-    const bundle = mockStorageStore.archivedGroups[0];
+    const bundle = db().archivedGroups[0];
     expect(bundle.date).toBe('2026-02-01T00:00:00.000Z');
     expect(bundle.tabs.map((t: any) => t.url)).toEqual(['https://Site.com/Path', 'https://site.com/path']);
   });

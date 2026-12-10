@@ -4,6 +4,7 @@ import {
   SORT_OPTIONS,
   COLOR_FILTER_ITEMS,
   filterAndSortTabGroups,
+  countGroupsByColor,
 } from './storage';
 
 describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {
@@ -105,19 +106,19 @@ describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {
       expect(result.map((g) => g.name)).toEqual(['Backend Research', 'Zeta Notes']);
     });
 
-    it('computes live color tag counts accurately across all collections', () => {
-      const counts = new Map<string, number>();
-      for (const g of mockGroups) {
-        const c = g.color || 'none';
-        counts.set(c, (counts.get(c) || 0) + 1);
-      }
+    it('countGroupsByColor counts every collection under its color tag or "none"', () => {
+      const counts = countGroupsByColor([
+        ...mockGroups,
+        { id: 106, date: '2026-08-12', color: 'purple', tabs: [] },
+        { id: 107, date: '2026-08-12', tabs: [] },
+      ]);
 
-      expect(counts.get('purple')).toBe(1);
-      expect(counts.get('blue')).toBe(1);
-      expect(counts.get('green')).toBe(1);
-      expect(counts.get('red')).toBe(1);
-      expect(counts.get('none')).toBe(1);
-      expect(counts.get('yellow') || 0).toBe(0);
+      expect(Object.fromEntries(counts)).toEqual({ purple: 2, blue: 1, green: 1, red: 1, none: 2 });
+      expect(counts.has('yellow')).toBe(false);
+    });
+
+    it('countGroupsByColor returns an empty map for no collections', () => {
+      expect(countGroupsByColor([]).size).toBe(0);
     });
   });
 
@@ -180,6 +181,27 @@ describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {
       ]);
     });
 
+    it('sorting groups with invalid or missing dates keeps every group', () => {
+      const odd: TabGroup[] = [
+        { id: 1, date: '2026-01-01T00:00:00Z', tabs: [] },
+        { id: 2, date: 'not a date', tabs: [] },
+        { id: 3, date: undefined as unknown as string, tabs: [] },
+      ];
+      for (const sort of ['date-desc', 'date-asc'] as const) {
+        const result = filterAndSortTabGroups(odd, new Set(), '', sort);
+        expect(result.map((g) => g.id).sort()).toEqual([1, 2, 3]);
+      }
+    });
+
+    it('unnamed groups sort by name as "Saved Group"', () => {
+      const groups: TabGroup[] = [
+        { id: 1, name: 'Zulu', date: '2026-01-01', tabs: [] },
+        { id: 2, date: '2026-01-01', tabs: [] },
+        { id: 3, name: 'Alpha', date: '2026-01-01', tabs: [] },
+      ];
+      expect(filterAndSortTabGroups(groups, new Set(), '', 'title-asc').map((g) => g.id)).toEqual([3, 2, 1]);
+    });
+
     it('sorts by color tag spectrum order (blue -> green -> red -> purple -> none)', () => {
       const result = filterAndSortTabGroups(mockGroups, new Set(), '', 'color');
       expect(result.map((g) => g.color || 'none')).toEqual([
@@ -213,19 +235,66 @@ describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {
       expect(result[0].name).toBe('Zeta Notes');
     });
 
-    it('handles special regex characters safely in search input', () => {
-      const specialGroups: TabGroup[] = [
-        {
-          id: 999,
-          name: 'Regex [Test] (Special+Chars)',
-          date: '2026-08-18',
-          tabs: [{ title: 'Special? URL* [Docs]', url: 'https://test.com/[path]' }],
-        },
+    describe('regex metacharacters are matched literally', () => {
+      const regexGroups: TabGroup[] = [
+        { id: 1, name: 'abc', date: '2026-08-18', tabs: [{ title: 'Plain', url: 'https://plain.com' }] },
+        { id: 2, name: 'a.c', date: '2026-08-17', tabs: [{ title: 'Dotted', url: 'https://dotted.com' }] },
+        { id: 3, name: 'Calls f(x)', date: '2026-08-16', tabs: [{ title: 'Parens', url: 'https://parens.com' }] },
+        { id: 4, name: 'Regex [Test] (Special+Chars)', date: '2026-08-15', tabs: [{ title: 'Special? URL* [Docs]', url: 'https://test.com/[path]' }] },
       ];
+      const search = (q: string) => filterAndSortTabGroups(regexGroups, new Set(), q, 'date-desc').map((g) => g.name);
 
-      const result = filterAndSortTabGroups(specialGroups, new Set(), '[Test]', 'date-desc');
-      expect(result.length).toBe(1);
-      expect(result[0].name).toBe('Regex [Test] (Special+Chars)');
+      it('"." only matches a literal dot', () => {
+        expect(search('a.c')).toEqual(['a.c']);
+      });
+
+      it('an unbalanced "(" does not throw and matches literally', () => {
+        expect(search('(')).toEqual(['Calls f(x)', 'Regex [Test] (Special+Chars)']);
+      });
+
+      it('character classes and quantifiers match literally', () => {
+        expect(search('[Test]')).toEqual(['Regex [Test] (Special+Chars)']);
+        expect(search('URL*')).toEqual(['Regex [Test] (Special+Chars)']);
+        expect(search('.*')).toEqual([]);
+      });
+    });
+
+    describe('search scope inside groups', () => {
+      it('a tab match narrows the tabs shown inside the matching group', () => {
+        const result = filterAndSortTabGroups(mockGroups, new Set(), 'tailwind', 'date-desc');
+        expect(result).toHaveLength(1);
+        expect(result[0].name).toBe('Design System');
+        expect(result[0].tabs).toEqual([{ title: 'Tailwind CSS Docs', url: 'https://tailwindcss.com' }]);
+      });
+
+      it('matches tab URLs as well as titles', () => {
+        const result = filterAndSortTabGroups(mockGroups, new Set(), 'lobste.rs', 'date-desc');
+        expect(result.map((g) => g.name)).toEqual(['Unorganized Quick Links']);
+        expect(result[0].tabs.map((t) => t.title)).toEqual(['Article B']);
+      });
+
+      it('a group-name match with no tab match keeps all of its tabs', () => {
+        const result = filterAndSortTabGroups(mockGroups, new Set(), 'BACKEND', 'date-desc');
+        expect(result).toHaveLength(1);
+        expect(result[0].tabs).toEqual(mockGroups[1].tabs);
+      });
+
+      it('does not mutate the input groups', () => {
+        const before = JSON.parse(JSON.stringify(mockGroups));
+        filterAndSortTabGroups(mockGroups, new Set(['purple']), 'tailwind', 'title-asc');
+        expect(mockGroups).toEqual(before);
+      });
+
+      it('a whitespace-only query does not filter anything', () => {
+        const result = filterAndSortTabGroups(mockGroups, new Set(), '   \t ', 'date-desc');
+        expect(result).toHaveLength(mockGroups.length);
+        expect(result.find((g) => g.id === 101)?.tabs).toHaveLength(3);
+      });
+
+      it('surrounding whitespace in the query is ignored', () => {
+        const result = filterAndSortTabGroups(mockGroups, new Set(), '  zeta  ', 'date-desc');
+        expect(result.map((g) => g.name)).toEqual(['Zeta Notes']);
+      });
     });
   });
 

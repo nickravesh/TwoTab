@@ -24,46 +24,41 @@ import {
   LINK_HEALTH_TRANSIENT_TTL_MS,
 } from './linkHealth';
 import { type TabGroup } from './storage';
+import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMock';
 
-// In-memory store for chrome.storage.local
-let mockStorageStore: Record<string, any> = {};
+let mock: ChromeMock;
+/** A deep copy of everything in chrome.storage.local. */
+const db = (): Record<string, any> => mock.local.data;
 
-const mockChrome = {
-  storage: {
-    local: {
-      get: vi.fn((keys: string | string[] | null) => {
-        if (!keys) return Promise.resolve(mockStorageStore);
-        if (typeof keys === 'string') {
-          return Promise.resolve({ [keys]: mockStorageStore[keys] });
-        }
-        const result: Record<string, any> = {};
-        for (const k of keys) {
-          result[k] = mockStorageStore[k];
-        }
-        return Promise.resolve(result);
-      }),
-      set: vi.fn((items: Record<string, any>, callback?: () => void) => {
-        Object.assign(mockStorageStore, items);
-        if (callback) callback();
-        return Promise.resolve();
-      }),
-    },
-  },
-  runtime: {
-    get lastError() {
-      return null;
-    },
-  },
+beforeEach(() => {
+  mock = installChromeMock();
+});
+
+/** Minimal fetch Response stand-in. */
+const response = (status: number, url: string) => ({ ok: status >= 200 && status < 300, status, url }) as unknown as Response;
+
+/** Installs a fetch mock for this test (removed by unstubGlobals). */
+const stubFetch = (impl: (url: string, init?: RequestInit) => Promise<unknown>) => {
+  const fn = vi.fn(impl);
+  vi.stubGlobal('fetch', fn);
+  return fn;
 };
 
-(globalThis as any).chrome = mockChrome;
+/** A fetch that answers after `delayMs` and rejects with an AbortError when its signal aborts. */
+const abortableFetch = (answer: (url: string) => Response, delayMs: number) =>
+  (url: string, init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(answer(url)), delayMs);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        reject(new DOMException('aborted', 'AbortError'));
+      });
+    });
+
+/** Overrides navigator.onLine for this test (restore with vi.restoreAllMocks). */
+const setOnline = (value: boolean) => vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(value);
 
 describe('Link Health & Dead Link Inspector Engine', () => {
-  beforeEach(() => {
-    mockStorageStore = {};
-    vi.clearAllMocks();
-  });
-
   // ---------------------------------------------------------------------------
   // 1. URL Protocol Validation & Domain Extraction
   // ---------------------------------------------------------------------------
@@ -125,7 +120,7 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       await saveLinkHealthCache(initialCache);
 
       const loaded = await getLinkHealthCache();
-      expect(loaded['https://fresh.com']).toBeDefined();
+      expect(loaded['https://fresh.com']).toEqual(initialCache['https://fresh.com']);
       expect(loaded['https://expired.com']).toBeUndefined(); // Filtered by 7-day TTL
     });
 
@@ -168,18 +163,13 @@ describe('Link Health & Dead Link Inspector Engine', () => {
   // 3. Single URL Health Verification & Status Classification
   // ---------------------------------------------------------------------------
   describe('checkSingleUrl Status Classification', () => {
-    const originalFetch = globalThis.fetch;
-
     afterEach(() => {
-      globalThis.fetch = originalFetch;
+      vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     it('Healthy: returns status healthy for 200 OK without redirect', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        url: 'https://example.com/page',
-      });
+      stubFetch(() => Promise.resolve(response(200, 'https://example.com/page')));
 
       const res = await checkSingleUrl('https://example.com/page');
       expect(res.status).toBe('healthy');
@@ -188,67 +178,64 @@ describe('Link Health & Dead Link Inspector Engine', () => {
     });
 
     it('Redirected: detects destination URL changes (e.g. HTTP to HTTPS or renamed repo)', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        url: 'https://github.com/new-org/new-repo',
-      });
+      stubFetch(() => Promise.resolve(response(200, 'https://github.com/new-org/new-repo')));
 
       const res = await checkSingleUrl('https://github.com/old-org/old-repo');
       expect(res.status).toBe('redirected');
       expect(res.finalUrl).toBe('https://github.com/new-org/new-repo');
     });
 
-    it('Protected / Auth Wall: flags 401, 403, and 429 as protected (NOT dead)', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 403,
-        url: 'https://private.corp.internal/doc',
-      });
+    it.each([
+      [401, 'protected', 'Authentication / Protected (401/403)'],
+      [403, 'protected', 'Authentication / Protected (401/403)'],
+      [429, 'protected', 'Rate limited (429)'],
+      [404, 'broken', 'Not Found (404)'],
+      [410, 'broken', 'Page Gone (410)'],
+      [500, 'unreachable', 'Server Error (500)'],
+      [502, 'unreachable', 'Server Error (502)'],
+      [503, 'unreachable', 'Server Error (503)'],
+      [504, 'unreachable', 'Server Error (504)'],
+    ] as const)('HTTP %i is classified as %s', async (code, status, error) => {
+      const fetchMock = stubFetch((url: string) => Promise.resolve(response(code, url)));
 
-      const res = await checkSingleUrl('https://private.corp.internal/doc');
-      expect(res.status).toBe('protected');
-      expect(res.statusCode).toBe(403);
+      const res = await checkSingleUrl('https://example.com/page');
+      expect(res).toMatchObject({ url: 'https://example.com/page', status, statusCode: code, error });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('Broken / 404: flags 404 and 410 as broken', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 404,
-        url: 'https://example.com/deleted-post',
-      });
-
-      const res = await checkSingleUrl('https://example.com/deleted-post');
-      expect(res.status).toBe('broken');
-      expect(res.statusCode).toBe(404);
-      expect(res.error).toBe('Not Found (404)');
+    it('a server error is never reported as broken (so it can never be purged)', async () => {
+      stubFetch((url: string) => Promise.resolve(response(500, url)));
+      expect((await checkSingleUrl('https://flaky.com')).status).not.toBe('broken');
     });
 
     it('HEAD 405 Method Not Allowed: automatically retries with GET fallback', async () => {
-      const fetchMock = vi.fn()
-        .mockResolvedValueOnce({
-          ok: false,
-          status: 405, // HEAD blocked
-          url: 'https://cloudflare-protected.com',
-        })
-        .mockResolvedValueOnce({
-          ok: true,
-          status: 200, // GET succeeds
-          url: 'https://cloudflare-protected.com',
-        });
-
-      globalThis.fetch = fetchMock;
+      const fetchMock = stubFetch(() => Promise.resolve(response(200, 'https://cloudflare-protected.com')));
+      fetchMock.mockResolvedValueOnce(response(405, 'https://cloudflare-protected.com'));
 
       const res = await checkSingleUrl('https://cloudflare-protected.com');
       expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls.map((c) => (c[1] as RequestInit).method)).toEqual(['HEAD', 'GET']);
       expect(res.status).toBe('healthy');
       expect(res.statusCode).toBe(200);
     });
 
-    it('Unreachable: handles server 500 errors and timeouts gracefully when network is online', async () => {
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+    it('HEAD timeout: reports "Connection timed out" without a GET retry', async () => {
+      vi.useFakeTimers();
+      const fetchMock = stubFetch(abortableFetch(() => response(200, 'https://slow.com'), 60_000));
+
+      const pending = checkSingleUrl('https://slow.com', 1000);
+      await vi.advanceTimersByTimeAsync(1000);
+      const res = await pending;
+
+      expect(res).toMatchObject({ status: 'unreachable', error: 'Connection timed out' });
+      expect(res.statusCode).toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('Unreachable: a refused connection while online is unreachable with the error message', async () => {
+      stubFetch((url: string) => {
         if (url.includes('generate_204') || url.includes('1.1.1.1')) {
-          return Promise.resolve({ ok: true, status: 204 });
+          return Promise.resolve(response(204, url));
         }
         return Promise.reject(new Error('Server Connection Refused'));
       });
@@ -259,9 +246,23 @@ describe('Link Health & Dead Link Inspector Engine', () => {
     });
 
     it('Offline Network Drop: throws NetworkOfflineError when internet connectivity probe fails', async () => {
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('TypeError: Failed to fetch'));
+      stubFetch(() => Promise.reject(new Error('TypeError: Failed to fetch')));
 
       await expect(checkSingleUrl('https://any-site.com')).rejects.toThrow(NetworkOfflineError);
+    });
+
+    it('throws NetworkOfflineError without fetching when the browser is offline', async () => {
+      const fetchMock = stubFetch(() => Promise.resolve(response(200, 'https://x.com')));
+      setOnline(false);
+
+      await expect(checkSingleUrl('https://x.com')).rejects.toThrow(NetworkOfflineError);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('non-http URLs are unreachable without a request', async () => {
+      const fetchMock = stubFetch(() => Promise.resolve(response(200, 'x')));
+      expect(await checkSingleUrl('chrome://settings')).toMatchObject({ status: 'unreachable', error: 'Non-HTTP protocol' });
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -269,76 +270,91 @@ describe('Link Health & Dead Link Inspector Engine', () => {
   // 4. Domain Rate Limiter & Concurrency Scheduler
   // ---------------------------------------------------------------------------
   describe('DomainRateLimiter', () => {
-    it('enqueues and executes tasks respecting domain and global limits', async () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    const healthy = (url: string): LinkHealthResult => ({ url, status: 'healthy', statusCode: 200, checkedAt: '2026-01-01T00:00:00.000Z' });
+
+    it('runs different hosts concurrently but one task per host at a time', async () => {
       const limiter = new DomainRateLimiter(4, 1, 10);
       const executionOrder: string[] = [];
 
-      const makeTask = (name: string, url: string, delayMs = 15) => () =>
+      const run = (name: string, url: string) =>
         limiter.enqueue(url, async () => {
           executionOrder.push(`start-${name}`);
-          await new Promise((r) => setTimeout(r, delayMs));
+          await new Promise((r) => setTimeout(r, 15));
           executionOrder.push(`end-${name}`);
-          return {
-            url,
-            status: 'healthy',
-            statusCode: 200,
-            checkedAt: new Date().toISOString(),
-          };
+          return healthy(url);
         });
 
-      const p1 = makeTask('github-1', 'https://github.com/repo1')();
-      const p2 = makeTask('github-2', 'https://github.com/repo2')();
-      const p3 = makeTask('google-1', 'https://google.com/search')();
+      const all = Promise.all([
+        run('github-1', 'https://github.com/repo1'),
+        run('github-2', 'https://github.com/repo2'),
+        run('google-1', 'https://google.com/search'),
+      ]);
 
-      await Promise.all([p1, p2, p3]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(executionOrder).toEqual(['start-github-1', 'start-google-1']);
 
-      // github-1 and google-1 should start concurrently, while github-2 waits for github-1
-      expect(executionOrder).toContain('start-github-1');
-      expect(executionOrder).toContain('start-google-1');
+      await vi.runAllTimersAsync();
+      await all;
       expect(executionOrder.indexOf('start-github-2')).toBeGreaterThan(executionOrder.indexOf('end-github-1'));
+      expect(executionOrder.filter((e) => e.startsWith('end-'))).toHaveLength(3);
     });
 
-    it('pause and resume: halts task dispatching immediately and resumes when triggered', async () => {
+    it('pause holds queued tasks until resume', async () => {
       const limiter = new DomainRateLimiter(2, 2, 5);
       const executed: string[] = [];
-
-      const makeTask = (name: string) => () =>
+      const run = (name: string) =>
         limiter.enqueue(`https://${name}.com`, async () => {
           executed.push(name);
-          return {
-            url: `https://${name}.com`,
-            status: 'healthy',
-            statusCode: 200,
-            checkedAt: new Date().toISOString(),
-          };
+          return healthy(`https://${name}.com`);
         });
 
       limiter.pause();
-      const p1 = makeTask('task-1')();
-      const p2 = makeTask('task-2')();
+      const all = Promise.all([run('task-1'), run('task-2')]);
 
-      await new Promise((r) => setTimeout(r, 20));
-      // Should NOT have executed because limiter is paused
+      await vi.advanceTimersByTimeAsync(1000);
       expect(executed).toEqual([]);
+      expect(limiter.pendingCount).toBe(2);
 
       limiter.resume();
-      await Promise.all([p1, p2]);
-      expect(executed).toContain('task-1');
-      expect(executed).toContain('task-2');
+      await vi.runAllTimersAsync();
+      await all;
+      expect(executed.sort()).toEqual(['task-1', 'task-2']);
     });
 
-    it('checkInternetConnectivity: detects online and offline states', async () => {
-      const originalFetch = globalThis.fetch;
-      globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 204 });
+    it('clearQueue rejects queued tasks with an AbortError without running them', async () => {
+      const limiter = new DomainRateLimiter(1, 1, 0);
+      const task = vi.fn(async () => healthy('https://a.com'));
+      limiter.pause();
+      const pending = limiter.enqueue('https://a.com', task);
 
-      const isOnline = await checkInternetConnectivity(1000);
-      expect(isOnline).toBe(true);
+      limiter.clearQueue();
 
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
-      const isOffline = await checkInternetConnectivity(1000);
-      expect(isOffline).toBe(false);
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(task).not.toHaveBeenCalled();
+    });
 
-      globalThis.fetch = originalFetch;
+    it('checkInternetConnectivity: online when a probe answers, offline when both probes fail', async () => {
+      stubFetch(() => Promise.resolve(response(204, 'https://www.google.com/generate_204')));
+      expect(await checkInternetConnectivity(1000)).toBe(true);
+
+      const failing = stubFetch(() => Promise.reject(new Error('Network error')));
+      expect(await checkInternetConnectivity(1000)).toBe(false);
+      expect(failing).toHaveBeenCalledTimes(2); // Google probe, then Cloudflare probe
+    });
+
+    it('checkInternetConnectivity: offline without probing when navigator.onLine is false', async () => {
+      const fetchMock = stubFetch(() => Promise.resolve(response(204, 'x')));
+      setOnline(false);
+      expect(await checkInternetConnectivity(1000)).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -346,21 +362,20 @@ describe('Link Health & Dead Link Inspector Engine', () => {
   // 5. HealthScanController (Library Orchestrator)
   // ---------------------------------------------------------------------------
   describe('HealthScanController', () => {
-    const originalFetch = globalThis.fetch;
-
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
     afterEach(() => {
-      globalThis.fetch = originalFetch;
+      vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     it('scans library tabs, reports progress, and caches results', async () => {
-      globalThis.fetch = vi.fn().mockImplementation((url: string) => {
-        if (url.includes('404')) {
-          return Promise.resolve({ ok: false, status: 404, url });
-        }
-        if (url.includes('redirect')) {
-          return Promise.resolve({ ok: true, status: 200, url: `${url}-new` });
-        }
-        return Promise.resolve({ ok: true, status: 200, url });
+      stubFetch((url: string) => {
+        if (url.includes('404')) return Promise.resolve(response(404, url));
+        if (url.includes('redirect')) return Promise.resolve(response(200, `${url}-new`));
+        if (url.includes('500')) return Promise.resolve(response(500, url));
+        return Promise.resolve(response(200, url));
       });
 
       const controller = new HealthScanController({ maxGlobalConcurrency: 4, maxPerDomainConcurrency: 2 });
@@ -370,56 +385,89 @@ describe('Link Health & Dead Link Inspector Engine', () => {
         { url: 'https://site1.com', title: 'Site 1' },
         { url: 'https://site2.com/404', title: 'Site 2 Broken' },
         { url: 'https://site3.com/redirect', title: 'Site 3 Redirect' },
+        { url: 'https://site4.com/500', title: 'Site 4 Server Error' },
+        { url: 'https://site1.com', title: 'Duplicate of Site 1' }, // checked once
         { url: 'chrome://settings', title: 'Ignored System Tab' }, // should be skipped
       ];
 
-      const results = await controller.scan(
-        tabs,
-        (progress) => progressUpdates.push({ ...progress }),
-        { forceRefresh: true }
-      );
+      const scan = controller.scan(tabs, (progress) => progressUpdates.push({ ...progress }), { forceRefresh: true });
+      await vi.runAllTimersAsync();
+      const results = await scan;
 
-      expect(Object.keys(results).length).toBe(3);
+      expect(Object.keys(results).sort()).toEqual([
+        'https://site1.com', 'https://site2.com/404', 'https://site3.com/redirect', 'https://site4.com/500',
+      ]);
       expect(results['https://site1.com'].status).toBe('healthy');
       expect(results['https://site2.com/404'].status).toBe('broken');
       expect(results['https://site3.com/redirect'].status).toBe('redirected');
+      expect(results['https://site4.com/500'].status).toBe('unreachable');
 
-      expect(progressUpdates.length).toBeGreaterThan(0);
       const lastProgress = progressUpdates[progressUpdates.length - 1];
-      expect(lastProgress.total).toBe(3);
-      expect(lastProgress.checked).toBe(3);
-      expect(lastProgress.healthy).toBe(1);
-      expect(lastProgress.broken).toBe(1);
-      expect(lastProgress.redirected).toBe(1);
+      expect(lastProgress).toMatchObject({ total: 4, checked: 4, healthy: 1, broken: 1, redirected: 1, unreachable: 1, isScanning: false });
+
+      // Results are persisted to the cache
+      expect(Object.keys(db().twotab_link_health_cache).sort()).toEqual(Object.keys(results).sort());
     });
 
-    it('handles pause, resume, and cancellation cleanly', async () => {
-      globalThis.fetch = vi.fn().mockImplementation(() =>
-        new Promise((resolve) =>
-          setTimeout(() => resolve({ ok: true, status: 200, url: 'https://slow.com' }), 50)
-        )
-      );
+    it('reuses fresh cached results unless forceRefresh is set', async () => {
+      const fetchMock = stubFetch((url: string) => Promise.resolve(response(200, url)));
+      mock.local.seed({ twotab_link_health_cache: {
+        'https://cached.com': { url: 'https://cached.com', status: 'broken', statusCode: 404, checkedAt: new Date().toISOString() },
+      } });
 
       const controller = new HealthScanController();
-      const tabs = [
-        { url: 'https://slow1.com', title: 'S1' },
-        { url: 'https://slow2.com', title: 'S2' },
-        { url: 'https://slow3.com', title: 'S3' },
-      ];
+      const scan = controller.scan([{ url: 'https://cached.com', title: 'c' }, { url: 'https://new.com', title: 'n' }], () => {});
+      await vi.runAllTimersAsync();
+      const results = await scan;
 
-      const scanPromise = controller.scan(tabs, () => {});
+      expect(results['https://cached.com'].status).toBe('broken');
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://new.com']);
+    });
 
-      expect(controller.paused).toBe(false);
+    it('pause stops further requests and resume completes the scan', async () => {
+      const fetchMock = stubFetch(abortableFetch((url) => response(200, url), 50));
+      const controller = new HealthScanController({ maxGlobalConcurrency: 1 });
+      const tabs = [1, 2, 3].map((i) => ({ url: `https://slow${i}.com`, title: `S${i}` }));
+
+      const scan = controller.scan(tabs, () => {}, { forceRefresh: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
       controller.pause();
       expect(controller.paused).toBe(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
 
       controller.resume();
       expect(controller.paused).toBe(false);
+      await vi.runAllTimersAsync();
+      const results = await scan;
+
+      expect(Object.values(results).map((r) => r.status)).toEqual(['healthy', 'healthy', 'healthy']);
+      // The aborted first request was re-queued and checked again
+      expect(fetchMock.mock.calls.map((c) => c[0]).sort()).toEqual([
+        'https://slow1.com', 'https://slow1.com', 'https://slow2.com', 'https://slow3.com',
+      ]);
+    });
+
+    it('cancel stops the scan: no further requests and no results recorded after it', async () => {
+      const fetchMock = stubFetch(abortableFetch((url) => response(200, url), 50));
+      const controller = new HealthScanController({ maxGlobalConcurrency: 1 });
+      const tabs = [1, 2, 3, 4, 5].map((i) => ({ url: `https://host${i}.com`, title: `${i}` }));
+      const progress = vi.fn();
+
+      const scan = controller.scan(tabs, progress, { forceRefresh: true });
+      await vi.advanceTimersByTimeAsync(60); // first URL done, second in flight
+      expect(fetchMock).toHaveBeenCalledTimes(2);
 
       controller.cancel();
       expect(controller.cancelled).toBe(true);
+      await vi.runAllTimersAsync();
+      const results = await scan;
 
-      await scanPromise;
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(Object.keys(results)).toEqual(['https://host1.com']);
+      expect(progress).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -427,25 +475,30 @@ describe('Link Health & Dead Link Inspector Engine', () => {
   // 6. Batch Actions (Redirects, Quarantining & Purging)
   // ---------------------------------------------------------------------------
   describe('Batch Resolution Actions', () => {
+    const library = (): TabGroup[] => [
+      {
+        id: 101,
+        date: '2026-08-21',
+        name: 'Research Group',
+        tabs: [
+          { title: 'Good Tab', url: 'https://good.com' },
+          { title: 'Redirect Tab', url: 'https://old-repo.com' },
+          { title: 'Dead Tab', url: 'https://dead404.com' },
+        ],
+      },
+      {
+        id: 102,
+        date: '2026-08-21',
+        name: 'Dead Only Group',
+        tabs: [{ title: 'Another Dead Tab', url: 'https://another-dead.com' }],
+      },
+    ];
+    const archived = (): TabGroup[] => [
+      { id: 300, date: '2026-01-01', name: 'Archived', tabs: [{ title: 'Archived dead', url: 'https://dead404.com' }] },
+    ];
+
     beforeEach(() => {
-      mockStorageStore.tabGroups = [
-        {
-          id: 101,
-          date: '2026-08-21',
-          name: 'Research Group',
-          tabs: [
-            { title: 'Good Tab', url: 'https://good.com' },
-            { title: 'Redirect Tab', url: 'https://old-repo.com' },
-            { title: 'Dead Tab', url: 'https://dead404.com' },
-          ],
-        },
-        {
-          id: 102,
-          date: '2026-08-21',
-          name: 'Dead Only Group',
-          tabs: [{ title: 'Another Dead Tab', url: 'https://another-dead.com' }],
-        },
-      ];
+      mock.local.seed({ tabGroups: library(), archivedGroups: archived() });
     });
 
     it('applyBatchRedirects: atomically replaces old URLs with target destinations', async () => {
@@ -455,9 +508,24 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(res.updatedCount).toBe(1);
       expect(res.affectedGroupsCount).toBe(1);
 
-      const updatedGroups: TabGroup[] = mockStorageStore.tabGroups;
-      const group = updatedGroups.find((g) => g.id === 101);
-      expect(group?.tabs.find((t) => t.title === 'Redirect Tab')?.url).toBe('https://new-repo.com');
+      const group = mock.local.tabGroups.find((g) => g.id === 101);
+      expect(group?.tabs.map((t) => t.url)).toEqual(['https://good.com', 'https://new-repo.com', 'https://dead404.com']);
+      expect(group?.tabs[1].title).toBe('Redirect Tab');
+    });
+
+    it('applyBatchRedirects moves the cached result to the new URL', async () => {
+      const checkedAt = new Date().toISOString();
+      mock.local.seed({ twotab_link_health_cache: {
+        'https://old-repo.com': { url: 'https://old-repo.com', status: 'redirected', statusCode: 301, finalUrl: 'https://new-repo.com', checkedAt },
+        'https://good.com': { url: 'https://good.com', status: 'healthy', statusCode: 200, checkedAt },
+      } });
+
+      await applyBatchRedirects([{ oldUrl: 'https://old-repo.com', newUrl: 'https://new-repo.com' }]);
+
+      const cache = await getLinkHealthCache();
+      expect(cache['https://old-repo.com']).toBeUndefined();
+      expect(cache['https://new-repo.com']).toEqual({ url: 'https://new-repo.com', status: 'healthy', statusCode: 301, checkedAt });
+      expect(cache['https://good.com'].status).toBe('healthy');
     });
 
     it('quarantineBrokenLinks: moves broken tabs into a new archive group and cleans empty groups', async () => {
@@ -465,37 +533,96 @@ describe('Link Health & Dead Link Inspector Engine', () => {
 
       const res = await quarantineBrokenLinks(brokenUrls, 'Broken Links Quarantine');
       expect(res.quarantinedCount).toBe(2);
-      expect(res.newGroupId).toBeDefined();
+      expect(res.newGroupId).toEqual(expect.any(Number));
 
-      const updatedGroups: TabGroup[] = mockStorageStore.tabGroups;
+      const updatedGroups = mock.local.tabGroups;
       // Group 102 was entirely dead, so it should be removed
       expect(updatedGroups.find((g) => g.id === 102)).toBeUndefined();
-
-      // Group 101 should only have remaining good and redirect tabs
-      const group101 = updatedGroups.find((g) => g.id === 101);
-      expect(group101?.tabs.length).toBe(2);
+      expect(updatedGroups.find((g) => g.id === 101)?.tabs.map((t) => t.url)).toEqual(['https://good.com', 'https://old-repo.com']);
 
       // Quarantine group goes to the ARCHIVE, first, with a red color tag
       expect(updatedGroups.some((g) => g.name === 'Broken Links Quarantine')).toBe(false);
-      const quarantineGroup: TabGroup = mockStorageStore.archivedGroups[0];
+      const [quarantineGroup, ...rest] = mock.local.archivedGroups;
       expect(quarantineGroup.id).toBe(res.newGroupId);
       expect(quarantineGroup.name).toBe('Broken Links Quarantine');
       expect(quarantineGroup.color).toBe('red');
-      expect(quarantineGroup.tabs.length).toBe(2);
+      expect(quarantineGroup.tabs.map((t) => t.url)).toEqual(brokenUrls);
+      // Existing archived groups are left alone
+      expect(rest).toEqual(archived());
     });
 
-    it('purgeBrokenLinks: permanently removes broken tabs across all groups', async () => {
+    it('quarantineBrokenLinks snapshots the library first', async () => {
+      await quarantineBrokenLinks(['https://dead404.com']);
+      const snaps = mock.local.snapshots;
+      expect(snaps).toHaveLength(1);
+      expect(snaps[0].data).toEqual({ tabGroups: library(), archivedGroups: archived() });
+    });
+
+    it('purgeBrokenLinks: permanently removes broken tabs across all active groups', async () => {
       const brokenUrls = ['https://dead404.com', 'https://another-dead.com'];
 
       const res = await purgeBrokenLinks(brokenUrls);
       expect(res.purgedCount).toBe(2);
       expect(res.affectedGroupsCount).toBe(2);
 
-      const updatedGroups: TabGroup[] = mockStorageStore.tabGroups;
+      const updatedGroups = mock.local.tabGroups;
       // Group 102 should be completely removed as all its tabs were purged
-      expect(updatedGroups.length).toBe(1);
-      expect(updatedGroups[0].id).toBe(101);
-      expect(updatedGroups[0].tabs.length).toBe(2);
+      expect(updatedGroups.map((g) => g.id)).toEqual([101]);
+      expect(updatedGroups[0].tabs.map((t) => t.url)).toEqual(['https://good.com', 'https://old-repo.com']);
+      expect(mock.local.archivedGroups).toEqual(archived());
+    });
+
+    it('purgeBrokenLinks snapshots the library first, so the purge can be undone', async () => {
+      await purgeBrokenLinks(['https://dead404.com', 'https://another-dead.com']);
+      const snaps = mock.local.snapshots;
+      expect(snaps).toHaveLength(1);
+      expect(snaps[0].data.tabGroups).toEqual(library());
+    });
+
+    it.each([
+      ['applyBatchRedirects with no redirects', () => applyBatchRedirects([]), { updatedCount: 0, affectedGroupsCount: 0 }],
+      ['applyBatchRedirects to the same URL', () => applyBatchRedirects([{ oldUrl: 'https://good.com', newUrl: 'https://good.com' }]), { updatedCount: 0, affectedGroupsCount: 0 }],
+      ['applyBatchRedirects for URLs not in the library', () => applyBatchRedirects([{ oldUrl: 'https://nope.com', newUrl: 'https://x.com' }]), { updatedCount: 0, affectedGroupsCount: 0 }],
+      ['quarantineBrokenLinks with no URLs', () => quarantineBrokenLinks([]), { quarantinedCount: 0, newGroupId: null }],
+      ['quarantineBrokenLinks for URLs not in the library', () => quarantineBrokenLinks(['https://nope.com']), { quarantinedCount: 0, newGroupId: null }],
+      ['purgeBrokenLinks with no URLs', () => purgeBrokenLinks([]), { purgedCount: 0, affectedGroupsCount: 0 }],
+      ['purgeBrokenLinks for URLs not in the library', () => purgeBrokenLinks(['https://nope.com']), { purgedCount: 0, affectedGroupsCount: 0 }],
+    ] as const)('%s returns early without writing', async (_name, run, expected) => {
+      expect(await run()).toEqual(expected);
+      expect(mock.local.writeCount).toBe(0);
+      expect(mock.local.tabGroups).toEqual(library());
+    });
+
+    it('purgeBrokenLinks rejects and leaves the library unchanged when the write fails', async () => {
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await expect(purgeBrokenLinks(['https://dead404.com'])).rejects.toThrow('QUOTA_BYTES quota exceeded');
+      } finally {
+        vi.restoreAllMocks();
+      }
+      expect(mock.local.tabGroups).toEqual(library());
+    });
+  });
+
+  describe('getLinkHealthScanState with corrupt or unreadable storage', () => {
+    it('falls back to the default state when the stored value is null', async () => {
+      mock.local.seed({ twotab_link_health_scan_state: null });
+      expect(await getLinkHealthScanState()).toEqual(DEFAULT_LINK_HEALTH_SCAN_STATE);
+    });
+
+    it('falls back to the default state when the storage read fails', async () => {
+      mock.chrome.storage.local.get = vi.fn(() => Promise.reject(new Error('IO error')));
+      expect(await getLinkHealthScanState()).toEqual(DEFAULT_LINK_HEALTH_SCAN_STATE);
+    });
+
+    it('getLinkHealthCache skips entries without a usable checkedAt', async () => {
+      mock.local.seed({ twotab_link_health_cache: {
+        'https://a.com': null,
+        'https://b.com': { url: 'https://b.com', status: 'healthy' },
+        'https://c.com': { url: 'https://c.com', status: 'healthy', checkedAt: 'garbage' },
+      } });
+      expect(await getLinkHealthCache()).toEqual({});
     });
   });
 
@@ -503,13 +630,9 @@ describe('Link Health & Dead Link Inspector Engine', () => {
   // Audit remediation regressions
   // ---------------------------------------------------------------------------
   describe('Audit remediation', () => {
-    const originalFetch = globalThis.fetch;
-    const setOnline = (value: boolean) =>
-      Object.defineProperty(globalThis.navigator, 'onLine', { value, configurable: true });
-
     afterEach(() => {
-      globalThis.fetch = originalFetch;
-      setOnline(true);
+      vi.useRealTimers();
+      vi.restoreAllMocks();
     });
 
     it('classifies redirects to a sign-in page as protected, not redirected', async () => {
@@ -518,7 +641,7 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(isAuthRedirect('https://github.com/old/repo', 'https://github.com/new/repo')).toBe(false);
       expect(isAuthRedirect('https://site.com/login', 'https://site.com/login/')).toBe(false);
 
-      globalThis.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, url: 'https://news.com/signin?r=1' });
+      stubFetch(() => Promise.resolve(response(200, 'https://news.com/signin?r=1')));
       const res = await checkSingleUrl('https://news.com/members/post');
       expect(res.status).toBe('protected');
       expect(res.finalUrl).toBe('https://news.com/signin?r=1');
@@ -531,100 +654,105 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(getCacheTtlForResult({ status: 'unreachable' })).toBe(LINK_HEALTH_TRANSIENT_TTL_MS);
 
       const sevenHoursAgo = new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString();
-      mockStorageStore.twotab_link_health_cache = {
+      mock.local.seed({ twotab_link_health_cache: {
         'https://a.com': { url: 'https://a.com', status: 'healthy', checkedAt: sevenHoursAgo },
         'https://b.com': { url: 'https://b.com', status: 'unreachable', checkedAt: sevenHoursAgo },
-      };
+      } });
       const cache = await getLinkHealthCache();
       expect(Object.keys(cache)).toEqual(['https://a.com']);
     });
 
     it('requests waiting for host capacity during a pause are re-queued, not marked failed', async () => {
-      globalThis.fetch = vi.fn().mockImplementation((url: string, init: RequestInit) =>
-        new Promise((resolve, reject) => {
-          const timer = setTimeout(() => resolve({ ok: true, status: 200, url }), 30);
-          init.signal?.addEventListener('abort', () => {
-            clearTimeout(timer);
-            reject(new DOMException('aborted', 'AbortError'));
-          });
-        })
-      );
+      vi.useFakeTimers();
+      stubFetch(abortableFetch((url) => response(200, url), 30));
 
       const controller = new HealthScanController({ maxGlobalConcurrency: 3, maxPerDomainConcurrency: 1 });
       const tabs = [1, 2, 3].map((i) => ({ url: `https://same.com/${i}`, title: `${i}` }));
       const scan = controller.scan(tabs, () => {}, { forceRefresh: true });
 
-      await new Promise((r) => setTimeout(r, 5));
+      await vi.advanceTimersByTimeAsync(5);
       controller.pause();
-      await new Promise((r) => setTimeout(r, 10));
+      await vi.advanceTimersByTimeAsync(10);
       controller.resume();
 
+      await vi.runAllTimersAsync();
       const results = await scan;
       expect(Object.values(results).map((r) => r.status)).toEqual(['healthy', 'healthy', 'healthy']);
     });
 
     it('a scan waiting for the network settles when cancelled', async () => {
+      vi.useFakeTimers();
       setOnline(false);
-      globalThis.fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      stubFetch(() => Promise.reject(new TypeError('Failed to fetch')));
 
       const controller = new HealthScanController();
-      const scan = controller.scan([{ url: 'https://x.com', title: 'x' }], () => {}, { forceRefresh: true });
-      await new Promise((r) => setTimeout(r, 10));
+      let settled = false;
+      const scan = controller.scan([{ url: 'https://x.com', title: 'x' }], () => {}, { forceRefresh: true }).then((r) => {
+        settled = true;
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(10);
       expect(controller.waitingForNetwork).toBe(true);
 
       controller.cancel();
-      const settled = await Promise.race([scan.then(() => 'settled'), new Promise((r) => setTimeout(() => r('hung'), 200))]);
-      expect(settled).toBe('settled');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(settled).toBe(true);
+      expect(await scan).toEqual({});
     });
 
     it('resume wakes workers that were waiting for the network', async () => {
+      vi.useFakeTimers();
       setOnline(false);
       let online = false;
-      globalThis.fetch = vi.fn().mockImplementation((url: string) =>
-        online ? Promise.resolve({ ok: true, status: 200, url }) : Promise.reject(new TypeError('Failed to fetch'))
+      stubFetch((url: string) =>
+        online ? Promise.resolve(response(200, url)) : Promise.reject(new TypeError('Failed to fetch'))
       );
 
       const controller = new HealthScanController();
       const scan = controller.scan([{ url: 'https://y.com', title: 'y' }], () => {}, { forceRefresh: true });
-      await new Promise((r) => setTimeout(r, 10));
+      await vi.advanceTimersByTimeAsync(10);
       expect(controller.waitingForNetwork).toBe(true);
 
       online = true;
       setOnline(true);
       controller.resume();
-      const results = await Promise.race([scan, new Promise<null>((r) => setTimeout(() => r(null), 300))]);
-      expect(results?.['https://y.com']?.status).toBe('healthy');
+      await vi.advanceTimersByTimeAsync(1000);
+      const results = await scan;
+      expect(results['https://y.com'].status).toBe('healthy');
     });
 
     it('applyBatchRedirects does not create duplicates and snapshots first', async () => {
-      mockStorageStore.tabGroups = [
+      mock.local.seed({ tabGroups: [
         { id: 1, date: '2026-08-21', tabs: [
           { title: 'Old', url: 'https://old.com' },
           { title: 'Already there', url: 'https://new.com' },
         ] },
-      ];
+      ] });
       const res = await applyBatchRedirects([{ oldUrl: 'https://old.com', newUrl: 'https://new.com' }]);
       expect(res).toEqual({ updatedCount: 1, affectedGroupsCount: 1 });
-      expect(mockStorageStore.tabGroups[0].tabs).toEqual([{ title: 'Already there', url: 'https://new.com' }]);
-      expect(mockStorageStore._backupSnapshots).toHaveLength(1);
+      expect(db().tabGroups[0].tabs).toEqual([{ title: 'Already there', url: 'https://new.com' }]);
+      expect(db()._backupSnapshots).toHaveLength(1);
     });
-  });
 
-  it('cancel settles the scan even with requests still queued for host capacity', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn().mockImplementation((url: string) =>
-      new Promise((resolve) => setTimeout(() => resolve({ ok: true, status: 200, url }), 40))
-    );
-    try {
+    it('cancel settles the scan even with requests still queued for host capacity', async () => {
+      vi.useFakeTimers();
+      const fetchMock = stubFetch((url: string) =>
+        new Promise((resolve) => setTimeout(() => resolve(response(200, url)), 40))
+      );
       const controller = new HealthScanController({ maxGlobalConcurrency: 4, maxPerDomainConcurrency: 1 });
       const tabs = [1, 2, 3, 4].map((i) => ({ url: `https://one-host.com/${i}`, title: `${i}` }));
-      const scan = controller.scan(tabs, () => {}, { forceRefresh: true });
-      await new Promise((r) => setTimeout(r, 5));
+      let settled = false;
+      const scan = controller.scan(tabs, () => {}, { forceRefresh: true }).then((r) => {
+        settled = true;
+        return r;
+      });
+      await vi.advanceTimersByTimeAsync(5);
       controller.cancel();
-      const settled = await Promise.race([scan.then(() => 'settled'), new Promise((r) => setTimeout(() => r('hung'), 300))]);
-      expect(settled).toBe('settled');
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(settled).toBe(true);
+      await scan;
+      // Only the request that had already started was sent
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { installChromeMock, type MemoryStorageArea } from '../../../tests/helpers/chromeMock';
 import {
   applyReorganization,
   rollbackReorganization,
+  LIBRARY_CHANGED_ERROR,
 } from './reorganizer';
 import type { ReorganizationPlan } from './types';
 import type { TabGroup } from '../storage';
@@ -57,8 +58,17 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     expect(res.snapshotTimestamp).toBeGreaterThan(0);
 
     const snapshots = await getRollingBackupSnapshots();
-    expect(snapshots.length).toBeGreaterThan(0);
-    expect(snapshots[0].data.tabGroups).toHaveLength(2); // Original 2 groups preserved in snapshot
+    const used = snapshots.find((snap) => snap.timestamp === res.snapshotTimestamp);
+    // Original 2 groups preserved in the snapshot used for Undo
+    expect(used?.data.tabGroups).toEqual(initialGroups);
+
+    // Leftovers land in a grey "Ungrouped Tabs" group right after the proposed
+    // group, at the position of the scanned group; the unrelated group follows.
+    const stored = mockStorage.tabGroups;
+    expect(stored.map((g) => g.name)).toEqual(['Django Group', 'Ungrouped Tabs', 'Untouched Work']);
+    expect(stored[1].color).toBe('grey');
+    expect(stored[1].tabs).toEqual([{ title: 'PostgreSQL Indexing', url: 'https://postgresql.org/index' }]);
+    expect(stored[2]).toEqual(initialGroups[1]);
   });
 
   it('preserves unrelated groups and replaces targeted group with proposed groups', async () => {
@@ -187,5 +197,55 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     const used = snapshots.find((s) => s.timestamp === res.snapshotTimestamp)!;
     expect(used.data.tabGroups?.map((g) => g.name)).toEqual(['Unorganized Mess', 'Untouched Work']);
     expect(snapshots[0].timestamp).not.toBe(res.snapshotTimestamp);
+  });
+
+  describe('failure paths', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('returns success:false and leaves the library untouched when the write fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockStorage.failWritesWith = 'QUOTA_BYTES quota exceeded';
+      const plan: ReorganizationPlan = {
+        originalGroups: [initialGroups[0]],
+        proposedGroups: [{ id: 0, date: '', name: 'Merged', color: 'green', tabs: initialGroups[0].tabs }],
+        ungroupedTabs: [],
+      };
+
+      const res = await applyReorganization(plan);
+
+      expect(res.success).toBe(false);
+      expect(res.error).toMatch(/quota exceeded/i);
+      expect(res.updatedGroups).toEqual([]);
+      expect(res.snapshotTimestamp).toBe(0);
+      expect(mockStorage.tabGroups).toEqual(initialGroups);
+      expect(consoleError).toHaveBeenCalled();
+    });
+
+    it('treats a scanned group deleted since the scan as a conflict', async () => {
+      mockStorage.seed({ tabGroups: [initialGroups[1]] });
+      const plan: ReorganizationPlan = {
+        originalGroups: [initialGroups[0]],
+        proposedGroups: [{ id: 0, date: '', name: 'X', color: 'green', tabs: initialGroups[0].tabs }],
+        ungroupedTabs: [],
+      };
+
+      const res = await applyReorganization(plan);
+
+      expect(res.success).toBe(false);
+      expect(res.conflict).toBe(true);
+      expect(res.error).toBe(LIBRARY_CHANGED_ERROR);
+      // The deleted tabs are not resurrected.
+      expect(mockStorage.tabGroups).toEqual([initialGroups[1]]);
+    });
+
+    it('returns false when rolling back to an unknown snapshot timestamp', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(rollbackReorganization(123456789)).resolves.toBe(false);
+      expect(mockStorage.tabGroups).toEqual(initialGroups);
+      expect(consoleError).toHaveBeenCalled();
+    });
   });
 });

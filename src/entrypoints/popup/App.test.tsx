@@ -1,336 +1,392 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import App from './App';
-import { DEFAULT_USER_PREFERENCES, PREFERENCES_STORAGE_KEY } from '@/lib/storage';
+import { DEFAULT_USER_PREFERENCES, PREFERENCES_STORAGE_KEY, type TabGroup, type UserPreferences } from '@/lib/storage';
+import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
 
 // =============================================================================
-// Chrome API In-Memory Mocks for Popup Unit & Integration Tests
+// Fixtures & chrome mock
 // =============================================================================
 
-const mockStorageStore: Record<string, any> = {};
+type SaveResponse = { status: 'success'; count: number } | { status: 'no_tabs'; reason?: string } | { status: 'error'; message?: string } | undefined;
 
-let mockActiveTabQuery: any[] = [];
-let mockWindowTabsQuery: any[] = [];
+const RESEARCH: TabGroup = {
+  id: 101,
+  date: new Date(Date.now() - 60_000).toISOString(),
+  name: 'Research Paper Tabs',
+  color: 'blue',
+  tabs: [
+    { title: 'arXiv Quantum Computing', url: 'https://arxiv.org/abs/2101.00001' },
+    { title: 'Nature Physics Journal', url: 'https://nature.com/articles/physics' },
+    { title: 'Science Magazine', url: 'https://science.org/journal' },
+  ],
+};
 
-const mockChrome = {
-  storage: {
+const SOCIAL: TabGroup = {
+  id: 102,
+  date: new Date(Date.now() - 120_000).toISOString(),
+  name: 'Social Media Feed',
+  color: 'purple',
+  tabs: [{ title: 'GitHub TwoTab Repo', url: 'https://github.com/nickravesh/TwoTab' }],
+};
+
+let mock: ChromeMock;
+
+/** Installs the shared storage mock plus the tab/window APIs the popup uses. */
+function setupChrome(options: { tabGroups?: TabGroup[]; prefs?: Partial<UserPreferences> } = {}) {
+  mock = installChromeMock({
     local: {
-      get: vi.fn((keys: any) => {
-        if (!keys) return Promise.resolve({ ...mockStorageStore });
-        if (typeof keys === 'string') return Promise.resolve({ [keys]: mockStorageStore[keys] });
-        if (Array.isArray(keys)) {
-          const res: Record<string, any> = {};
-          for (const k of keys) res[k] = mockStorageStore[k];
-          return Promise.resolve(res);
-        }
-        if (typeof keys === 'object' && keys !== null) {
-          const res: Record<string, any> = { ...keys };
-          for (const k in keys) {
-            if (mockStorageStore[k] !== undefined) {
-              res[k] = mockStorageStore[k];
-            }
-          }
-          return Promise.resolve(res);
-        }
-        return Promise.resolve({ ...mockStorageStore });
-      }),
-      set: vi.fn((items: Record<string, any>, cb?: () => void) => {
-        Object.assign(mockStorageStore, items);
-        if (typeof cb === 'function') cb();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: any, cb?: () => void) => {
-        const arr = Array.isArray(keys) ? keys : [keys];
-        for (const k of arr) delete mockStorageStore[k];
-        if (typeof cb === 'function') cb();
-        return Promise.resolve();
-      }),
-      clear: vi.fn((cb?: () => void) => {
-        for (const k in mockStorageStore) delete mockStorageStore[k];
-        if (typeof cb === 'function') cb();
-        return Promise.resolve();
-      }),
-      getBytesInUse: vi.fn(() => Promise.resolve(1024)),
+      [PREFERENCES_STORAGE_KEY]: { ...DEFAULT_USER_PREFERENCES, ...options.prefs },
+      _backupSnapshots: [],
+      _schemaVersion: 1,
+      tabGroups: options.tabGroups ?? [RESEARCH, SOCIAL],
     },
-    session: {
-      get: vi.fn(() => Promise.resolve({})),
-      set: vi.fn(() => Promise.resolve()),
-      remove: vi.fn(() => Promise.resolve()),
-    },
-    onChanged: {
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-    },
-  },
-  tabs: {
-    query: vi.fn((queryInfo: any) => {
-      if (queryInfo.active) {
-        return Promise.resolve(mockActiveTabQuery);
-      }
-      return Promise.resolve(mockWindowTabsQuery);
-    }),
+  });
+  mock.chrome.tabs = {
+    query: vi.fn(() => Promise.resolve([])),
     create: vi.fn(() => Promise.resolve({ id: 999 })),
     remove: vi.fn(() => Promise.resolve()),
     group: vi.fn(() => Promise.resolve(100)),
-  },
-  windows: {
+  };
+  mock.chrome.windows = {
     create: vi.fn(() => Promise.resolve({ id: 1, tabs: [{ id: 1 }] })),
-  },
-  tabGroups: {
-    update: vi.fn(() => Promise.resolve()),
-  },
-  runtime: {
-    lastError: null,
-    getURL: vi.fn((path: string) => `chrome-extension://twotab-test-id/${path}`),
-    getManifest: vi.fn(() => ({ version: '1.15.0' })),
-    sendMessage: vi.fn((msg: any, cb: (res: any) => void) => {
-      if (msg.action === 'saveTabs') {
-        cb({ status: 'success', count: 3 });
-      } else if (msg.action === 'saveAllWindows') {
-        cb({ status: 'success', count: 8 });
-      } else {
-        cb({ status: 'success' });
-      }
-      return Promise.resolve();
-    }),
-    onMessage: {
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-    },
-  },
+  };
+  mock.chrome.tabGroups = { update: vi.fn(() => Promise.resolve()) };
+  respondToSaves({ saveActiveTab: { status: 'success', count: 1 }, saveTabs: { status: 'success', count: 3 }, saveAllWindows: { status: 'success', count: 8 } });
+  return mock;
+}
+
+/** Makes the background worker answer each save action with the given response. */
+function respondToSaves(responses: Partial<Record<string, SaveResponse>>) {
+  mock.chrome.runtime.sendMessage = vi.fn((msg: { action: string }, cb: (res: SaveResponse) => void) => {
+    cb(responses[msg.action]);
+  });
+}
+
+const stashCard = async (name: string) => {
+  const card = (await screen.findByText(name)).closest('.card-interactive');
+  expect(card).toBeInstanceOf(HTMLElement);
+  return card as HTMLElement;
 };
 
-(globalThis as any).chrome = mockChrome;
-
-describe('<PopupApp /> Extension Popup Integration Suite', () => {
+describe('<PopupApp />', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-
-    mockStorageStore[PREFERENCES_STORAGE_KEY] = { ...DEFAULT_USER_PREFERENCES };
-    mockStorageStore._backupSnapshots = [];
-    mockStorageStore._schemaVersion = 1;
-
-    const now = Date.now();
-    mockStorageStore.tabGroups = [
-      {
-        id: 101,
-        date: new Date(now - 60000).toISOString(),
-        name: 'Research Paper Tabs',
-        color: 'blue',
-        tabs: [
-          { title: 'arXiv Quantum Computing', url: 'https://arxiv.org/abs/2101.00001' },
-          { title: 'Nature Physics Journal', url: 'https://nature.com/articles/physics' },
-          { title: 'Science Magazine', url: 'https://science.org/journal' },
-        ],
-      },
-      {
-        id: 102,
-        date: new Date(now - 120000).toISOString(),
-        name: 'Social Media Feed',
-        color: 'purple',
-        tabs: [
-          { title: 'GitHub TwoTab Repo', url: 'https://github.com/nickravesh/TwoTab' },
-        ],
-      },
-    ];
-
-    mockActiveTabQuery = [
-      {
-        id: 42,
-        title: 'Vite Next Gen Tooling',
-        url: 'https://vite.dev/guide',
-        active: true,
-      },
-    ];
-
-    mockWindowTabsQuery = [
-      { id: 42, title: 'Vite Next Gen Tooling', url: 'https://vite.dev/guide' },
-      { id: 43, title: 'Tailwind CSS Documentation', url: 'https://tailwindcss.com' },
-    ];
+    setupChrome();
   });
 
-  it('renders header, quick actions, and recent stashes accurately', async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // ===========================================================================
+  // Rendering
+  // ===========================================================================
+
+  it('renders header, quick actions and the recent stashes', async () => {
     render(<App />);
 
-    // Header brand branding
-    expect(screen.getByText('TwoTab')).toBeDefined();
-    expect(screen.getByTitle('Open Full Dashboard in new tab')).toBeDefined();
+    screen.getByText('TwoTab');
+    screen.getByTitle('Open Full Dashboard in new tab');
+    screen.getByRole('button', { name: /Save Tab/i });
+    screen.getByRole('button', { name: /Save Window/i });
 
-    // Primary action buttons
-    expect(screen.getByRole('button', { name: /Save Tab/i })).toBeDefined();
-    expect(screen.getByRole('button', { name: /Save Window/i })).toBeDefined();
-
-    // Stashes section title and count badge
-    expect(await screen.findByText('Recent Stashes')).toBeDefined();
-    expect(screen.getByText(/2 stashes/i)).toBeDefined();
-
-    // Stash item titles
-    expect(screen.getByText('Research Paper Tabs')).toBeDefined();
-    expect(screen.getByText('Social Media Feed')).toBeDefined();
-
-    // Tab preview truncation text
-    expect(screen.getByText('+1 more tab')).toBeDefined();
+    await screen.findByText('Recent Stashes');
+    expect(await screen.findByText('2 stashes')).toBeTruthy();
+    const research = await stashCard('Research Paper Tabs');
+    within(research).getByText('3 tabs');
+    within(research).getByText('arXiv Quantum Computing');
+    within(research).getByText('+1 more tab');
+    within(await stashCard('Social Media Feed')).getByText('1 tab');
   });
 
-  it('renders clean empty state illustration when zero stashes exist', async () => {
-    mockStorageStore.tabGroups = [];
+  it('renders the empty state when there are no stashes', async () => {
+    setupChrome({ tabGroups: [] });
     render(<App />);
 
-    expect(await screen.findByText('No recent stashes')).toBeDefined();
-    expect(screen.getByText(/Save your active tab or window above to clear clutter/i)).toBeDefined();
+    await screen.findByText('No recent stashes');
+    screen.getByText(/Save your active tab or window above to clear clutter/i);
+    expect(screen.queryByText(/^\d+ stash(es)?$/)).toBeNull();
   });
+
+  // ===========================================================================
+  // Saving through the background worker
+  // ===========================================================================
 
   it('saves the active tab through the background worker', async () => {
     render(<App />);
 
-    const saveTabBtn = screen.getByRole('button', { name: /Save Tab/i });
-    fireEvent.click(saveTabBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
 
-    expect(await screen.findByText('Active tab saved!')).toBeDefined();
-    expect(mockChrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveActiveTab' }, expect.any(Function));
-    // The popup no longer writes storage or closes tabs itself
-    expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
+    await screen.findByText('Active tab saved!');
+    expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveActiveTab' }, expect.any(Function));
+    // The popup does not write storage or close tabs itself
+    expect(mock.chrome.tabs.remove).not.toHaveBeenCalled();
+    expect(mock.local.tabGroups).toHaveLength(2);
   });
 
   it('shows the background reason when the active tab cannot be saved', async () => {
-    mockChrome.runtime.sendMessage.mockImplementationOnce((_msg: any, cb: (res: any) => void) => {
-      cb({ status: 'no_tabs', reason: 'System pages cannot be saved' });
-      return Promise.resolve();
+    respondToSaves({ saveActiveTab: { status: 'no_tabs', reason: 'System pages cannot be saved' } });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
+
+    await screen.findByText('System pages cannot be saved');
+  });
+
+  it('shows the error message the background reports', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    respondToSaves({ saveActiveTab: { status: 'error', message: 'Storage write failed' } });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
+
+    await screen.findByText('Storage write failed');
+  });
+
+  it('shows the chrome.runtime.lastError message when the worker cannot be reached', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: unknown) => void) => {
+      mock.chrome.runtime.lastError = { message: 'Could not establish connection. Receiving end does not exist.' };
+      try {
+        cb(undefined);
+      } finally {
+        mock.chrome.runtime.lastError = undefined;
+      }
     });
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
 
-    expect(await screen.findByText('System pages cannot be saved')).toBeDefined();
+    await screen.findByText('Could not establish connection. Receiving end does not exist.');
+    expect(consoleError).toHaveBeenCalled();
   });
 
-  it('shows an error toast when the background reports a failure', async () => {
-    mockChrome.runtime.sendMessage.mockImplementationOnce((_msg: any, cb: (res: any) => void) => {
-      cb({ status: 'error', message: 'Storage write failed' });
-      return Promise.resolve();
-    });
+  it('falls back to a generic error when the worker sends no response', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    respondToSaves({ saveTabs: undefined });
     render(<App />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    expect(await screen.findByText('Storage write failed')).toBeDefined();
+    await screen.findByText('Failed to save window tabs');
   });
 
-  it('saves current window via background message and reloads collections', async () => {
-    render(<App />);
-
-    const saveWindowBtn = screen.getByRole('button', { name: /Save Window/i });
-    fireEvent.click(saveWindowBtn);
-
-    await waitFor(() => {
-      expect(mockChrome.runtime.sendMessage).toHaveBeenCalledWith(
-        { action: 'saveTabs' },
-        expect.any(Function)
-      );
+  it('disables every save control while a save is in flight', async () => {
+    let finish: ((res: SaveResponse) => void) | undefined;
+    mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: SaveResponse) => void) => {
+      finish = cb;
     });
+    render(<App />);
+    await screen.findByText('Research Paper Tabs');
 
-    expect(await screen.findByText(/Saved 3 tabs!/i)).toBeDefined();
+    const saveTab = screen.getByRole('button', { name: /Save Tab/i }) as HTMLButtonElement;
+    fireEvent.click(saveTab);
+
+    const saveWindow = screen.getByRole('button', { name: /Saving\.\.\./i }) as HTMLButtonElement;
+    const dropdown = saveWindow.nextElementSibling as HTMLButtonElement;
+    expect(saveTab.disabled).toBe(true);
+    expect(saveWindow.disabled).toBe(true);
+    expect(dropdown.disabled).toBe(true);
+    expect(finish).toBeTypeOf('function');
+
+    await act(async () => finish!({ status: 'success', count: 1 }));
+
+    await screen.findByText('Active tab saved!');
+    expect(saveTab.disabled).toBe(false);
+    expect((screen.getByRole('button', { name: /Save Window/i }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('handles save current window when no eligible tabs exist', async () => {
-    mockChrome.runtime.sendMessage.mockImplementationOnce((msg: any, cb: (res: any) => void) => {
-      cb({ status: 'no_tabs', reason: 'All tabs in this window are pinned or system pages' });
-      return Promise.resolve();
+  it('saves the current window and shows the stash the worker stored', async () => {
+    const saved: TabGroup = {
+      id: 103,
+      date: new Date().toISOString(),
+      name: 'Fresh Window',
+      tabs: [
+        { title: 'Vite', url: 'https://vite.dev/guide' },
+        { title: 'Tailwind', url: 'https://tailwindcss.com' },
+      ],
+    };
+    mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: SaveResponse) => void) => {
+      // The background worker writes the new group, then answers.
+      mock.local.seed({ tabGroups: [saved, RESEARCH, SOCIAL] });
+      cb({ status: 'success', count: 2 });
     });
-
     render(<App />);
+    await screen.findByText('2 stashes');
 
-    const saveWindowBtn = screen.getByRole('button', { name: /Save Window/i });
-    fireEvent.click(saveWindowBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    expect(await screen.findByText(/All tabs in this window are pinned or system pages/i)).toBeDefined();
+    await screen.findByText('Saved 2 tabs!');
+    expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
+    await screen.findByText('Fresh Window');
+    screen.getByText('3 stashes');
   });
 
-  it('saves all windows via dropdown action', async () => {
+  it('uses singular wording when one tab was saved', async () => {
+    respondToSaves({ saveTabs: { status: 'success', count: 1 } });
     render(<App />);
 
-    // Open Save Window split dropdown using pointerDown
-    const splitDropdownBtn = screen.getByRole('button', { name: /Save Window/i }).nextElementSibling;
-    fireEvent.pointerDown(splitDropdownBtn!, { button: 0, ctrlKey: false });
+    fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    const saveAllMenuItem = await screen.findByText('Save All Windows');
-    fireEvent.click(saveAllMenuItem);
-
-    await waitFor(() => {
-      expect(mockChrome.runtime.sendMessage).toHaveBeenCalledWith(
-        { action: 'saveAllWindows' },
-        expect.any(Function)
-      );
-    });
-
-    expect(await screen.findByText(/Saved 8 tabs across windows!/i)).toBeDefined();
+    await screen.findByText('Saved 1 tab!');
   });
 
-  it('restores a stash and keeps or removes collection according to user preferences', async () => {
+  it('shows the reason when the window has no eligible tabs', async () => {
+    respondToSaves({ saveTabs: { status: 'no_tabs', reason: 'All tabs in this window are pinned or system pages' } });
     render(<App />);
 
-    const stashCard = (await screen.findByText('Social Media Feed')).closest('.card-interactive');
-    const restoreBtn = within(stashCard as HTMLElement).getByRole('button', { name: /Restore/i });
-    fireEvent.click(restoreBtn);
+    fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    await waitFor(() => {
-      // Default restore destination is 'new_window', triggering chrome.windows.create
-      expect(mockChrome.windows.create).toHaveBeenCalledWith(
-        expect.objectContaining({ focused: true })
-      );
-    });
+    await screen.findByText('All tabs in this window are pinned or system pages');
   });
 
-  it('deletes a stash after confirming in the confirmation dialog', async () => {
+  it('saves all windows from the split-button menu', async () => {
     render(<App />);
 
-    const stashHeading = await screen.findByText('Research Paper Tabs');
-    const stashCard = stashHeading.closest('.card-interactive');
-    const deleteBtn = within(stashCard as HTMLElement).getByRole('button', { name: /Delete/i });
-    fireEvent.click(deleteBtn);
+    const trigger = screen.getByRole('button', { name: /Save Window/i }).nextElementSibling as HTMLElement;
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByText('Save All Windows'));
 
-    // Confirmation dialog appears
-    expect(await screen.findByText('Delete Stash')).toBeDefined();
-    expect(screen.getByText(/Are you sure you want to delete/i)).toBeDefined();
-
-    // Confirm deletion
-    const dialogConfirmBtn = screen.getByRole('button', { name: /^Delete$/i });
-    fireEvent.click(dialogConfirmBtn);
-
-    await waitFor(() => {
-      expect(screen.queryByText('Research Paper Tabs')).toBeNull();
-      expect(mockStorageStore.tabGroups.some((g: any) => g.id === 101)).toBe(false);
-    });
+    await screen.findByText('Saved 8 tabs across windows!');
+    expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveAllWindows' }, expect.any(Function));
   });
 
-  it('cancels stash deletion when Cancel is clicked in dialog', async () => {
+  it('shows the keyboard shortcuts Chrome reports in the save menu', async () => {
+    mock.chrome.commands = {
+      getAll: vi.fn((cb: (commands: chrome.commands.Command[]) => void) =>
+        cb([
+          { name: 'save-window', shortcut: 'Alt+Shift+W' },
+          { name: 'save-all-windows', shortcut: '' },
+          { name: '_execute_action', shortcut: 'Alt+Shift+T' },
+        ])
+      ),
+    };
     render(<App />);
+    await screen.findByText('Research Paper Tabs');
 
-    const stashHeading = await screen.findByText('Social Media Feed');
-    const stashCard = stashHeading.closest('.card-interactive');
-    const deleteBtn = within(stashCard as HTMLElement).getByRole('button', { name: /Delete/i });
-    fireEvent.click(deleteBtn);
+    const trigger = screen.getByRole('button', { name: /Save Window/i }).nextElementSibling as HTMLElement;
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
 
-    expect(await screen.findByText('Delete Stash')).toBeDefined();
-
-    const cancelBtn = screen.getByRole('button', { name: /Cancel/i });
-    fireEvent.click(cancelBtn);
-
-    await waitFor(() => {
-      expect(screen.queryByText('Delete Stash')).toBeNull();
-      expect(screen.getByText('Social Media Feed')).toBeDefined();
-    });
+    const saveWindowItem = (await screen.findByText('Save Current Window')).closest('[role="menuitem"]') as HTMLElement;
+    const saveAllItem = screen.getByText('Save All Windows').closest('[role="menuitem"]') as HTMLElement;
+    expect(within(saveWindowItem).getByText('Alt+Shift+W').tagName).toBe('KBD');
+    // An unbound command shows no hint instead of a key that does nothing
+    expect(saveAllItem.querySelector('kbd')).toBeNull();
   });
 
-  it('opens full dashboard when clicking the footer link or header dashboard button', async () => {
+  // ===========================================================================
+  // Restore
+  // ===========================================================================
+
+  it('restores a stash into a new window and keeps it by default', async () => {
     render(<App />);
 
-    const footerDashboardBtn = screen.getByRole('button', { name: /View All Saved Tabs in Dashboard/i });
-    fireEvent.click(footerDashboardBtn);
+    fireEvent.click(within(await stashCard('Research Paper Tabs')).getByRole('button', { name: /Restore/i }));
 
-    expect(mockChrome.tabs.create).toHaveBeenCalledWith({
-      url: 'chrome-extension://twotab-test-id/tabs.html',
-    });
+    await waitFor(() =>
+      expect(mock.chrome.windows.create).toHaveBeenCalledWith({
+        url: RESEARCH.tabs.map((t) => t.url),
+        focused: true,
+      })
+    );
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
+    screen.getByText('Research Paper Tabs');
+  });
+
+  it('removes the stash after restoring when the preference is "remove"', async () => {
+    setupChrome({ prefs: { restoreBehavior: 'remove' } });
+    render(<App />);
+
+    fireEvent.click(within(await stashCard('Social Media Feed')).getByRole('button', { name: /Restore/i }));
+
+    await waitFor(() => expect(screen.queryByText('Social Media Feed')).toBeNull());
+    expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: [SOCIAL.tabs[0].url], focused: true });
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101]);
+    screen.getByText('1 stash');
+  });
+
+  it('keeps the stash when opening its tabs fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setupChrome({ prefs: { restoreBehavior: 'remove' } });
+    mock.chrome.windows.create = vi.fn(() => Promise.reject(new Error('Window limit reached')));
+    render(<App />);
+
+    fireEvent.click(within(await stashCard('Social Media Feed')).getByRole('button', { name: /Restore/i }));
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Error restoring group:', expect.any(Error)));
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
+    screen.getByText('Social Media Feed');
+  });
+
+  // Product gap: handleRestoreGroup only logs failures; the user gets no feedback.
+  it.todo('tells the user when restoring a stash fails');
+
+  // ===========================================================================
+  // Delete
+  // ===========================================================================
+
+  it('deletes a stash after confirming in the dialog', async () => {
+    render(<App />);
+
+    fireEvent.click(within(await stashCard('Research Paper Tabs')).getByRole('button', { name: /Delete/i }));
+
+    const dialog = await screen.findByRole('dialog');
+    within(dialog).getByText('Delete Stash');
+    expect(dialog.textContent).toContain('"Research Paper Tabs"');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Delete$/i }));
+
+    await waitFor(() => expect(screen.queryByText('Research Paper Tabs')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([102]);
+  });
+
+  it('keeps the stash when deletion is cancelled', async () => {
+    render(<App />);
+
+    fireEvent.click(within(await stashCard('Social Media Feed')).getByRole('button', { name: /Delete/i }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Cancel/i }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    screen.getByText('Social Media Feed');
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
+  });
+
+  it('keeps the stash and the dialog when the deletion cannot be written', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<App />);
+
+    fireEvent.click(within(await stashCard('Research Paper Tabs')).getByRole('button', { name: /Delete/i }));
+    const dialog = await screen.findByRole('dialog');
+    mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Delete$/i }));
+
+    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Error deleting group:', expect.any(Error)));
+    screen.getByRole('dialog');
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
+  });
+
+  // Product gap: handleConfirmDelete only logs failures; the user gets no feedback.
+  it.todo('tells the user when deleting a stash fails');
+
+  // ===========================================================================
+  // Navigation
+  // ===========================================================================
+
+  it('opens the dashboard from the header button', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByTitle('Open Full Dashboard in new tab'));
+
+    expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test-extension-id/tabs.html' });
+  });
+
+  it('opens the dashboard from the footer link', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: /View All Saved Tabs in Dashboard/i }));
+
+    expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test-extension-id/tabs.html' });
   });
 });

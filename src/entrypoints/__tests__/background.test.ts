@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeEach, beforeAll, vi, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll, afterEach, vi } from 'vitest';
+import { installChromeMock, createEvent, type ChromeMock } from '../../../tests/helpers/chromeMock';
+import { LINK_HEALTH_SCAN_STATE_KEY, type HealthScanProgress, type LinkHealthResult } from '@/lib/linkHealth';
 
-// Use vi.hoisted so defineBackground is registered before background.ts is imported
+// background.ts is imported for real. WXT's `defineBackground` global is
+// shimmed so the entry function can be captured and run once per test.
 vi.hoisted(() => {
   (globalThis as any).defineBackground = (fn: () => void) => {
     (globalThis as any).__backgroundEntryFn = fn;
@@ -8,574 +11,842 @@ vi.hoisted(() => {
   };
 });
 
-let backgroundEntryFn: (() => void) | null = null;
+// The real HealthScanController fetches URLs. It is replaced by a controllable
+// fake; everything else in linkHealth (state persistence, isCheckableUrl) is real.
+const linkHealth = vi.hoisted(() => {
+  type Progress = (progress: any, current: any, all: Record<string, any>) => void;
+  class FakeHealthScanController {
+    static instances: FakeHealthScanController[] = [];
+    tabs: Array<{ url: string; title: string }> = [];
+    onProgress: Progress = () => {};
+    scanOptions: unknown;
+    pause = vi.fn();
+    resume = vi.fn();
+    cancel = vi.fn();
+    finish!: (results: Record<string, any>) => void;
+    fail!: (error: Error) => void;
+    constructor(public options: unknown) {
+      FakeHealthScanController.instances.push(this);
+    }
+    scan(tabs: Array<{ url: string; title: string }>, onProgress: Progress, scanOptions: unknown) {
+      this.tabs = tabs;
+      this.onProgress = onProgress;
+      this.scanOptions = scanOptions;
+      return new Promise<Record<string, any>>((resolve, reject) => {
+        this.finish = resolve;
+        this.fail = reject;
+      });
+    }
+  }
+  return { FakeHealthScanController, checkInternetConnectivity: vi.fn<(timeoutMs?: number) => Promise<boolean>>() };
+});
 
-// Storage stores
-let mockLocalStorage: Record<string, any> = {};
-let mockSessionStorage: Record<string, any> = {};
+vi.mock('@/lib/linkHealth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/linkHealth')>()),
+  HealthScanController: linkHealth.FakeHealthScanController,
+  checkInternetConnectivity: linkHealth.checkInternetConnectivity,
+}));
 
-// Listener registries
-let contextMenuClickListener: ((info: any, tab: any) => Promise<void>) | null = null;
-let installedListener: (() => void) | null = null;
-let alarmListener: ((alarm: any) => Promise<void>) | null = null;
-let tabUpdatedListener: ((tabId: number, changeInfo: any, tab: any) => Promise<void>) | null = null;
-let tabCreatedListener: ((tab: any) => Promise<void>) | null = null;
-let tabRemovedListener: ((tabId: number) => Promise<void>) | null = null;
-let messageListener: ((request: any, sender: any, sendResponse: (res: any) => void) => boolean | undefined) | null = null;
-let commandListener: ((command: string) => Promise<void>) | null = null;
+// -----------------------------------------------------------------------------
+// A small model of the browser's tabs, answered by queryInfo
+// -----------------------------------------------------------------------------
 
-// Context menus registry
-const registeredContextMenus: any[] = [];
-let actionBadgeText = '';
-let actionBadgeColor = '';
+interface FakeTab {
+  id: number;
+  windowId: number;
+  url: string;
+  title: string;
+  pinned?: boolean;
+  active?: boolean;
+  highlighted?: boolean;
+}
 
-// Setup chrome mock
-const mockChrome = {
-  runtime: {
-    lastError: null,
-    getURL: vi.fn((path: string) => `chrome-extension://twotab/${path.replace(/^\//, '')}`),
-    onInstalled: {
-      addListener: vi.fn((fn: () => void) => {
-        installedListener = fn;
-      }),
-    },
-    onMessage: {
-      addListener: vi.fn((fn: any) => {
-        messageListener = fn;
-      }),
-    },
-    sendMessage: vi.fn((_msg: any, cb?: (res: any) => void) => {
-      if (cb) cb({ status: 'ok' });
-    }),
-  },
-  action: {
-    setBadgeText: vi.fn((details: { text: string }) => {
-      actionBadgeText = details.text;
-    }),
-    setBadgeBackgroundColor: vi.fn((details: { color: string }) => {
-      actionBadgeColor = details.color;
-    }),
-  },
-  contextMenus: {
-    removeAll: vi.fn((cb?: () => void) => {
-      registeredContextMenus.length = 0;
-      if (cb) cb();
-    }),
-    create: vi.fn((props: any) => {
-      registeredContextMenus.push(props);
-    }),
-    onClicked: {
-      addListener: vi.fn((fn: any) => {
-        contextMenuClickListener = fn;
-      }),
-    },
-  },
-  commands: {
-    onCommand: {
-      addListener: vi.fn((fn: any) => {
-        commandListener = fn;
-      }),
-    },
-  },
-  alarms: {
-    create: vi.fn(),
-    onAlarm: {
-      addListener: vi.fn((fn: any) => {
-        alarmListener = fn;
-      }),
-    },
-  },
-  tabs: {
-    query: vi.fn((_query: any) => Promise.resolve([])),
-    create: vi.fn((props: any) => Promise.resolve({ id: 101, ...props })),
-    remove: vi.fn((_ids: any) => Promise.resolve()),
-    update: vi.fn((_id: number, _props: any) => Promise.resolve()),
-    onUpdated: {
-      addListener: vi.fn((fn: any) => {
-        tabUpdatedListener = fn;
-      }),
-    },
-    onCreated: {
-      addListener: vi.fn((fn: any) => {
-        tabCreatedListener = fn;
-      }),
-    },
-    onRemoved: {
-      addListener: vi.fn((fn: any) => {
-        tabRemovedListener = fn;
-      }),
-    },
-    group: vi.fn(() => Promise.resolve(99)),
-    TAB_ID_NONE: -1,
-  },
-  windows: {
-    create: vi.fn((props: any) => Promise.resolve({ id: 201, tabs: [{ id: 101 }], ...props })),
-    update: vi.fn((_id: number, _props: any) => Promise.resolve()),
-  },
-  storage: {
-    local: {
-      get: vi.fn((keys: any) => {
-        if (!keys) return Promise.resolve({ ...mockLocalStorage });
-        if (typeof keys === 'string') return Promise.resolve({ [keys]: mockLocalStorage[keys] });
-        if (Array.isArray(keys)) {
-          const res: Record<string, any> = {};
-          for (const k of keys) res[k] = mockLocalStorage[k];
-          return Promise.resolve(res);
-        }
-        return Promise.resolve({ ...mockLocalStorage });
-      }),
-      set: vi.fn((data: Record<string, any>, cb?: () => void) => {
-        Object.assign(mockLocalStorage, data);
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: any, cb?: () => void) => {
-        const arr = Array.isArray(keys) ? keys : [keys];
-        for (const k of arr) delete mockLocalStorage[k];
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      getBytesInUse: vi.fn(() => Promise.resolve(2048)),
-    },
-    session: {
-      get: vi.fn((keys: any) => {
-        if (!keys) return Promise.resolve({ ...mockSessionStorage });
-        if (typeof keys === 'string') return Promise.resolve({ [keys]: mockSessionStorage[keys] });
-        if (Array.isArray(keys)) {
-          const res: Record<string, any> = {};
-          for (const k of keys) res[k] = mockSessionStorage[k];
-          return Promise.resolve(res);
-        }
-        return Promise.resolve({ ...mockSessionStorage });
-      }),
-      set: vi.fn((data: Record<string, any>) => {
-        Object.assign(mockSessionStorage, data);
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: any) => {
-        const arr = Array.isArray(keys) ? keys : [keys];
-        for (const k of arr) delete mockSessionStorage[k];
-        return Promise.resolve();
-      }),
-    },
-  },
+interface Env {
+  mock: ChromeMock;
+  chrome: any;
+  tabs: FakeTab[];
+  currentWindowId: number;
+  badge: { text: string; color: string };
+  events: {
+    installed: ReturnType<typeof createEvent>;
+    message: ReturnType<typeof createEvent>;
+    menuClicked: ReturnType<typeof createEvent>;
+    command: ReturnType<typeof createEvent>;
+    alarm: ReturnType<typeof createEvent>;
+    tabUpdated: ReturnType<typeof createEvent>;
+    tabCreated: ReturnType<typeof createEvent>;
+    tabRemoved: ReturnType<typeof createEvent>;
+  };
+}
+
+const DEFAULT_PREFS = {
+  protectPinnedTabs: true,
+  restoreDestination: 'new_window',
+  restoreBehavior: 'keep',
+  recentlyClosedLimit: 50,
 };
 
-(globalThis as any).chrome = mockChrome;
+const DASHBOARD_URL = 'chrome-extension://test-extension-id/tabs.html';
 
-describe('Manifest V3 Background Service Worker Comprehensive Test Suite', () => {
-  beforeAll(async () => {
-    await import('../background');
-    backgroundEntryFn = (globalThis as any).__backgroundEntryFn;
-  });
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockLocalStorage = {
+let entryFn: () => void;
+let env: Env;
+
+/** Lets every pending promise chain run (setImmediate is not faked). */
+const flush = async (rounds = 3) => {
+  for (let i = 0; i < rounds; i++) await new Promise<void>((r) => setImmediate(r));
+};
+
+function matches(tab: FakeTab, info: chrome.tabs.QueryInfo, currentWindowId: number): boolean {
+  if (info.currentWindow && tab.windowId !== currentWindowId) return false;
+  if (info.windowId !== undefined && tab.windowId !== info.windowId) return false;
+  if (info.active !== undefined && Boolean(tab.active) !== info.active) return false;
+  if (info.highlighted !== undefined && Boolean(tab.highlighted) !== info.highlighted) return false;
+  if (typeof info.url === 'string' && tab.url !== info.url) return false;
+  return true;
+}
+
+/**
+ * Installs a fresh chrome mock, runs the background entry function and waits
+ * until its startup work (migration, health check, tab cache, menus, alarm,
+ * scan recovery) has finished, so it never overlaps the test body.
+ */
+async function boot(options: { local?: Record<string, unknown>; session?: Record<string, unknown>; tabs?: FakeTab[] } = {}): Promise<Env> {
+  const mock = installChromeMock({
+    local: options.local ?? {
       tabGroups: [],
       archivedGroups: [],
       recentlyClosed: [],
-      twotab_user_preferences: {
-        protectPinnedTabs: true,
-        restoreDestination: 'new_window',
-        restoreBehavior: 'keep',
-        recentlyClosedLimit: 50,
-      },
-    };
-    mockSessionStorage = {};
-    actionBadgeText = '';
-    actionBadgeColor = '';
+      twotab_user_preferences: DEFAULT_PREFS,
+    },
+    session: options.session,
+  });
+  const state: Env = {
+    mock,
+    chrome: mock.chrome,
+    tabs: options.tabs ? [...options.tabs] : [],
+    currentWindowId: 1,
+    badge: { text: '', color: '' },
+    events: {
+      installed: mock.chrome.runtime.onInstalled,
+      message: mock.onMessage,
+      menuClicked: createEvent(),
+      command: createEvent(),
+      alarm: createEvent(),
+      tabUpdated: createEvent(),
+      tabCreated: createEvent(),
+      tabRemoved: createEvent(),
+    },
+  };
+  let nextTabId = 1000;
 
-    // Execute background worker entrypoint to register listeners
-    if (backgroundEntryFn) {
-      backgroundEntryFn();
-    }
+  Object.assign(mock.chrome, {
+    action: {
+      setBadgeText: vi.fn(({ text }: { text: string }) => {
+        state.badge.text = text;
+      }),
+      setBadgeBackgroundColor: vi.fn(({ color }: { color: string }) => {
+        state.badge.color = color;
+      }),
+    },
+    contextMenus: {
+      removeAll: vi.fn((cb?: () => void) => cb?.()),
+      create: vi.fn(),
+      onClicked: state.events.menuClicked,
+    },
+    commands: { onCommand: state.events.command },
+    alarms: { create: vi.fn(), onAlarm: state.events.alarm },
+    tabs: {
+      TAB_ID_NONE: -1,
+      query: vi.fn(async (info: chrome.tabs.QueryInfo) =>
+        state.tabs.filter((t) => matches(t, info, state.currentWindowId)).map((t) => ({ ...t }))
+      ),
+      create: vi.fn(async (props: { url: string; windowId?: number }) => {
+        const tab = { id: nextTabId++, windowId: props.windowId ?? state.currentWindowId, url: props.url, title: '' };
+        state.tabs.push(tab);
+        return { ...tab };
+      }),
+      remove: vi.fn(async (ids: number | number[]) => {
+        const list = Array.isArray(ids) ? ids : [ids];
+        state.tabs = state.tabs.filter((t) => !list.includes(t.id));
+      }),
+      update: vi.fn(async () => ({})),
+      onUpdated: state.events.tabUpdated,
+      onCreated: state.events.tabCreated,
+      onRemoved: state.events.tabRemoved,
+    },
+    windows: { update: vi.fn(async () => ({})) },
+  });
+
+  entryFn();
+  await flush();
+  return state;
+}
+
+/** Sends a runtime message and resolves with the background's response. */
+function send(request: Record<string, unknown>): Promise<any> {
+  return new Promise((resolve) => {
+    const results = env.events.message.emit(request, {}, resolve);
+    expect(results).toEqual([true]); // keeps the channel open for the async reply
+  });
+}
+
+async function clickMenu(info: Record<string, unknown>, tab?: Partial<FakeTab>) {
+  await Promise.all(env.events.menuClicked.emit(info, tab));
+}
+
+async function runCommand(command: string) {
+  await Promise.all(env.events.command.emit(command));
+}
+
+const tab = (id: number, url: string, extra: Partial<FakeTab> = {}): FakeTab => ({
+  id,
+  url,
+  title: `Title ${id}`,
+  windowId: 1,
+  ...extra,
+});
+
+const savedGroups = () => env.mock.local.tabGroups;
+
+describe('background service worker', () => {
+  beforeAll(async () => {
+    await import('../background');
+    entryFn = (globalThis as any).__backgroundEntryFn;
+    expect(typeof entryFn).toBe('function');
+  });
+
+  beforeEach(async () => {
+    // Only setTimeout is faked: badge resets are driven explicitly and never
+    // outlive the test; setImmediate stays real for flush().
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    linkHealth.FakeHealthScanController.instances.length = 0;
+    linkHealth.checkInternetConnectivity.mockReset();
+    linkHealth.checkInternetConnectivity.mockResolvedValue(true);
+    env = await boot();
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    // Restores the console spies; the chrome mock is rebuilt per test.
     vi.restoreAllMocks();
   });
 
   // ===========================================================================
-  // 1. Startup & Installation Lifecycle
+  // Startup and installation
   // ===========================================================================
-  describe('Service Worker Lifecycle & Initialization', () => {
-    it('sets up alarms and context menus upon startup', async () => {
-      await new Promise((r) => setTimeout(r, 20));
-      expect(mockChrome.alarms.create).toHaveBeenCalledWith('autoBackup', { periodInMinutes: 360 });
-      expect(mockChrome.contextMenus.removeAll).toHaveBeenCalled();
-      expect(registeredContextMenus.length).toBe(6);
-      expect(registeredContextMenus[0].id).toBe('twotab_root');
+  describe('startup and installation', () => {
+    it('creates the autoBackup alarm and the full context menu tree on startup', () => {
+      expect(env.chrome.alarms.create).toHaveBeenCalledWith('autoBackup', { periodInMinutes: 360 });
+      expect(env.chrome.contextMenus.removeAll).toHaveBeenCalledTimes(1);
+      expect(env.chrome.contextMenus.create.mock.calls.map(([props]: any[]) => props)).toEqual([
+        { id: 'twotab_root', title: 'TwoTab', contexts: ['tab', 'page', 'link', 'selection', 'action'] },
+        { id: 'twotab_save_active', parentId: 'twotab_root', title: 'Save Tab', contexts: ['tab', 'page', 'selection', 'action'] },
+        { id: 'twotab_save_selected', parentId: 'twotab_root', title: 'Save Selected Tabs', contexts: ['tab', 'page', 'selection', 'action'] },
+        { id: 'twotab_save_link', parentId: 'twotab_root', title: 'Save Link to TwoTab', contexts: ['link'] },
+        { id: 'twotab_save_window', parentId: 'twotab_root', title: 'Save Current Window', contexts: ['tab', 'page', 'selection', 'action'] },
+        { id: 'twotab_open_dashboard', parentId: 'twotab_root', title: 'Open Dashboard', contexts: ['tab', 'page', 'selection', 'link', 'action'] },
+      ]);
     });
 
-    it('handles chrome.runtime.onInstalled lifecycle event', async () => {
-      expect(installedListener).toBeDefined();
-      if (installedListener) {
-        await installedListener();
-        expect(mockChrome.alarms.create).toHaveBeenCalledWith('autoBackup', { periodInMinutes: 360 });
-        expect(mockChrome.contextMenus.removeAll).toHaveBeenCalled();
-      }
+    it('migrates the schema version on startup without writing a backup', () => {
+      expect(env.mock.local.data._schemaVersion).toEqual(expect.any(Number));
+      expect(env.mock.local.snapshots).toEqual([]);
     });
 
-    it('initializes tab cache in chrome.storage.session with unwrapped titles and URLs', async () => {
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 10, title: 'Google', url: 'https://google.com' },
-        { id: 11, title: 'Dormant Tab', url: 'chrome-extension://twotab/dormant.html?url=https%3A%2F%2Fgithub.com&title=GitHub' },
-      ] as any);
+    it('onInstalled writes a rolling backup snapshot of the library', async () => {
+      const group = { id: 1, date: '2026-08-18', name: 'G1', tabs: [{ title: 'T1', url: 'https://1.com' }] };
+      env.mock.local.seed({ tabGroups: [group] });
+      expect(env.mock.local.snapshots).toEqual([]);
 
-      if (backgroundEntryFn) {
-        await backgroundEntryFn();
-      }
-      await new Promise((r) => setTimeout(r, 20));
+      env.events.installed.emit();
+      await flush();
 
-      expect(mockSessionStorage['tab_10']).toEqual({ title: 'Google', url: 'https://google.com' });
-      expect(mockSessionStorage['tab_11']).toEqual({ title: 'GitHub', url: 'https://github.com' });
+      const snapshots = env.mock.local.snapshots;
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0].data.tabGroups).toEqual([group]);
+      expect(snapshots[0].data.archivedGroups).toEqual([]);
+    });
+
+    it('initialises the session tab cache with unwrapped dormant titles and URLs', async () => {
+      env = await boot({
+        tabs: [
+          tab(10, 'https://google.com', { title: 'Google' }),
+          tab(11, 'chrome-extension://test-extension-id/dormant.html?url=https%3A%2F%2Fgithub.com&title=GitHub', { title: 'Dormant Tab' }),
+        ],
+      });
+
+      expect(env.mock.session.data.tab_10).toEqual({ title: 'Google', url: 'https://google.com' });
+      expect(env.mock.session.data.tab_11).toEqual({ title: 'GitHub', url: 'https://github.com' });
+    });
+
+    it('clears a stale "scanning" flag left by a terminated service worker', async () => {
+      env = await boot({
+        local: {
+          [LINK_HEALTH_SCAN_STATE_KEY]: {
+            isScanning: true, isPaused: true, isWaitingForNetwork: true,
+            total: 10, checked: 4, healthy: 4, redirected: 0, protected: 0, broken: 0, unreachable: 0,
+            velocity: 3, lastUpdated: '2026-01-01T00:00:00.000Z',
+          },
+        },
+      });
+
+      expect(env.mock.local.data[LINK_HEALTH_SCAN_STATE_KEY]).toMatchObject({
+        isScanning: false, isPaused: false, isWaitingForNetwork: false, total: 10, checked: 4, velocity: 0,
+      });
     });
   });
 
   // ===========================================================================
-  // 2. Context Menu Clicks & Badge Feedback
+  // Context menus and badge feedback
   // ===========================================================================
-  describe('Context Menu Click Operations & Visual Feedback', () => {
-    it('saves active tab and displays success checkmark badge', async () => {
-      expect(contextMenuClickListener).toBeDefined();
-      const mockTab = { id: 1, title: 'Active Page', url: 'https://example.com/page', pinned: false, windowId: 50 };
+  describe('context menu clicks', () => {
+    it('Save Tab saves and closes the clicked tab, shows a check badge, then clears it', async () => {
+      const clicked = tab(1, 'https://example.com/page', { title: 'Active Page' });
+      env.tabs = [clicked, tab(2, 'https://other.com')];
 
-      // Query window tabs to prevent window closing
-      mockChrome.tabs.query.mockResolvedValueOnce([mockTab, { id: 2, url: 'https://other.com', windowId: 50 }] as any);
+      await clickMenu({ menuItemId: 'twotab_save_active' }, clicked);
 
-      await contextMenuClickListener!({ menuItemId: 'twotab_save_active' }, mockTab);
+      expect(savedGroups()).toHaveLength(1);
+      expect(savedGroups()[0]).toMatchObject({ name: 'Active Page', tabs: [{ title: 'Active Page', url: 'https://example.com/page' }] });
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([1]);
+      expect(env.chrome.tabs.create).not.toHaveBeenCalled();
+      expect(env.badge).toEqual({ text: '✓', color: '#10b981' });
 
-      expect(mockLocalStorage.tabGroups.length).toBe(1);
-      expect(mockLocalStorage.tabGroups[0].tabs[0].url).toBe('https://example.com/page');
-      expect(mockChrome.tabs.remove).toHaveBeenCalledWith([1]);
-      expect(actionBadgeText).toBe('✓');
+      vi.advanceTimersByTime(2499);
+      expect(env.badge.text).toBe('✓');
+      vi.advanceTimersByTime(1);
+      expect(env.badge.text).toBe('');
     });
 
-    it('rejects pinned tab when protectPinnedTabs is true and displays warning badge', async () => {
-      const mockPinnedTab = { id: 1, title: 'Pinned Page', url: 'https://pinned.com', pinned: true, windowId: 50 };
+    it('Save Tab refuses a protected pinned tab with a warning badge', async () => {
+      const pinned = tab(1, 'https://pinned.com', { pinned: true });
+      env.tabs = [pinned];
 
-      await contextMenuClickListener!({ menuItemId: 'twotab_save_active' }, mockPinnedTab);
+      await clickMenu({ menuItemId: 'twotab_save_active' }, pinned);
 
-      // Group not created because pinned tab is protected
-      expect(mockLocalStorage.tabGroups.length).toBe(0);
-      expect(actionBadgeText).toBe('!');
+      expect(savedGroups()).toEqual([]);
+      expect(env.chrome.tabs.remove).not.toHaveBeenCalled();
+      expect(env.badge).toEqual({ text: '!', color: '#f59e0b' });
+      vi.advanceTimersByTime(2500);
+      expect(env.badge.text).toBe('');
     });
 
-    it('saves selected / highlighted tabs and sets badge count', async () => {
-      const highlightedTabs = [
-        { id: 21, title: 'Tab 1', url: 'https://site1.com', pinned: false, windowId: 1 },
-        { id: 22, title: 'Tab 2', url: 'https://site2.com', pinned: false, windowId: 1 },
+    it('Save Selected Tabs saves the highlighted tabs as one group and shows the count', async () => {
+      env.tabs = [
+        tab(21, 'https://site1.com', { highlighted: true }),
+        tab(22, 'https://site2.com', { highlighted: true }),
+        tab(23, 'https://keep.com'),
       ];
-      mockChrome.tabs.query.mockResolvedValueOnce(highlightedTabs as any); // currentWindow: true, highlighted: true
-      mockChrome.tabs.query.mockResolvedValueOnce([...highlightedTabs, { id: 23, url: 'https://keep.com', windowId: 1 }] as any);
 
-      await contextMenuClickListener!({ menuItemId: 'twotab_save_selected' }, highlightedTabs[0]);
+      await clickMenu({ menuItemId: 'twotab_save_selected' }, env.tabs[0]);
 
-      expect(mockLocalStorage.tabGroups.length).toBe(1);
-      expect(mockLocalStorage.tabGroups[0].tabs.length).toBe(2);
-      expect(mockChrome.tabs.remove).toHaveBeenCalledWith([21, 22]);
-      expect(actionBadgeText).toBe('2');
+      expect(savedGroups()).toHaveLength(1);
+      expect(savedGroups()[0].name).toBe('Selected Tabs (2)');
+      expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://site1.com', 'https://site2.com']);
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([21, 22]);
+      expect(env.tabs.map((t) => t.id)).toEqual([23]);
+      expect(env.badge.text).toBe('2');
     });
 
-    it('saves link directly to TwoTab without closing current tab', async () => {
-      const info = {
+    it('Save Selected Tabs falls back to the clicked tab when nothing is highlighted', async () => {
+      const clicked = tab(24, 'https://clicked.com', { title: 'Clicked' });
+      env.tabs = [clicked, tab(25, 'https://other.com')];
+
+      await clickMenu({ menuItemId: 'twotab_save_selected' }, clicked);
+
+      expect(savedGroups()).toHaveLength(1);
+      expect(savedGroups()[0].tabs).toEqual([{ title: 'Clicked', url: 'https://clicked.com' }]);
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([24]);
+      expect(env.badge.text).toBe('1');
+    });
+
+    it('Save Link saves the link with the selected text and closes nothing', async () => {
+      await clickMenu({
         menuItemId: 'twotab_save_link',
         linkUrl: 'https://news.ycombinator.com/item?id=12345',
         selectionText: 'Hacker News Article',
-      };
+      });
 
-      await contextMenuClickListener!(info, null);
-
-      expect(mockLocalStorage.tabGroups.length).toBe(1);
-      expect(mockLocalStorage.tabGroups[0].tabs[0].url).toBe('https://news.ycombinator.com/item?id=12345');
-      expect(mockLocalStorage.tabGroups[0].tabs[0].title).toBe('Hacker News Article');
-      expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
-      expect(actionBadgeText).toBe('✓');
+      expect(savedGroups()).toHaveLength(1);
+      expect(savedGroups()[0].tabs).toEqual([{ title: 'Hacker News Article', url: 'https://news.ycombinator.com/item?id=12345' }]);
+      expect(env.chrome.tabs.remove).not.toHaveBeenCalled();
+      expect(env.badge.text).toBe('✓');
     });
 
-    it('saves entire window and opens blank chrome://newtab tab', async () => {
-      const windowTabs = [
-        { id: 31, title: 'Tab A', url: 'https://a.com', pinned: false, windowId: 77 },
-        { id: 32, title: 'Tab B', url: 'https://b.com', pinned: false, windowId: 77 },
-      ];
-      mockChrome.tabs.query.mockResolvedValueOnce(windowTabs as any); // query({ currentWindow: true })
+    it('Save Link without a linkUrl does nothing', async () => {
+      await clickMenu({ menuItemId: 'twotab_save_link', selectionText: 'just text' });
 
-      await contextMenuClickListener!({ menuItemId: 'twotab_save_window' }, null);
-
-      expect(mockLocalStorage.tabGroups.length).toBe(1);
-      expect(mockLocalStorage.tabGroups[0].tabs.length).toBe(2);
-      expect(mockChrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://newtab', windowId: 77 });
-      expect(mockChrome.tabs.remove).toHaveBeenCalledWith([31, 32]);
-      expect(actionBadgeText).toBe('2');
+      expect(savedGroups()).toEqual([]);
+      expect(env.chrome.action.setBadgeText).not.toHaveBeenCalled();
     });
 
-    it('opens dashboard or focuses existing dashboard tab', async () => {
-      const dashboardUrl = 'chrome-extension://twotab/tabs.html';
+    it('Save Current Window opens a New Tab page before closing the last saved tabs', async () => {
+      env.currentWindowId = 77;
+      env.tabs = [tab(31, 'https://a.com', { windowId: 77 }), tab(32, 'https://b.com', { windowId: 77 })];
 
-      // 1. When no dashboard tab exists
-      mockChrome.tabs.query.mockResolvedValueOnce([] as any);
-      await contextMenuClickListener!({ menuItemId: 'twotab_open_dashboard' }, null);
-      expect(mockChrome.tabs.create).toHaveBeenCalledWith({ url: dashboardUrl });
+      await clickMenu({ menuItemId: 'twotab_save_window' });
 
-      // 2. When dashboard tab already exists
-      mockChrome.tabs.query.mockResolvedValueOnce([{ id: 88, windowId: 99, url: dashboardUrl }] as any);
-      await contextMenuClickListener!({ menuItemId: 'twotab_open_dashboard' }, null);
-      expect(mockChrome.tabs.update).toHaveBeenCalledWith(88, { active: true });
-      expect(mockChrome.windows.update).toHaveBeenCalledWith(99, { focused: true });
-    });
-  });
-
-  // ===========================================================================
-  // 3. Tab Lifecycle Monitoring & Session Storage Cache
-  // ===========================================================================
-  describe('Tab Lifecycle & Recently Closed Management', () => {
-    it('caches created tab in chrome.storage.session', async () => {
-      expect(tabCreatedListener).toBeDefined();
-      await tabCreatedListener!({ id: 55, title: 'New Tab', url: 'https://github.com' });
-
-      expect(mockSessionStorage['tab_55']).toEqual({ title: 'New Tab', url: 'https://github.com' });
+      expect(savedGroups()).toHaveLength(1);
+      expect(savedGroups()[0].name).toBe('Window Group');
+      expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://a.com', 'https://b.com']);
+      expect(env.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://newtab', windowId: 77 });
+      expect(env.chrome.tabs.create.mock.invocationCallOrder[0]).toBeLessThan(env.chrome.tabs.remove.mock.invocationCallOrder[0]);
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([31, 32]);
+      expect(env.tabs.map((t) => t.url)).toEqual(['chrome://newtab']);
+      expect(env.badge.text).toBe('2');
     });
 
-    it('updates tab cache in chrome.storage.session on title or url changes', async () => {
-      expect(tabUpdatedListener).toBeDefined();
-      await tabUpdatedListener!(55, { title: 'Updated Title' }, { id: 55, title: 'Updated Title', url: 'https://github.com' });
+    it('Open Dashboard creates the dashboard tab when none is open', async () => {
+      await clickMenu({ menuItemId: 'twotab_open_dashboard' });
 
-      expect(mockSessionStorage['tab_55']).toEqual({ title: 'Updated Title', url: 'https://github.com' });
+      expect(env.chrome.tabs.create).toHaveBeenCalledWith({ url: DASHBOARD_URL });
+      expect(env.chrome.tabs.update).not.toHaveBeenCalled();
     });
 
-    it('records closed tab into recentlyClosed and deletes session cache on tab remove', async () => {
-      mockSessionStorage['tab_70'] = { title: 'Closed Webpage', url: 'https://wired.com/story' };
+    it('Open Dashboard focuses an existing dashboard tab and its window', async () => {
+      env.tabs = [tab(88, DASHBOARD_URL, { windowId: 99 })];
 
-      expect(tabRemovedListener).toBeDefined();
-      await tabRemovedListener!(70);
+      await clickMenu({ menuItemId: 'twotab_open_dashboard' });
 
-      // Session cache cleared
-      expect(mockSessionStorage['tab_70']).toBeUndefined();
-
-      // Recorded in recentlyClosed
-      expect(mockLocalStorage.recentlyClosed.length).toBe(1);
-      expect(mockLocalStorage.recentlyClosed[0].url).toBe('https://wired.com/story');
-      expect(mockLocalStorage.recentlyClosed[0].title).toBe('Closed Webpage');
-    });
-
-    it('ignores internal system tabs (chrome://, about:, chrome-extension://) when closed', async () => {
-      mockSessionStorage['tab_71'] = { title: 'Settings', url: 'chrome://settings' };
-
-      await tabRemovedListener!(71);
-
-      expect(mockSessionStorage['tab_71']).toBeUndefined();
-      expect(mockLocalStorage.recentlyClosed.length).toBe(0);
+      expect(env.chrome.tabs.update).toHaveBeenCalledWith(88, { active: true });
+      expect(env.chrome.windows.update).toHaveBeenCalledWith(99, { focused: true });
+      expect(env.chrome.tabs.create).not.toHaveBeenCalled();
     });
   });
 
   // ===========================================================================
-  // 4. Runtime Message Dispatch Actions
+  // Tab lifecycle and Recently Closed
   // ===========================================================================
-  describe('Runtime Message Handler', () => {
-    it('handles saveTabs message and responds with status and count', async () => {
-      expect(messageListener).toBeDefined();
-      const sendResponse = vi.fn();
+  describe('tab lifecycle', () => {
+    it('caches a created tab in session storage', async () => {
+      await Promise.all(env.events.tabCreated.emit({ id: 55, title: 'New Tab', url: 'https://github.com' }));
 
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 81, title: 'Tab 1', url: 'https://one.com', pinned: false, windowId: 10 },
-      ] as any);
-
-      const keepOpen = messageListener!({ action: 'saveTabs' }, {}, sendResponse);
-      expect(keepOpen).toBe(true);
-
-      // Wait microtasks for async IIFE
-      await new Promise((r) => setTimeout(r, 20));
-
-      expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ status: 'success', count: 1 }));
-      expect(mockLocalStorage.tabGroups.length).toBe(1);
+      expect(env.mock.session.data.tab_55).toEqual({ title: 'New Tab', url: 'https://github.com' });
     });
 
-    it('handles saveActiveTab message and responds with status and count', async () => {
-      const sendResponse = vi.fn();
+    it('updates the session cache on a title or URL change', async () => {
+      await Promise.all(
+        env.events.tabUpdated.emit(55, { title: 'Updated Title' }, { id: 55, title: 'Updated Title', url: 'https://github.com' })
+      );
 
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 91, title: 'Active', url: 'https://active.com', pinned: false, windowId: 10 },
-      ] as any);
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 91 },
-        { id: 92 },
-      ] as any);
-
-      messageListener!({ action: 'saveActiveTab' }, {}, sendResponse);
-      await new Promise((r) => setTimeout(r, 20));
-
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', count: 1 });
-      expect(mockLocalStorage.tabGroups.length).toBe(1);
+      expect(env.mock.session.data.tab_55).toEqual({ title: 'Updated Title', url: 'https://github.com' });
     });
 
-    it('handles saveAllWindows message clustering tabs across multiple windows', async () => {
-      const sendResponse = vi.fn();
+    it('ignores updates that change neither title nor URL', async () => {
+      env.mock.session.seed({ tab_56: { title: 'Old', url: 'https://old.com' } });
+      const writes = env.mock.session.writeCount;
 
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 101, title: 'Win 1 Tab', url: 'https://w1.com', pinned: false, windowId: 1 },
-        { id: 102, title: 'Win 2 Tab', url: 'https://w2.com', pinned: false, windowId: 2 },
-      ] as any);
+      await Promise.all(
+        env.events.tabUpdated.emit(56, { status: 'complete', audible: true }, { id: 56, title: 'New', url: 'https://new.com' })
+      );
 
-      messageListener!({ action: 'saveAllWindows' }, {}, sendResponse);
-      await new Promise((r) => setTimeout(r, 20));
-
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', count: 2 });
-      expect(mockLocalStorage.tabGroups.length).toBe(2);
+      expect(env.mock.session.writeCount).toBe(writes);
+      expect(env.mock.session.data.tab_56).toEqual({ title: 'Old', url: 'https://old.com' });
     });
 
-    it('returns no_tabs when all tabs in window are pinned and protected', async () => {
-      const sendResponse = vi.fn();
+    it('records a closed tab in Recently Closed and drops its cache entry', async () => {
+      env.mock.session.seed({ tab_70: { title: 'Closed Webpage', url: 'https://wired.com/story' } });
 
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 105, title: 'Pinned 1', url: 'https://pinned.com', pinned: true, windowId: 1 },
-      ] as any);
+      await Promise.all(env.events.tabRemoved.emit(70));
 
-      messageListener!({ action: 'saveTabs' }, {}, sendResponse);
-      await new Promise((r) => setTimeout(r, 20));
+      expect(env.mock.session.data.tab_70).toBeUndefined();
+      expect(env.mock.local.data.recentlyClosed).toEqual([
+        expect.objectContaining({ title: 'Closed Webpage', url: 'https://wired.com/story' }),
+      ]);
+    });
 
-      expect(sendResponse).toHaveBeenCalledWith(expect.objectContaining({ status: 'no_tabs' }));
+    it('does not record internal pages when they close', async () => {
+      env.mock.session.seed({ tab_71: { title: 'Settings', url: 'chrome://settings' } });
+
+      await Promise.all(env.events.tabRemoved.emit(71));
+
+      expect(env.mock.session.data.tab_71).toBeUndefined();
+      expect(env.mock.local.data.recentlyClosed).toEqual([]);
     });
   });
 
   // ===========================================================================
-  // 5. Alarms & Rolling Backup Execution
+  // Save messages
   // ===========================================================================
-  describe('Alarms & Periodic Backups', () => {
-    it('executes autoBackup alarm and triggers createRollingBackup', async () => {
-      expect(alarmListener).toBeDefined();
+  describe('save messages', () => {
+    it('saveTabs saves the current window and responds with the count', async () => {
+      env.tabs = [tab(81, 'https://one.com', { title: 'Tab 1' }), tab(82, 'https://elsewhere.com', { windowId: 2 })];
 
-      mockLocalStorage.tabGroups = [
-        { id: 1, date: '2026-08-18', name: 'G1', tabs: [{ title: 'T1', url: 'https://1.com' }] },
-      ];
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual({ status: 'success', count: 1 });
 
-      await alarmListener!({ name: 'autoBackup' });
-
-      // Verifies snapshot was stored in local storage
-      expect(mockLocalStorage._backupSnapshots).toBeDefined();
-      expect(mockLocalStorage._backupSnapshots.length).toBe(1);
-    });
-  });
-
-  // ===========================================================================
-  // 6. Audit remediation: saving only closes what it saved
-  // ===========================================================================
-  describe('Save safety', () => {
-    it('Save Window keeps protected pinned tabs and internal pages open', async () => {
-      const windowTabs = [
-        { id: 41, title: 'Site', url: 'https://site.com', pinned: false, windowId: 5 },
-        { id: 42, title: 'Pinned', url: 'https://mail.com', pinned: true, windowId: 5 },
-        { id: 43, title: 'TwoTab', url: 'chrome-extension://twotab/tabs.html', pinned: false, windowId: 5 },
-        { id: 44, title: 'Settings', url: 'chrome://settings', pinned: false, windowId: 5 },
-      ];
-      mockChrome.tabs.query.mockResolvedValueOnce(windowTabs as any);
-
-      await contextMenuClickListener!({ menuItemId: 'twotab_save_window' }, null);
-
-      expect(mockLocalStorage.tabGroups[0].tabs).toEqual([{ title: 'Site', url: 'https://site.com' }]);
-      expect(mockChrome.tabs.remove).toHaveBeenCalledWith([41]);
-      // Other tabs remain, so no New Tab page is needed
-      expect(mockChrome.tabs.create).not.toHaveBeenCalled();
+      expect(savedGroups()[0].tabs).toEqual([{ title: 'Tab 1', url: 'https://one.com' }]);
+      expect(env.tabs.map((t) => t.id)).toEqual([82, 1000]); // other window untouched + New Tab page
     });
 
-    it('tabs closed by a save are not recorded in Recently Closed', async () => {
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 61, title: 'Saved', url: 'https://saved.com', pinned: false, windowId: 9 },
-      ] as any);
-      mockSessionStorage['tab_61'] = { title: 'Saved', url: 'https://saved.com' };
+    it('saveActiveTab saves only the active tab', async () => {
+      env.tabs = [tab(91, 'https://active.com', { title: 'Active', active: true }), tab(92, 'https://bg.com')];
 
-      await contextMenuClickListener!({ menuItemId: 'twotab_save_window' }, null);
-      await tabRemovedListener!(61);
+      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual({ status: 'success', count: 1 });
 
-      expect(mockLocalStorage.recentlyClosed).toHaveLength(0);
-      expect(mockSessionStorage['tab_61']).toBeUndefined();
-
-      // A later, user-initiated close of a reused id is recorded normally
-      mockSessionStorage['tab_61'] = { title: 'Again', url: 'https://again.com' };
-      await tabRemovedListener!(61);
-      expect(mockLocalStorage.recentlyClosed).toHaveLength(1);
+      expect(savedGroups()).toHaveLength(1);
+      expect(savedGroups()[0]).toMatchObject({ name: 'Active', tabs: [{ title: 'Active', url: 'https://active.com' }] });
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([91]);
+      expect(env.chrome.tabs.create).not.toHaveBeenCalled();
     });
 
     it('saveActiveTab opens a New Tab page when it closes the last tab', async () => {
-      const sendResponse = vi.fn();
-      mockChrome.tabs.query
-        .mockResolvedValueOnce([{ id: 93, title: 'Only', url: 'https://only.com', pinned: false, windowId: 12 }] as any)
-        .mockResolvedValueOnce([{ id: 93 }] as any);
+      env.currentWindowId = 12;
+      env.tabs = [tab(93, 'https://only.com', { active: true, windowId: 12 })];
 
-      messageListener!({ action: 'saveActiveTab' }, {}, sendResponse);
-      await new Promise((r) => setTimeout(r, 20));
+      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual({ status: 'success', count: 1 });
 
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'success', count: 1 });
-      expect(mockChrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://newtab', windowId: 12 });
-      expect(mockChrome.tabs.remove).toHaveBeenCalledWith([93]);
+      expect(env.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://newtab', windowId: 12 });
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([93]);
     });
 
     it('saveActiveTab refuses a protected pinned tab', async () => {
-      const sendResponse = vi.fn();
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 94, title: 'Pinned', url: 'https://pinned.com', pinned: true, windowId: 12 },
-      ] as any);
+      env.tabs = [tab(94, 'https://pinned.com', { active: true, pinned: true })];
 
-      messageListener!({ action: 'saveActiveTab' }, {}, sendResponse);
-      await new Promise((r) => setTimeout(r, 20));
+      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual({
+        status: 'no_tabs',
+        reason: 'Active tab is pinned and protected',
+      });
+      expect(env.chrome.tabs.remove).not.toHaveBeenCalled();
+      expect(savedGroups()).toEqual([]);
+    });
 
-      expect(sendResponse).toHaveBeenCalledWith({ status: 'no_tabs', reason: 'Active tab is pinned and protected' });
-      expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
+    it('saveAllWindows saves one group per window', async () => {
+      env.tabs = [tab(101, 'https://w1.com', { windowId: 1 }), tab(102, 'https://w2.com', { windowId: 2 })];
+
+      await expect(send({ action: 'saveAllWindows' })).resolves.toEqual({ status: 'success', count: 2 });
+
+      expect(savedGroups().map((g) => g.tabs.map((t) => t.url)).sort()).toEqual([['https://w1.com'], ['https://w2.com']]);
+    });
+
+    it('saveTabs answers no_tabs when every tab is protected', async () => {
+      env.tabs = [tab(105, 'https://pinned.com', { pinned: true })];
+
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual(expect.objectContaining({ status: 'no_tabs' }));
+      expect(savedGroups()).toEqual([]);
+    });
+
+    it('answers with an error status when saving throws', async () => {
+      env.chrome.tabs.query.mockRejectedValueOnce(new Error('Tabs API unavailable'));
+
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual({ status: 'error', message: 'Tabs API unavailable' });
+      expect(savedGroups()).toEqual([]);
+    });
+
+    it('reports a failed close; the group stays saved and a later close is recorded normally', async () => {
+      env.tabs = [tab(61, 'https://saved.com', { title: 'Saved' }), tab(62, 'https://pinned.com', { pinned: true })];
+      env.chrome.tabs.remove.mockRejectedValueOnce(new Error('Tab is being dragged'));
+
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual({ status: 'error', message: 'Tab is being dragged' });
+      expect(savedGroups()[0].tabs).toEqual([{ title: 'Saved', url: 'https://saved.com' }]);
+
+      // The id is no longer treated as "closed by TwoTab".
+      env.mock.session.seed({ tab_61: { title: 'Saved', url: 'https://saved.com' } });
+      await Promise.all(env.events.tabRemoved.emit(61));
+      expect(env.mock.local.data.recentlyClosed).toEqual([expect.objectContaining({ url: 'https://saved.com' })]);
     });
   });
 
   // ===========================================================================
-  // 7. Keyboard commands
+  // Alarms
   // ===========================================================================
-  describe('Keyboard commands', () => {
+  describe('alarms', () => {
+    const group = { id: 1, date: '2026-08-18', name: 'G1', tabs: [{ title: 'T1', url: 'https://1.com' }] };
+
+    it('autoBackup writes a rolling snapshot', async () => {
+      env.mock.local.seed({ tabGroups: [group] });
+
+      await Promise.all(env.events.alarm.emit({ name: 'autoBackup' }));
+
+      expect(env.mock.local.snapshots).toHaveLength(1);
+      expect(env.mock.local.snapshots[0].data.tabGroups).toEqual([group]);
+    });
+
+    it('ignores other alarms', async () => {
+      env.mock.local.seed({ tabGroups: [group] });
+
+      await Promise.all(env.events.alarm.emit({ name: 'somethingElse' }));
+
+      expect(env.mock.local.snapshots).toEqual([]);
+    });
+  });
+
+  // ===========================================================================
+  // Save safety
+  // ===========================================================================
+  describe('save safety', () => {
+    it('Save Window keeps protected pinned tabs and internal pages open', async () => {
+      env.tabs = [
+        tab(41, 'https://site.com', { title: 'Site' }),
+        tab(42, 'https://mail.com', { pinned: true }),
+        tab(43, DASHBOARD_URL),
+        tab(44, 'chrome://settings'),
+      ];
+
+      await clickMenu({ menuItemId: 'twotab_save_window' });
+
+      expect(savedGroups()[0].tabs).toEqual([{ title: 'Site', url: 'https://site.com' }]);
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([41]);
+      expect(env.tabs.map((t) => t.id)).toEqual([42, 43, 44]);
+      expect(env.chrome.tabs.create).not.toHaveBeenCalled();
+    });
+
+    it('tabs closed by a save are not recorded in Recently Closed', async () => {
+      env.tabs = [tab(61, 'https://saved.com', { title: 'Saved' })];
+      env.mock.session.seed({ tab_61: { title: 'Saved', url: 'https://saved.com' } });
+
+      await clickMenu({ menuItemId: 'twotab_save_window' });
+      await Promise.all(env.events.tabRemoved.emit(61));
+
+      expect(env.mock.local.data.recentlyClosed).toEqual([]);
+      expect(env.mock.session.data.tab_61).toBeUndefined();
+
+      // A later, user-initiated close of a reused id is recorded normally.
+      env.mock.session.seed({ tab_61: { title: 'Again', url: 'https://again.com' } });
+      await Promise.all(env.events.tabRemoved.emit(61));
+      expect(env.mock.local.data.recentlyClosed).toEqual([expect.objectContaining({ title: 'Again', url: 'https://again.com' })]);
+    });
+  });
+
+  // ===========================================================================
+  // Keyboard commands
+  // ===========================================================================
+  describe('keyboard commands', () => {
     it('save-window saves the current window and shows a count badge', async () => {
-      expect(commandListener).toBeDefined();
-      mockChrome.tabs.query.mockResolvedValueOnce([
-        { id: 1, title: 'A', url: 'https://a.com', windowId: 3 },
-        { id: 2, title: 'B', url: 'https://b.com', windowId: 3 },
-      ] as any);
+      env.tabs = [tab(1, 'https://a.com'), tab(2, 'https://b.com'), tab(3, 'https://other-window.com', { windowId: 2 })];
 
-      await commandListener!('save-window');
+      await runCommand('save-window');
 
-      expect(mockLocalStorage.tabGroups[0].tabs).toHaveLength(2);
-      expect(actionBadgeText).toBe('2');
-      expect(actionBadgeColor).toBe('#10b981');
+      expect(savedGroups()).toHaveLength(1);
+      expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://a.com', 'https://b.com']);
+      expect(env.badge).toEqual({ text: '2', color: '#10b981' });
+      vi.advanceTimersByTime(2500);
+      expect(env.badge.text).toBe('');
+    });
+
+    it('save-all-windows saves every window and shows the total', async () => {
+      env.tabs = [
+        tab(1, 'https://a.com', { windowId: 1 }),
+        tab(2, 'https://b.com', { windowId: 2 }),
+        tab(3, 'https://c.com', { windowId: 2 }),
+        tab(4, 'chrome://settings', { windowId: 2 }),
+      ];
+
+      await runCommand('save-all-windows');
+
+      expect(savedGroups().map((g) => g.tabs.map((t) => t.url)).sort()).toEqual([
+        ['https://a.com'],
+        ['https://b.com', 'https://c.com'],
+      ]);
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([1]);
+      expect(env.chrome.tabs.remove).toHaveBeenCalledWith([2, 3]);
+      expect(env.badge).toEqual({ text: '3', color: '#10b981' });
+    });
+
+    it('save-active-tab shows a check badge for a single saved tab', async () => {
+      env.tabs = [tab(5, 'https://one.com', { active: true }), tab(6, 'https://two.com')];
+
+      await runCommand('save-active-tab');
+
+      expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://one.com']);
+      expect(env.badge.text).toBe('✓');
     });
 
     it('save-active-tab shows a warning badge when nothing can be saved', async () => {
-      mockChrome.tabs.query.mockResolvedValueOnce([{ id: 7, title: 'Ext', url: 'chrome://extensions', windowId: 3 }] as any);
+      env.tabs = [tab(7, 'chrome://extensions', { active: true })];
 
-      await commandListener!('save-active-tab');
+      await runCommand('save-active-tab');
 
-      expect(mockLocalStorage.tabGroups).toHaveLength(0);
-      expect(actionBadgeText).toBe('!');
+      expect(savedGroups()).toEqual([]);
+      expect(env.badge).toEqual({ text: '!', color: '#f59e0b' });
     });
 
     it('ignores unknown commands', async () => {
-      await new Promise((r) => setTimeout(r, 20)); // let startup work settle
-      mockChrome.tabs.query.mockClear();
-      await commandListener!('something-else');
-      expect(mockChrome.tabs.query).not.toHaveBeenCalled();
-      expect(mockChrome.tabs.remove).not.toHaveBeenCalled();
+      env.chrome.tabs.query.mockClear();
+
+      await runCommand('something-else');
+
+      expect(env.chrome.tabs.query).not.toHaveBeenCalled();
+      expect(env.chrome.action.setBadgeText).not.toHaveBeenCalled();
+      expect(savedGroups()).toEqual([]);
     });
   });
 
   // ===========================================================================
-  // 8. Link Health scan state recovery
+  // Link Health scanning
   // ===========================================================================
-  describe('Link Health recovery', () => {
-    it('clears a stale "scanning" flag left by a terminated service worker', async () => {
-      mockLocalStorage.twotab_link_health_scan_state = {
-        isScanning: true, isPaused: false, isWaitingForNetwork: true,
-        total: 10, checked: 4, healthy: 4, redirected: 0, protected: 0, broken: 0, unreachable: 0,
-        velocity: 3, lastUpdated: '2026-01-01T00:00:00.000Z',
-      };
+  describe('link health scan', () => {
+    const scanState = () => env.mock.local.data[LINK_HEALTH_SCAN_STATE_KEY];
+    const controllers = linkHealth.FakeHealthScanController.instances;
+    const sentMessages = (action: string) =>
+      env.chrome.runtime.sendMessage.mock.calls.map(([m]: any[]) => m).filter((m: any) => m.action === action);
 
-      backgroundEntryFn!();
-      await new Promise((r) => setTimeout(r, 30));
+    const progress = (overrides: Partial<HealthScanProgress> = {}): HealthScanProgress => ({
+      total: 2, checked: 1, healthy: 1, redirected: 0, protected: 0, broken: 0, unreachable: 0,
+      isScanning: true, isPaused: false, isWaitingForNetwork: false, velocity: 2.5,
+      ...overrides,
+    });
+    const result = (url: string, status: LinkHealthResult['status']): LinkHealthResult => ({
+      url, status, checkedAt: '2026-12-01T00:00:00.000Z',
+    });
 
-      expect(mockLocalStorage.twotab_link_health_scan_state).toMatchObject({
-        isScanning: false, isWaitingForNetwork: false, checked: 4, velocity: 0,
+    beforeEach(() => {
+      env.mock.local.seed({
+        tabGroups: [
+          { id: 1, date: '2026-01-01', name: 'A', tabs: [
+            { title: 'Example', url: 'https://example.com' },
+            { title: 'Settings', url: 'chrome://settings' },
+            { title: '', url: 'https://docs.dev/page' },
+          ] },
+          { id: 2, date: '2026-01-02', name: 'B', tabs: [
+            { title: 'Example again', url: 'https://example.com' },
+            { title: 'Local', url: 'file:///tmp/a.html' },
+          ] },
+        ],
       });
+    });
+
+    it('answers offline without starting a scan', async () => {
+      linkHealth.checkInternetConnectivity.mockResolvedValue(false);
+
+      await expect(send({ action: 'startLinkHealthScan' })).resolves.toEqual({
+        status: 'offline',
+        message: 'No internet connection detected. Please check your network connection.',
+      });
+      expect(controllers).toHaveLength(0);
+      expect(scanState()).toBeUndefined();
+    });
+
+    it('starts a scan of the de-duplicated checkable URLs', async () => {
+      await expect(send({ action: 'startLinkHealthScan', forceRefresh: true })).resolves.toEqual({ status: 'started', total: 2 });
+
+      expect(linkHealth.checkInternetConnectivity).toHaveBeenCalledWith(2500);
+      expect(controllers).toHaveLength(1);
+      expect(controllers[0].options).toEqual({ maxGlobalConcurrency: 6, maxPerDomainConcurrency: 2 });
+      expect(controllers[0].tabs).toEqual([
+        { url: 'https://example.com', title: 'Example' },
+        { url: 'https://docs.dev/page', title: 'https://docs.dev/page' },
+      ]);
+      expect(controllers[0].scanOptions).toEqual({ forceRefresh: true });
+    });
+
+    it('persists and broadcasts progress, then the final state', async () => {
+      await send({ action: 'startLinkHealthScan' });
+      const controller = controllers[0];
+      expect(controller.scanOptions).toEqual({ forceRefresh: false });
+
+      const current = result('https://example.com', 'healthy');
+      controller.onProgress(progress(), current, { 'https://example.com': current });
+      await flush();
+
+      expect(scanState()).toMatchObject({ isScanning: true, total: 2, checked: 1, healthy: 1, velocity: 2.5 });
+      expect(sentMessages('linkHealthProgress')).toEqual([
+        {
+          action: 'linkHealthProgress',
+          progress: expect.objectContaining({ isScanning: true, checked: 1, total: 2 }),
+          currentResult: current,
+          results: { 'https://example.com': current },
+        },
+      ]);
+
+      const finalResults = {
+        'https://example.com': current,
+        'https://docs.dev/page': result('https://docs.dev/page', 'broken'),
+      };
+      controller.finish(finalResults);
+      await flush();
+
+      const expectedFinal = {
+        isScanning: false, isPaused: false, isWaitingForNetwork: false,
+        total: 2, checked: 2, healthy: 1, redirected: 0, protected: 0, broken: 1, unreachable: 0, velocity: 0,
+      };
+      expect(scanState()).toMatchObject(expectedFinal);
+      expect(sentMessages('linkHealthCompleted')).toEqual([
+        { action: 'linkHealthCompleted', progress: expect.objectContaining(expectedFinal), results: finalResults },
+      ]);
+    });
+
+    it('a superseded scan neither broadcasts nor overwrites the newer scan state', async () => {
+      await send({ action: 'startLinkHealthScan' });
+      await send({ action: 'startLinkHealthScan' });
+      const [first, second] = controllers;
+      expect(first.cancel).toHaveBeenCalledTimes(1);
+      expect(second.cancel).not.toHaveBeenCalled();
+
+      second.onProgress(progress({ checked: 1 }), null, {});
+      await flush();
+      first.onProgress(progress({ checked: 99 }), null, {});
+      first.finish({ 'https://example.com': result('https://example.com', 'broken') });
+      await flush();
+
+      expect(sentMessages('linkHealthProgress')).toHaveLength(1);
+      expect(sentMessages('linkHealthCompleted')).toEqual([]);
+      expect(scanState()).toMatchObject({ isScanning: true, checked: 1 });
+
+      second.finish({});
+      await flush();
+      expect(sentMessages('linkHealthCompleted')).toHaveLength(1);
+      expect(scanState()).toMatchObject({ isScanning: false, checked: 0 });
+    });
+
+    it('a failed scan still ends with a stopped state', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await send({ action: 'startLinkHealthScan' });
+
+      controllers[0].fail(new Error('boom'));
+      await flush();
+
+      expect(error).toHaveBeenCalledWith('[TwoTab] Link health scan failed:', expect.any(Error));
+      expect(scanState()).toMatchObject({ isScanning: false, total: 2, checked: 0 });
+      expect(sentMessages('linkHealthCompleted')).toEqual([expect.objectContaining({ results: {} })]);
+    });
+
+    it('answers with an error status when starting throws', async () => {
+      linkHealth.checkInternetConnectivity.mockRejectedValue(new Error('probe crashed'));
+
+      await expect(send({ action: 'startLinkHealthScan' })).resolves.toEqual({ status: 'error', message: 'probe crashed' });
+      expect(controllers).toHaveLength(0);
+    });
+
+    it('pause and resume reach the running scan and persist isPaused', async () => {
+      await send({ action: 'startLinkHealthScan' });
+      controllers[0].onProgress(progress(), null, {});
+      await flush();
+
+      const paused = await send({ action: 'pauseLinkHealthScan' });
+      expect(controllers[0].pause).toHaveBeenCalledTimes(1);
+      expect(paused).toEqual({ status: 'paused', state: expect.objectContaining({ isPaused: true, isScanning: true, checked: 1 }) });
+      expect(scanState()).toEqual(paused.state);
+
+      const resumed = await send({ action: 'resumeLinkHealthScan' });
+      expect(controllers[0].resume).toHaveBeenCalledTimes(1);
+      expect(resumed).toEqual({ status: 'resumed', state: expect.objectContaining({ isPaused: false, isScanning: true }) });
+      expect(scanState()).toEqual(resumed.state);
+    });
+
+    it('stop cancels the scan, persists a stopped state and ignores its later results', async () => {
+      await send({ action: 'startLinkHealthScan' });
+      controllers[0].onProgress(progress(), null, {});
+      await flush();
+      await send({ action: 'pauseLinkHealthScan' });
+
+      const stopped = await send({ action: 'stopLinkHealthScan' });
+      expect(controllers[0].cancel).toHaveBeenCalledTimes(1);
+      expect(stopped).toEqual({ status: 'stopped', state: expect.objectContaining({ isScanning: false, isPaused: false, checked: 1 }) });
+      expect(scanState()).toEqual(stopped.state);
+
+      controllers[0].finish({});
+      await flush();
+      expect(sentMessages('linkHealthCompleted')).toEqual([]);
+      expect(scanState()).toEqual(stopped.state);
+    });
+
+    it('pause with no running scan still persists and reports the paused state', async () => {
+      await expect(send({ action: 'pauseLinkHealthScan' })).resolves.toEqual({
+        status: 'paused',
+        state: expect.objectContaining({ isPaused: true, isScanning: false }),
+      });
+      expect(scanState()).toMatchObject({ isPaused: true });
     });
   });
 });

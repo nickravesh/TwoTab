@@ -8,12 +8,19 @@
  *
  * These tests exercise the real components and source files. (An earlier
  * version asserted on local string literals only and could never fail.)
+ *
+ * Not repeated here (covered elsewhere with mounted DOM):
+ * - the button's visibility and disabled-while-running state: the
+ *   "Intelligent Grouping" tests in src/entrypoints/tabs/App.test.tsx;
+ * - Cancel / confirm / privacy copy of ConsentDialog and the ProgressDialog
+ *   error message: src/components/semantic/semanticComponents.test.tsx.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+import { render, screen } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { ConsentDialog } from '@/components/semantic/ConsentDialog';
 import { ProgressDialog, type PipelineStage } from '@/components/semantic/ProgressDialog';
 
@@ -32,14 +39,6 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
       expect(background).not.toMatch(/@\/lib\/semantic|clusterTabs|applyReorganization/);
     });
 
-    it('16.3 the button is only shown when there are saved groups', () => {
-      expect(app).toMatch(/activeTab === 'dashboard' && groups\.length > 0 && \(\s*<Button[\s\S]{0,400}handleOpenIntelligentGrouping/);
-    });
-
-    it('16.4 the button is disabled while a run is in progress', () => {
-      expect(app).toMatch(/onClick=\{\(\) => handleOpenIntelligentGrouping\(\)\}\s*\n\s*disabled=\{aiBusy\}/);
-      expect(app).toContain('if (aiBusy) return;');
-    });
   });
 
   describe('Feature 17: First-Use Consent Modal (R6)', () => {
@@ -48,27 +47,6 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
       expect(screen.getByText(/~90 MB One-Time Download/i)).toBeDefined();
       expect(screen.getByText('Xenova/all-MiniLM-L6-v2')).toBeDefined();
       expect(screen.getByText('huggingface.co')).toBeDefined();
-    });
-
-    it('17.2 states that tab data never leaves the device', () => {
-      render(<ConsentDialog open onOpenChange={() => {}} onConfirm={() => {}} />);
-      expect(screen.getByText(/100% Local & Private/i)).toBeDefined();
-    });
-
-    it('17.3 Cancel closes the dialog without starting a download', () => {
-      const onConfirm = vi.fn();
-      const onOpenChange = vi.fn();
-      render(<ConsentDialog open onOpenChange={onOpenChange} onConfirm={onConfirm} />);
-      fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
-      expect(onConfirm).not.toHaveBeenCalled();
-      expect(onOpenChange).toHaveBeenCalledWith(false);
-    });
-
-    it('17.4 "Download & Enable" confirms', () => {
-      const onConfirm = vi.fn();
-      render(<ConsentDialog open onOpenChange={() => {}} onConfirm={onConfirm} />);
-      fireEvent.click(screen.getByRole('button', { name: /Download & Enable/i }));
-      expect(onConfirm).toHaveBeenCalledTimes(1);
     });
 
     it('17.5 is an accessible dialog with a title', () => {
@@ -106,11 +84,6 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
       expect(screen.getByText(/45\.0 MB \/ 90\.0 MB — 50%/)).toBeDefined();
     });
 
-    it('18.3 surfaces the error message', () => {
-      render(<ProgressDialog open stage="error" error="Network dropped" />);
-      expect(screen.getByText('Network dropped')).toBeDefined();
-    });
-
     it('18.4 does not claim "zero network" while downloading', () => {
       render(<ProgressDialog open stage="downloading" />);
       expect(screen.queryByText(/Zero network/i)).toBeNull();
@@ -132,6 +105,35 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
       for (const file of semanticSources) {
         expect(read(file)).not.toMatch(/console\.(log|warn|error)\([^)]*\b(tab|t)\.(url|title)\b/);
       }
+    });
+  });
+
+  describe('Feature 20: The model is downloaded on demand, never shipped', () => {
+    // Files under public/ are copied verbatim into the extension package.
+    const publicFiles = execFileSync('git', ['ls-files', '-z', '--', 'public'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter(Boolean);
+
+    // The ONNX Runtime WebAssembly build is the only large file allowed.
+    const KNOWN_LARGE_RUNTIME_FILES = new Set(['public/ort/ort-wasm-simd-threaded.asyncify.wasm']);
+    const MAX_BYTES = 5 * 1024 * 1024;
+
+    it('20.1 git lists the files under public/ (sanity check for the guards below)', () => {
+      expect(publicFiles).toContain('public/ort/ort-wasm-simd-threaded.asyncify.mjs');
+    });
+
+    it('20.2 no ONNX model file is committed under public/', () => {
+      expect(publicFiles.filter((f) => /\.onnx$/i.test(f))).toEqual([]);
+    });
+
+    it('20.3 nothing over 5 MB is committed under public/ except the known ORT runtime', () => {
+      const oversized = publicFiles.filter(
+        (f) => !KNOWN_LARGE_RUNTIME_FILES.has(f) && fs.statSync(path.resolve(process.cwd(), f)).size > MAX_BYTES
+      );
+      expect(oversized).toEqual([]);
     });
   });
 });

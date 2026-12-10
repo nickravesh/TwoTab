@@ -122,6 +122,16 @@ export function filterAndSortTabGroups(
   return result;
 }
 
+/** Counts groups per color tag; groups without a color are counted under 'none'. */
+export function countGroupsByColor(groups: readonly Pick<TabGroup, 'color'>[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const g of groups) {
+    const c = g.color || 'none';
+    counts.set(c, (counts.get(c) || 0) + 1);
+  }
+  return counts;
+}
+
 export interface TabGroup {
   id: number;
   date: string;

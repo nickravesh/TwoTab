@@ -1,8 +1,9 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { TabGroupInspectorModal } from './TabGroupInspectorModal';
 import * as storage from '@/lib/storage';
+import { installChromeMock } from '../../tests/helpers/chromeMock';
 
 // In-memory mock storage
 let mockGroups: storage.TabGroup[] = [];
@@ -94,13 +95,17 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     ],
   };
 
+  let chromeMock: ReturnType<typeof installChromeMock>;
+
   beforeEach(() => {
     vi.clearAllMocks();
     mockGroups = [JSON.parse(JSON.stringify(testGroup))];
+    // Gives favicons a real chrome-extension:// URL and lets tests add chrome.tabs.
+    chromeMock = installChromeMock();
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   // ===========================================================================
@@ -118,15 +123,15 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       />
     );
 
-    expect(screen.getByText('Frontend Frameworks')).toBeDefined();
-    expect(screen.getByText('React Documentation')).toBeDefined();
-    expect(screen.getByText('Vue.js Official Guide')).toBeDefined();
-    expect(screen.getByText('React GitHub Repo')).toBeDefined();
+    expect(screen.getByText('Frontend Frameworks')).toBeTruthy();
+    expect(screen.getByText('React Documentation')).toBeTruthy();
+    expect(screen.getByText('Vue.js Official Guide')).toBeTruthy();
+    expect(screen.getByText('React GitHub Repo')).toBeTruthy();
 
     // Verify domain chips (react.dev, vuejs.org, github.com)
-    expect(screen.getByText('react.dev')).toBeDefined();
-    expect(screen.getByText('vuejs.org')).toBeDefined();
-    expect(screen.getByText('github.com')).toBeDefined();
+    expect(screen.getByText('react.dev')).toBeTruthy();
+    expect(screen.getByText('vuejs.org')).toBeTruthy();
+    expect(screen.getByText('github.com')).toBeTruthy();
   });
 
   it('filters tabs in real-time when searching by query', () => {
@@ -144,7 +149,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     fireEvent.change(searchInput, { target: { value: 'vue' } });
 
     // Vue tab matches (highlighted across <mark> elements)
-    expect(screen.getByText((_, element) => element?.textContent === 'Vue.js Official Guide')).toBeDefined();
+    expect(screen.getByText((_, element) => element?.textContent === 'Vue.js Official Guide')).toBeTruthy();
     // React tabs are filtered out
     expect(screen.queryByText('React Documentation')).toBeNull();
   });
@@ -161,15 +166,17 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     );
 
     const githubChip = screen.getByText('github.com').closest('button');
-    expect(githubChip).toBeTruthy();
-    if (githubChip) fireEvent.click(githubChip);
+    expect(githubChip).not.toBeNull();
+    fireEvent.click(githubChip!);
 
-    expect(screen.getByText('React GitHub Repo')).toBeDefined();
+    expect(screen.getByText('React GitHub Repo')).toBeTruthy();
     expect(screen.queryByText('Vue.js Official Guide')).toBeNull();
+    expect(screen.queryByText('React Documentation')).toBeNull();
 
     // Click again to deactivate filter
-    if (githubChip) fireEvent.click(githubChip);
-    expect(screen.getByText('Vue.js Official Guide')).toBeDefined();
+    fireEvent.click(githubChip!);
+    expect(screen.getByText('Vue.js Official Guide')).toBeTruthy();
+    expect(screen.getByText('React Documentation')).toBeTruthy();
   });
 
   // ===========================================================================
@@ -249,11 +256,11 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     fireEvent.click(checkboxes[0]); // Select Tab 0
 
     // Batch actions bar should appear
-    expect(screen.getByText('1 tab selected')).toBeDefined();
+    expect(screen.getByText('1 tab selected')).toBeTruthy();
 
     // Select Tab 1
     fireEvent.click(checkboxes[1]);
-    expect(screen.getByText('2 tabs selected')).toBeDefined();
+    expect(screen.getByText('2 tabs selected')).toBeTruthy();
 
     // Click Batch Delete button
     const deleteBatchBtn = screen.getByRole('button', { name: 'Delete' });
@@ -373,15 +380,20 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     const copyMdBtn = await screen.findByText('Copy as Markdown');
     fireEvent.click(copyMdBtn);
 
-    await waitFor(() => {
-      expect(storage.copyToClipboardSafe).toHaveBeenCalled();
-    });
+    expect((await screen.findByText('Copied as Markdown!')).getAttribute('role')).toBe('status');
+    expect(storage.copyToClipboardSafe).toHaveBeenCalledTimes(1);
+    const copied = vi.mocked(storage.copyToClipboardSafe).mock.calls[0][0];
+    expect(copied).toBe(storage.exportSingleGroupAsMarkdown(testGroup));
+    expect(copied.split('\n')[0]).toBe('## Frontend Frameworks (3 tabs)');
+    expect(copied).toContain('- [React Documentation](https://react.dev)');
+    expect(copied).toContain('- [Vue.js Official Guide](https://vuejs.org)');
+    expect(copied).toContain('- [React GitHub Repo](https://github.com/facebook/react)');
   });
 
   // ===========================================================================
   // 7. Group Archival & Deletion Confirmations
   // ===========================================================================
-  it('calls onArchiveGroup when archive button clicked', () => {
+  it('calls onArchiveGroup and closes when archive button clicked', async () => {
     render(
       <TabGroupInspectorModal
         isOpen={true}
@@ -398,9 +410,11 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     fireEvent.click(archiveBtn);
 
     expect(mockOnArchiveGroup).toHaveBeenCalledWith(101);
+    // Archiving also dismisses the inspector once the collapse animation ends.
+    await waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
   });
 
-  it('opens confirmation modal and invokes onDeleteGroup upon confirmation', () => {
+  it('opens confirmation modal and invokes onDeleteGroup upon confirmation', async () => {
     render(
       <TabGroupInspectorModal
         isOpen={true}
@@ -415,14 +429,17 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     fireEvent.click(deleteGroupBtn);
 
     // Confirmation dialog appears
-    expect(screen.getByText('Delete Tab Group?')).toBeDefined();
+    expect(screen.getByText('Delete Tab Group?')).toBeTruthy();
     const confirmBtns = screen.getAllByRole('button', { name: 'Delete Group' });
     fireEvent.click(confirmBtns[confirmBtns.length - 1]);
 
     expect(mockOnDeleteGroup).toHaveBeenCalledWith(101, 'Frontend Frameworks');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
   });
 
-  it('triggers smooth close dismissal callback', () => {
+  it('calls onClose only after the collapse animation when the close button is clicked', () => {
+    vi.useFakeTimers();
     render(
       <TabGroupInspectorModal
         isOpen={true}
@@ -433,13 +450,21 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       />
     );
 
+    act(() => {
+      vi.advanceTimersByTime(20); // opening animation frame
+    });
     const closeBtn = screen.getByTitle('Close (Esc)');
     fireEvent.click(closeBtn);
 
-    // After collapse timeout
-    setTimeout(() => {
-      expect(mockOnClose).toHaveBeenCalled();
-    }, 300);
+    // The collapse animation runs first (280 ms without reduced motion).
+    act(() => {
+      vi.advanceTimersByTime(279);
+    });
+    expect(mockOnClose).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
   });
 
   // ===========================================================================
@@ -528,7 +553,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     it('Escape closes the delete confirmation without closing the inspector', () => {
       renderInspector();
       fireEvent.click(screen.getByRole('button', { name: /Delete Group/i }));
-      expect(screen.getByRole('alertdialog')).toBeDefined();
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
 
       fireEvent.keyDown(window, { key: 'Escape' });
 
@@ -540,6 +565,202 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       renderInspector();
       fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true });
       await waitFor(() => expect(storage.reorderTabsInGroup).toHaveBeenCalledWith(101, 0, 1));
+    });
+
+    // -------------------------------------------------------------------------
+    // Undo
+    // -------------------------------------------------------------------------
+    it('Undo after a single delete puts the original tabs back', async () => {
+      renderInspector();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete React Documentation' }));
+      await waitFor(() => expect(storage.deleteMultipleTabsFromGroup).toHaveBeenCalledWith(101, [0]));
+      expect(mockGroups[0].tabs.map((t) => t.title)).toEqual(['Vue.js Official Guide', 'React GitHub Repo']);
+
+      const notice = await screen.findByText('Removed 1 tab');
+      fireEvent.click(within(notice.closest('[role="status"]') as HTMLElement).getByRole('button', { name: /Undo/ }));
+
+      await waitFor(() => expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs));
+      expect(mockGroups[0].tabs).toEqual(testGroup.tabs);
+      expect(storage.deleteGroupFromAnyList).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByText('Removed 1 tab')).toBeNull());
+    });
+
+    it('Cmd+Z after a batch delete puts the original tabs back', async () => {
+      renderInspector();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select Vue.js Official Guide/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(storage.deleteMultipleTabsFromGroup).toHaveBeenCalledWith(101, [0, 1]));
+      expect(await screen.findByText('Removed 2 tabs')).toBeTruthy();
+      expect(mockGroups[0].tabs).toHaveLength(1);
+
+      fireEvent.keyDown(window, { key: 'z', metaKey: true });
+
+      await waitFor(() => expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs));
+      expect(mockGroups[0].tabs).toEqual(testGroup.tabs);
+      await waitFor(() => expect(screen.queryByText('Removed 2 tabs')).toBeNull());
+    });
+
+    it('Cmd+Z does nothing when there is nothing to undo', () => {
+      renderInspector();
+      fireEvent.keyDown(window, { key: 'z', metaKey: true });
+      expect(storage.setGroupTabs).not.toHaveBeenCalled();
+    });
+
+    it('reports an error when the group no longer exists on undo', async () => {
+      const onNotify = vi.fn();
+      renderInspector({ onNotify });
+      fireEvent.click(screen.getByRole('button', { name: 'Delete React Documentation' }));
+      await screen.findByText('Removed 1 tab');
+
+      vi.mocked(storage.setGroupTabs).mockResolvedValueOnce(false);
+      fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
+
+      await waitFor(() =>
+        expect(onNotify).toHaveBeenCalledWith('This group no longer exists, so the change could not be undone.', 'error')
+      );
+      expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs);
+    });
+
+    // -------------------------------------------------------------------------
+    // Restore failures
+    // -------------------------------------------------------------------------
+    it('reports a rejected restore as an error', async () => {
+      const onNotify = vi.fn();
+      vi.mocked(storage.restoreTabGroup).mockRejectedValueOnce(new Error('Window was closed'));
+      renderInspector({ onNotify });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
+
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Could not restore: Window was closed', 'error'));
+      expect(onNotify).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores in a new window from the restore menu', async () => {
+      const onNotify = vi.fn();
+      renderInspector({ onNotify });
+      fireEvent.pointerDown(screen.getByTitle('More restore options'), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByText(/new window/i));
+
+      await waitFor(() =>
+        expect(storage.restoreTabGroup).toHaveBeenCalledWith(mockGroups[0], undefined, { destination: 'new_window', behavior: 'keep' })
+      );
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs'));
+    });
+
+    // -------------------------------------------------------------------------
+    // Keyboard close and focus trap
+    // -------------------------------------------------------------------------
+    it('Escape calls onClose once, after the close animation', () => {
+      vi.useFakeTimers();
+      renderInspector();
+      // Let the opening animation frame run so the dialog is fully open.
+      act(() => {
+        vi.advanceTimersByTime(20);
+      });
+
+      fireEvent.keyDown(window, { key: 'Escape' });
+      // A second Escape while collapsing is ignored.
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(mockOnClose).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(279);
+      });
+      expect(mockOnClose).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(mockOnClose).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(mockOnClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('Tab and Shift+Tab wrap focus within the dialog', () => {
+      renderInspector();
+      const dialog = screen.getByRole('dialog');
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      expect(focusables.length).toBeGreaterThan(2);
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      last.focus();
+      const forward = fireEvent.keyDown(last, { key: 'Tab' });
+      expect(forward).toBe(false); // default prevented
+      expect(document.activeElement).toBe(first);
+
+      const backward = fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+      expect(backward).toBe(false);
+      expect(document.activeElement).toBe(last);
+
+      // Tab from a middle element is left to the browser.
+      const middle = focusables[1];
+      middle.focus();
+      expect(fireEvent.keyDown(middle, { key: 'Tab' })).toBe(true);
+      expect(document.activeElement).toBe(middle);
+    });
+
+    // -------------------------------------------------------------------------
+    // Batch bar actions
+    // -------------------------------------------------------------------------
+    it('Open selected opens one background tab per selected URL', async () => {
+      const create = vi.fn((_props: chrome.tabs.CreateProperties) => Promise.resolve({} as chrome.tabs.Tab));
+      chromeMock.chrome.tabs = { create };
+      renderInspector();
+
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React GitHub Repo/i }));
+      const toolbar = screen.getByRole('toolbar', { name: 'Selected tabs actions' });
+      fireEvent.click(within(toolbar).getByRole('button', { name: 'Open' }));
+
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+      expect(create.mock.calls.map((c) => c[0])).toEqual([
+        { url: 'https://react.dev', active: false },
+        { url: 'https://github.com/facebook/react', active: false },
+      ]);
+    });
+
+    it('Copy selected copies the selected URLs and confirms it', async () => {
+      renderInspector();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React GitHub Repo/i }));
+      const toolbar = screen.getByRole('toolbar', { name: 'Selected tabs actions' });
+      fireEvent.click(within(toolbar).getByRole('button', { name: 'Copy' }));
+
+      expect(await screen.findByText('Copied 2 URLs!')).toBeTruthy();
+      expect(storage.copyToClipboardSafe).toHaveBeenCalledWith('https://react.dev\nhttps://github.com/facebook/react');
+    });
+
+    it('shows "Copy failed" when the clipboard write fails', async () => {
+      vi.mocked(storage.copyToClipboardSafe).mockResolvedValueOnce(false);
+      renderInspector();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy URL of Vue.js Official Guide' }));
+
+      expect(await screen.findByText('Copy failed')).toBeTruthy();
+      expect(storage.copyToClipboardSafe).toHaveBeenCalledWith('https://vuejs.org');
+      expect(screen.queryByText('URL Copied!')).toBeNull();
+    });
+
+    // -------------------------------------------------------------------------
+    // Archived groups
+    // -------------------------------------------------------------------------
+    it('Unarchive calls onUnarchiveGroup and closes the inspector', async () => {
+      const onUnarchiveGroup = vi.fn();
+      renderInspector({ isArchived: true, onUnarchiveGroup, onArchiveGroup: mockOnArchiveGroup });
+
+      expect(screen.queryByRole('button', { name: /^Archive$/ })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Unarchive/ }));
+
+      expect(onUnarchiveGroup).toHaveBeenCalledWith(101);
+      expect(mockOnArchiveGroup).not.toHaveBeenCalled();
+      await waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
     });
 
     it('rejects invalid URLs when adding a link', async () => {

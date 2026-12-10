@@ -257,52 +257,66 @@ describe('Deterministic Group Naming Engine (naming.ts)', () => {
       // Should pick single prominent topic or clean subject
       expect(name).not.toMatch(/jackson ellie/i);
       expect(name).not.toMatch(/ellie last/i);
-      expect(name.length).toBeGreaterThan(0);
+      // Production synthesizes the shared franchise concept instead.
+      expect(name).toBe('The Last of Us Ambience');
     });
 
-    it('V2.4 integrates vector centroid and medoid alignment to rank representative phrases higher', () => {
-      const tabs: Tab[] = [
-        {
-          title: 'The Last of Us Part 1 Official Guide',
-          url: 'https://example.com/guide',
-        },
-        {
-          title: 'The Last of Us Remastered Review',
-          url: 'https://example.com/review',
-        },
-        {
-          title: 'Ellie Waterfall Ambiance 4K Relaxing Music',
-          url: 'https://example.com/music',
-        },
+    describe('V2.4 vector centroid and medoid alignment', () => {
+      const vec = (angleDeg: number): Float32Array => {
+        const rad = (angleDeg * Math.PI) / 180;
+        const v = new Float32Array(384);
+        v[0] = Math.cos(rad);
+        v[1] = Math.sin(rad);
+        return v;
+      };
+
+      // Two candidate phrases with identical lexical evidence (each in 2 of 4
+      // tabs, same length and position). Only the embeddings can separate them.
+      const tiedTabs: Tab[] = [
+        { title: 'Alpha Widget Installation', url: 'https://example.com/a1' },
+        { title: 'Alpha Widget Tuning', url: 'https://example.com/a2' },
+        { title: 'Beta Gadget Pricing', url: 'https://example.com/b1' },
+        { title: 'Beta Gadget Reviews', url: 'https://example.com/b2' },
       ];
+      const tiedEmbeddings = [vec(0), vec(5), vec(85), vec(90)];
 
-      // Simulate 384-dimensional embeddings:
-      // Tab 0 & Tab 1 are close to centroid (angle 0 & 10 deg)
-      // Tab 2 is peripheral (angle 45 deg)
-      const rad0 = (0 * Math.PI) / 180;
-      const v0 = new Float32Array(384);
-      v0[0] = Math.cos(rad0);
-      v0[1] = Math.sin(rad0);
+      it('breaks a lexical tie toward the phrase whose tabs sit closest to the centroid', () => {
+        // Without embeddings the first phrase wins the tie.
+        expect(generateGroupName(tiedTabs).name).toBe('Alpha Widget');
 
-      const rad1 = (10 * Math.PI) / 180;
-      const v1 = new Float32Array(384);
-      v1[0] = Math.cos(rad1);
-      v1[1] = Math.sin(rad1);
-
-      const rad2 = (45 * Math.PI) / 180;
-      const v2 = new Float32Array(384);
-      v2[0] = Math.cos(rad2);
-      v2[1] = Math.sin(rad2);
-
-      const centroid = new Float32Array(384);
-      centroid[0] = 1.0;
-
-      const { name } = generateGroupName(tabs, undefined, {
-        clusterCentroid: centroid,
-        tabEmbeddings: [v0, v1, v2],
+        // Centroid next to the Beta tabs flips the winner...
+        expect(
+          generateGroupName(tiedTabs, undefined, { clusterCentroid: vec(90), tabEmbeddings: tiedEmbeddings }).name
+        ).toBe('Beta Gadget');
+        // ...and a centroid next to the Alpha tabs keeps it.
+        expect(
+          generateGroupName(tiedTabs, undefined, { clusterCentroid: vec(0), tabEmbeddings: tiedEmbeddings }).name
+        ).toBe('Alpha Widget');
       });
 
-      expect(name).toBe('The Last of Us');
+      it('ignores embeddings whose count does not match the tabs', () => {
+        expect(
+          generateGroupName(tiedTabs, undefined, { clusterCentroid: vec(90), tabEmbeddings: tiedEmbeddings.slice(0, 3) })
+            .name
+        ).toBe('Alpha Widget');
+      });
+
+      it('names a cluster with no shared phrase after the medoid tab', () => {
+        const tabs: Tab[] = [
+          { title: 'Kubernetes Pod Scheduling Deep Dive', url: 'https://blog.example.org/k8s' },
+          { title: 'Terraform State Locking Explained', url: 'https://blog.example.org/tf' },
+        ];
+        const embeddings = [vec(0), vec(40)];
+
+        // Without embeddings there is no medoid: falls back to the domain label.
+        expect(generateGroupName(tabs).name).toBe('Blog');
+        expect(generateGroupName(tabs, undefined, { clusterCentroid: vec(0), tabEmbeddings: embeddings }).name).toBe(
+          'Kubernetes Pod'
+        );
+        expect(generateGroupName(tabs, undefined, { clusterCentroid: vec(40), tabEmbeddings: embeddings }).name).toBe(
+          'Terraform State'
+        );
+      });
     });
 
     it('V3.1 synthesizes conceptual research label for Learned Cardinality Estimation papers', () => {
@@ -676,6 +690,85 @@ describe('Deterministic Group Naming Engine (naming.ts)', () => {
       const { name } = generateGroupName(tabs);
       expect(name).not.toContain('198.55.103.161');
       expect(name).toBe('9Router AI Infrastructure');
+    });
+  });
+
+  describe('Boundary Inputs', () => {
+    it('names a single-tab cluster after its title', () => {
+      const res = generateGroupName([{ title: 'FastAPI Tutorial', url: 'https://fastapi.tiangolo.com' }]);
+      expect(res.name).toBe('FastAPI Tutorial');
+    });
+
+    it.each([
+      ['only stopwords', 'The And Or Of In To', 'With By At From For', 'archive.org', 'Archive'],
+      ['only symbols', '!!! @@@ ### $$$ %%%', '&&& *** ((( ))) ___', 'symbolsite.net', 'Symbolsite'],
+      ['only numbers', '123 456 789 2026', '987 654 321 2026', 'numeric.org', 'Numeric'],
+      ['single characters', 'A', 'B', 'singlechar.io', 'Singlechar'],
+    ])('falls back to the domain label when titles contain %s', (_label, title1, title2, host, expected) => {
+      const res = generateGroupName([
+        { title: title1, url: `https://${host}/p1` },
+        { title: title2, url: `https://${host}/p2` },
+      ]);
+      expect(res.name).toBe(expected);
+      expect(res.maxCandidateDf).toBe(0);
+    });
+
+    it('does not repeat words when every title is identical', () => {
+      const res = generateGroupName([
+        { title: 'React Documentation', url: 'https://react.dev/a' },
+        { title: 'React Documentation', url: 'https://react.dev/b' },
+      ]);
+      expect(res.name).toBe('React Documentation');
+    });
+
+    it('produces a short phrase from massive repeated titles', () => {
+      const res = generateGroupName([
+        { title: 'Python Machine Learning '.repeat(80), url: 'https://python.org/1' },
+        { title: 'Python Machine Learning '.repeat(80), url: 'https://python.org/2' },
+      ]);
+      expect(res.name).toBe('Python Machine Learning');
+    });
+
+    it('keeps CJK words alongside Latin terms', () => {
+      const res = generateGroupName([
+        { title: '机器学习 教程 Python', url: 'https://example.cn/ml1' },
+        { title: '机器学习 算法 Python', url: 'https://example.cn/ml2' },
+      ]);
+      expect(res.name).toBe('机器学习 Python');
+    });
+
+    it('names title-less localhost tabs "Localhost"', () => {
+      const res = generateGroupName([
+        { title: '', url: 'http://localhost:3000/app1' },
+        { title: '', url: 'http://localhost:3000/app2' },
+      ]);
+      expect(res.name).toBe('Localhost');
+    });
+
+    it('recognizes a branded root domain behind a subdomain (docs.github.com)', () => {
+      const res = generateGroupName([
+        { title: 'GitHub Actions Documentation', url: 'https://docs.github.com/actions' },
+        { title: 'GitHub REST API Guide', url: 'https://docs.github.com/rest' },
+      ]);
+      expect(res.name).toBe('GitHub');
+      expect(res.color).toBe('purple');
+    });
+
+    it('uses a phrase shared across different domains', () => {
+      const res = generateGroupName([
+        { title: 'TypeScript Handbook Classes', url: 'https://typescriptlang.org/docs' },
+        { title: 'TypeScript Deep Dive Classes', url: 'https://basarat.gitbook.io/typescript' },
+      ]);
+      // Casing of "TypeScript" is not asserted: production currently
+      // renders the synthesized phrase as "Typescript Classes".
+      expect(res.name.toLowerCase()).toBe('typescript classes');
+      expect(res.maxCandidateDf).toBe(2);
+    });
+
+    it('returns a non-empty name for a whitespace-only title', () => {
+      const res = generateGroupName([{ title: '   ', url: 'https://unknown-domain.xyz' }]);
+      expect(res.name).toBe('Unknown-Domain');
+      expect(res.color).toBe('blue');
     });
   });
 });

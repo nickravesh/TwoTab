@@ -1,16 +1,18 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { renderHook, waitFor, act } from '@testing-library/react';
 import { useCommandShortcuts } from './useCommandShortcuts';
+
+const EMPTY = { 'save-window': '', 'save-all-windows': '', 'save-active-tab': '' };
 
 describe('useCommandShortcuts', () => {
   afterEach(() => {
-    delete (globalThis as any).chrome;
+    vi.restoreAllMocks();
   });
 
   it('returns empty hints when chrome.commands is unavailable', () => {
-    (globalThis as any).chrome = {};
+    vi.stubGlobal('chrome', {});
     const { result } = renderHook(() => useCommandShortcuts());
-    expect(result.current).toEqual({ 'save-window': '', 'save-all-windows': '', 'save-active-tab': '' });
+    expect(result.current).toEqual(EMPTY);
   });
 
   it('maps live bindings and leaves unbound commands empty', async () => {
@@ -22,7 +24,7 @@ describe('useCommandShortcuts', () => {
         { name: '_execute_action', shortcut: 'Ctrl+Y' },
       ])
     );
-    (globalThis as any).chrome = { commands: { getAll } };
+    vi.stubGlobal('chrome', { commands: { getAll } });
 
     const { result } = renderHook(() => useCommandShortcuts());
     await waitFor(() => expect(result.current['save-window']).toBe('Alt+Shift+W'));
@@ -31,5 +33,35 @@ describe('useCommandShortcuts', () => {
       'save-all-windows': '',
       'save-active-tab': '⌥⇧S',
     });
+  });
+
+  it('ignores a getAll answer that arrives after unmount (no state update, no warning)', async () => {
+    let answer: ((commands: chrome.commands.Command[]) => void) | null = null;
+    const getAll = vi.fn((cb: (commands: chrome.commands.Command[]) => void) => {
+      answer = cb;
+    });
+    vi.stubGlobal('chrome', { commands: { getAll } });
+    const consoleError = vi.spyOn(console, 'error');
+    const consoleWarn = vi.spyOn(console, 'warn');
+
+    let renders = 0;
+    const { result, unmount } = renderHook(() => {
+      renders++;
+      return useCommandShortcuts();
+    });
+    expect(getAll).toHaveBeenCalledTimes(1);
+    expect(answer).not.toBeNull();
+    const rendersBeforeUnmount = renders;
+
+    unmount();
+    await act(async () => {
+      answer!([{ name: 'save-window', shortcut: 'Alt+Shift+W' }]);
+      await Promise.resolve();
+    });
+
+    expect(renders).toBe(rendersBeforeUnmount);
+    expect(result.current).toEqual(EMPTY);
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(consoleWarn).not.toHaveBeenCalled();
   });
 });

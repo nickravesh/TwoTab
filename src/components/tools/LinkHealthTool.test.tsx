@@ -1,8 +1,43 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { LinkHealthTool } from './LinkHealthTool';
 import { type TabGroup } from '@/lib/storage';
 import * as linkHealthLib from '@/lib/linkHealth';
+import {
+  LINK_HEALTH_CACHE_KEY,
+  LINK_HEALTH_SCAN_STATE_KEY,
+  type LinkHealthResult,
+  type LinkHealthScanState,
+} from '@/lib/linkHealth';
+import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
+
+type SendMessage = (msg: any, cb?: (res: any) => void) => void;
+
+const OK = 'https://example.com/ok';
+const OLD = 'https://example.com/old-path';
+const DEAD = 'https://example.com/dead-link';
+
+function result(url: string, extra: Partial<LinkHealthResult>): LinkHealthResult {
+  return { url, status: 'healthy', statusCode: 200, checkedAt: new Date().toISOString(), ...extra } as LinkHealthResult;
+}
+
+function scanState(extra: Partial<LinkHealthScanState> = {}): LinkHealthScanState {
+  return {
+    total: 3,
+    checked: 3,
+    healthy: 1,
+    redirected: 1,
+    protected: 0,
+    broken: 1,
+    unreachable: 0,
+    isScanning: false,
+    isPaused: false,
+    isWaitingForNetwork: false,
+    velocity: 0,
+    lastUpdated: new Date().toISOString(),
+    ...extra,
+  } as LinkHealthScanState;
+}
 
 describe('<LinkHealthTool /> Power Tool Component Suite', () => {
   const mockTabGroups: TabGroup[] = [
@@ -12,213 +47,257 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
       color: 'blue',
       date: new Date().toISOString(),
       tabs: [
-        { title: 'Healthy Website', url: 'https://example.com/ok' },
-        { title: 'Old Redirect Link', url: 'https://example.com/old-path' },
-        { title: 'Broken 404 Page', url: 'https://example.com/dead-link' },
+        { title: 'Healthy Website', url: OK },
+        { title: 'Old Redirect Link', url: OLD },
+        { title: 'Broken 404 Page', url: DEAD },
       ],
     },
   ];
 
-  let runtimeMessageListeners: Array<(msg: any) => void> = [];
-  let storageChangeListeners: Array<(changes: any, area: string) => void> = [];
+  const cachedResults = (): Record<string, LinkHealthResult> => ({
+    [OK]: result(OK, {}),
+    [OLD]: result(OLD, { status: 'redirected', statusCode: 301, finalUrl: 'https://example.com/new-path' }),
+    [DEAD]: result(DEAD, { status: 'broken', statusCode: 404, error: 'Not Found' }),
+  });
+
+  let mock: ChromeMock;
+  let sendMessage: ReturnType<typeof vi.fn<SendMessage>>;
+
+  /** Answers background messages the way the service worker does. */
+  const defaultResponder: SendMessage = (msg, cb) => {
+    if (msg.action === 'startLinkHealthScan') cb?.({ status: 'started', total: 3 });
+    else if (msg.action === 'pauseLinkHealthScan') cb?.({ status: 'paused', state: { isPaused: true } });
+    else if (msg.action === 'resumeLinkHealthScan') cb?.({ status: 'resumed', state: { isPaused: false } });
+    else cb?.({ status: 'stopped' });
+  };
+
+  function setup(local: Record<string, unknown> = {}) {
+    mock = installChromeMock({
+      local: {
+        [LINK_HEALTH_CACHE_KEY]: cachedResults(),
+        [LINK_HEALTH_SCAN_STATE_KEY]: scanState(),
+        ...local,
+      },
+    });
+    sendMessage = vi.fn<SendMessage>(defaultResponder);
+    mock.chrome.runtime.sendMessage = sendMessage;
+    mock.chrome.tabs = { create: vi.fn() };
+  }
+
+  /** Every message action sent to the background, in order. */
+  const sentActions = () => sendMessage.mock.calls.map(([msg]) => msg);
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    runtimeMessageListeners = [];
-    storageChangeListeners = [];
-
-    (globalThis as any).chrome = {
-      runtime: {
-        lastError: null,
-        sendMessage: vi.fn((msg: any, callback?: (res: any) => void) => {
-          if (callback) {
-            if (msg.action === 'startLinkHealthScan') {
-              callback({ status: 'started', total: 3 });
-            } else if (msg.action === 'pauseLinkHealthScan') {
-              callback({ state: { isPaused: true } });
-            } else if (msg.action === 'resumeLinkHealthScan') {
-              callback({ state: { isPaused: false } });
-            } else {
-              callback({});
-            }
-          }
-        }),
-        onMessage: {
-          addListener: vi.fn((fn: any) => runtimeMessageListeners.push(fn)),
-          removeListener: vi.fn(),
-        },
-      },
-      storage: {
-        onChanged: {
-          addListener: vi.fn((fn: any) => storageChangeListeners.push(fn)),
-          removeListener: vi.fn(),
-        },
-      },
-    };
-
-    // Mock initial cache to return evaluated items
-    vi.spyOn(linkHealthLib, 'getLinkHealthCache').mockResolvedValue({
-      'https://example.com/ok': {
-        url: 'https://example.com/ok',
-        status: 'healthy',
-        statusCode: 200,
-        checkedAt: new Date().toISOString(),
-      },
-      'https://example.com/old-path': {
-        url: 'https://example.com/old-path',
-        finalUrl: 'https://example.com/new-path',
-        status: 'redirected',
-        statusCode: 301,
-        checkedAt: new Date().toISOString(),
-      },
-      'https://example.com/dead-link': {
-        url: 'https://example.com/dead-link',
-        status: 'broken',
-        statusCode: 404,
-        error: 'Not Found',
-        checkedAt: new Date().toISOString(),
-      },
-    });
-
-    vi.spyOn(linkHealthLib, 'getLinkHealthScanState').mockResolvedValue({
-      total: 3,
-      checked: 3,
-      healthy: 1,
-      redirected: 1,
-      protected: 0,
-      broken: 1,
-      unreachable: 0,
-      isScanning: false,
-      isPaused: false,
-      isWaitingForNetwork: false,
-      velocity: 0,
-      lastUpdated: new Date().toISOString(),
-    });
+    setup();
   });
 
   afterEach(() => {
-    cleanup();
     vi.restoreAllMocks();
   });
 
-  it('loads persistent cache on mount and displays summary metrics', async () => {
+  it('loads the stored cache on mount and displays the results', async () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
     expect(screen.getByText('Link Health & Dead Link Inspector')).toBeTruthy();
+    expect(await screen.findByText(OK)).toBeTruthy();
+    expect(screen.getByText(OLD)).toBeTruthy();
+    expect(screen.getByText(DEAD)).toBeTruthy();
+    expect(screen.getByText('All 3 links evaluated & verified')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume \/ Check Unscanned/i })).toBeTruthy();
+  });
 
-    await waitFor(() => {
-      // Results should be displayed
-      expect(screen.getByText('https://example.com/ok')).toBeTruthy();
-      expect(screen.getByText('https://example.com/old-path')).toBeTruthy();
-      expect(screen.getByText('https://example.com/dead-link')).toBeTruthy();
+  it('ignores expired cache entries and offers a first scan', async () => {
+    setup({
+      [LINK_HEALTH_CACHE_KEY]: { [OK]: result(OK, { checkedAt: new Date(0).toISOString() }) },
+      [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ total: 0, checked: 0 }),
     });
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    expect(await screen.findByText('No links have been evaluated yet')).toBeTruthy();
+    expect(screen.getByText('Ready to scan 3 unique tabs in the background')).toBeTruthy();
+    expect(screen.queryByText(OK)).toBeNull();
   });
 
   it('filters evaluated links by status tab', async () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    await screen.findByText(DEAD);
 
-    await waitFor(() => {
-      expect(screen.getByText('https://example.com/dead-link')).toBeTruthy();
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Broken/i }));
+    expect(screen.getByText(DEAD)).toBeTruthy();
+    expect(screen.queryByText(OK)).toBeNull();
+    expect(screen.queryByText(OLD)).toBeNull();
 
-    // Filter to Broken links only
-    const brokenFilterBtn = screen.getByRole('button', { name: /Broken/i });
-    fireEvent.click(brokenFilterBtn);
-
-    expect(screen.getByText('https://example.com/dead-link')).toBeTruthy();
-    expect(screen.queryByText('https://example.com/ok')).toBeNull();
-
-    // Filter to Redirects links only
-    const redirectedFilterBtn = screen.getByRole('button', { name: /Redirects/i });
-    fireEvent.click(redirectedFilterBtn);
-
-    expect(screen.getByText('https://example.com/old-path')).toBeTruthy();
-    expect(screen.queryByText('https://example.com/dead-link')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Redirects/i }));
+    expect(screen.getByText(OLD)).toBeTruthy();
+    expect(screen.queryByText(DEAD)).toBeNull();
   });
 
   it('filters links using the search input', async () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    await screen.findByText(OK);
 
-    await waitFor(() => {
-      expect(screen.getByText('https://example.com/ok')).toBeTruthy();
-    });
+    fireEvent.change(screen.getByPlaceholderText(/Search evaluated links/i), { target: { value: 'dead-link' } });
 
-    const searchInput = screen.getByPlaceholderText(/Search evaluated links/i);
-    fireEvent.change(searchInput, { target: { value: 'dead-link' } });
-
-    expect(screen.getByText('https://example.com/dead-link')).toBeTruthy();
-    expect(screen.queryByText('https://example.com/ok')).toBeNull();
+    expect(screen.getByText(DEAD)).toBeTruthy();
+    expect(screen.queryByText(OK)).toBeNull();
   });
 
-  it('starts a background scan when Scan Library is clicked', async () => {
+  it('starts a background scan and switches the UI to the scanning state', async () => {
+    setup({ [LINK_HEALTH_CACHE_KEY]: {}, [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ total: 0, checked: 0 }) });
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Re-scan All/i })).toBeTruthy();
-    });
-
-    const scanBtn = screen.getByRole('button', { name: /Resume \/ Check Unscanned|Scan Library/i });
+    const scanBtn = await screen.findByRole('button', { name: 'Scan Library (3)' });
     fireEvent.click(scanBtn);
 
-    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
-      { action: 'startLinkHealthScan', forceRefresh: false },
-      expect.any(Function)
-    );
+    expect(sendMessage).toHaveBeenCalledWith({ action: 'startLinkHealthScan', forceRefresh: false }, expect.any(Function));
+    expect(screen.getByText('Background scanning 0 of 3 links (0%)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Scan Library/i })).toBeNull();
+    expect((screen.getByRole('button', { name: /Re-scan All/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('handles offline error response when network is disconnected', async () => {
-    (chrome.runtime.sendMessage as any).mockImplementation((msg: any, cb: any) => {
-      if (msg.action === 'startLinkHealthScan') {
-        cb({ status: 'offline', message: 'No internet connection detected' });
-      }
+  it('shows the offline banner and retries from it', async () => {
+    sendMessage.mockImplementation((msg, cb) => {
+      if (msg.action === 'startLinkHealthScan') cb?.({ status: 'offline', message: 'No internet connection detected' });
     });
 
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Resume \/ Check Unscanned|Scan Library/i })).toBeTruthy();
-    });
-
-    const scanBtn = screen.getByRole('button', { name: /Resume \/ Check Unscanned|Scan Library/i });
-    fireEvent.click(scanBtn);
+    fireEvent.click(await screen.findByRole('button', { name: /Resume \/ Check Unscanned/i }));
 
     expect(await screen.findByText('No internet connection detected')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+
+    sendMessage.mockImplementation(defaultResponder);
+    fireEvent.click(screen.getByRole('button', { name: /Retry Connection/i }));
+
+    expect(screen.queryByText('No internet connection detected')).toBeNull();
+    expect(sentActions()).toEqual([
+      { action: 'startLinkHealthScan', forceRefresh: false },
+      { action: 'startLinkHealthScan', forceRefresh: false },
+    ]);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
   });
 
-  it('updates live progress when runtime messages are received', async () => {
-    render(<LinkHealthTool tabGroups={mockTabGroups} />);
-
-    await waitFor(() => {
-      expect(runtimeMessageListeners.length).toBeGreaterThan(0);
-    });
-
-    // Simulate progress message from service worker
-    act(() => {
-      for (const listener of runtimeMessageListeners) {
-        listener({
-          action: 'linkHealthProgress',
-          progress: {
-            total: 10,
-            checked: 5,
-            healthy: 3,
-            redirected: 1,
-            protected: 0,
-            broken: 1,
-            unreachable: 0,
-            isScanning: true,
-            isPaused: false,
-          },
-        });
+  it('logs and stays idle when the background cannot be reached (lastError)', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sendMessage.mockImplementation((_msg, cb) => {
+      mock.chrome.runtime.lastError = { message: 'Could not establish connection.' };
+      try {
+        cb?.(undefined);
+      } finally {
+        mock.chrome.runtime.lastError = undefined;
       }
     });
 
-    // Percent progress should be 50%
-    await waitFor(() => {
-      expect(screen.getByText(/50%/i)).toBeTruthy();
-    });
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Resume \/ Check Unscanned/i }));
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      '[TwoTab LinkHealth] Start scan message failed:',
+      'Could not establish connection.'
+    );
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    expect(screen.getByText('All 3 links evaluated & verified')).toBeTruthy();
   });
 
-  it('executes batch update redirects with confirmation modal', async () => {
+  it('updates live progress and results from runtime progress messages', async () => {
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    await screen.findByText(OK);
+    expect(mock.onMessage.listeners).toHaveLength(1);
+
+    act(() => {
+      mock.onMessage.emit({
+        action: 'linkHealthProgress',
+        progress: { total: 10, checked: 5, isScanning: true, isPaused: false },
+        currentResult: result('https://example.com/new-page', { status: 'unreachable', statusCode: undefined }),
+      });
+    });
+
+    expect(screen.getByText('Background scanning 5 of 10 links (50%)')).toBeTruthy();
+    expect(screen.getByText('https://example.com/new-page')).toBeTruthy();
+    // Existing results are kept when only the current result arrives
+    expect(screen.getByText(OK)).toBeTruthy();
+  });
+
+  it('a linkHealthCompleted message replaces the results and ends scanning', async () => {
+    setup({ [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ isScanning: true, checked: 1 }) });
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    expect(await screen.findByRole('button', { name: 'Stop' })).toBeTruthy();
+
+    act(() => {
+      mock.onMessage.emit({
+        action: 'linkHealthCompleted',
+        progress: { total: 3, checked: 3, isScanning: true },
+        results: { [OK]: result(OK, {}) },
+      });
+    });
+
+    expect(screen.getByText(OK)).toBeTruthy();
+    expect(screen.queryByText(DEAD)).toBeNull();
+    expect(screen.queryByText(OLD)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.getByText('All 3 links evaluated & verified')).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Re-scan All/i }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('refreshes results and progress when storage changes', async () => {
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    await screen.findByText(DEAD);
+
+    await act(async () => {
+      await mock.local.set({
+        [LINK_HEALTH_CACHE_KEY]: { [DEAD]: result(DEAD, { status: 'broken', statusCode: 410 }) },
+        [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ isScanning: true, total: 4, checked: 2 }),
+      });
+    });
+
+    expect(screen.queryByText(OK)).toBeNull();
+    expect(screen.getByText(DEAD)).toBeTruthy();
+    expect(screen.getByText('410')).toBeTruthy();
+    expect(screen.getByText('Background scanning 2 of 4 links (50%)')).toBeTruthy();
+
+    // Changes to the session area are ignored
+    await act(async () => {
+      await mock.session.set({ [LINK_HEALTH_CACHE_KEY]: {} });
+    });
+    expect(screen.getByText(DEAD)).toBeTruthy();
+  });
+
+  it('Pause, Resume and Stop send the right actions and update the UI', async () => {
+    setup({ [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ isScanning: true }) });
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+    expect(sentActions().at(-1)).toEqual({ action: 'pauseLinkHealthScan' });
+    expect(screen.getByText('Scan paused at 3 of 3 links (100%)')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(sentActions().at(-1)).toEqual({ action: 'resumeLinkHealthScan' });
+    expect(screen.getByText('Background scanning 3 of 3 links (100%)')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(sentActions().at(-1)).toEqual({ action: 'stopLinkHealthScan' });
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    expect(screen.getByRole('button', { name: /Resume \/ Check Unscanned/i })).toBeTruthy();
+  });
+
+  it('Pause follows the state the background reports back', async () => {
+    setup({ [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ isScanning: true }) });
+    // The background refuses to pause (e.g. the scan just finished a batch)
+    sendMessage.mockImplementation((_msg, cb) => cb?.({ state: { isPaused: false } }));
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Pause' }));
+
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+    expect(screen.queryByText(/Scan paused/)).toBeNull();
+  });
+
+  it('updates all redirects after confirmation and reports success', async () => {
     const onDataMutated = vi.fn();
     const updateRedirectsSpy = vi.spyOn(linkHealthLib, 'applyBatchRedirects').mockResolvedValue({
       updatedCount: 1,
@@ -227,28 +306,20 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Update 1 Redirect/i })).toBeTruthy();
-    });
-
-    const updateBtn = screen.getByRole('button', { name: /Update 1 Redirect/i });
-    fireEvent.click(updateBtn);
-
-    // Modal dialog opens
+    fireEvent.click(await screen.findByRole('button', { name: /Update 1 Redirect/i }));
     expect(screen.getByText('Update Redirected URLs?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Update/i }));
 
-    const confirmBtn = screen.getByRole('button', { name: /Confirm Update/i });
-    fireEvent.click(confirmBtn);
-
-    await waitFor(() => {
-      expect(updateRedirectsSpy).toHaveBeenCalledWith([
-        { oldUrl: 'https://example.com/old-path', newUrl: 'https://example.com/new-path' },
-      ]);
-      expect(onDataMutated).toHaveBeenCalled();
-    });
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(updateRedirectsSpy).toHaveBeenCalledWith([{ oldUrl: OLD, newUrl: 'https://example.com/new-path' }]);
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Successfully updated 1 URL to their destination targets across 1 group.'
+    );
+    // A follow-up scan re-checks the library
+    expect(sentActions()).toEqual([{ action: 'startLinkHealthScan', forceRefresh: false }]);
   });
 
-  it('executes quarantine broken links with confirmation modal', async () => {
+  it('quarantines dead links after confirmation and reports success', async () => {
     const onDataMutated = vi.fn();
     const quarantineSpy = vi.spyOn(linkHealthLib, 'quarantineBrokenLinks').mockResolvedValue({
       quarantinedCount: 1,
@@ -257,37 +328,32 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Quarantine 1 Dead/i })).toBeTruthy();
-    });
-
-    const quarantineBtn = screen.getByRole('button', { name: /Quarantine 1 Dead/i });
-    fireEvent.click(quarantineBtn);
-
+    fireEvent.click(await screen.findByRole('button', { name: /Quarantine 1 Dead/i }));
     expect(screen.getByText('Quarantine Dead Links?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Quarantine \(1\)/i }));
 
-    const confirmBtn = screen.getByRole('button', { name: /Quarantine \(1\)/i });
-    fireEvent.click(confirmBtn);
-
-    await waitFor(() => {
-      expect(quarantineSpy).toHaveBeenCalledWith(['https://example.com/dead-link']);
-      expect(onDataMutated).toHaveBeenCalled();
-    });
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(quarantineSpy).toHaveBeenCalledWith([DEAD]);
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Moved 1 dead link into a "Broken Links Archive" group in your Archive.'
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows an error banner when a batch action fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onDataMutated = vi.fn();
     vi.spyOn(linkHealthLib, 'quarantineBrokenLinks').mockRejectedValue(new Error('Storage write failed'));
 
-    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Quarantine 1 Dead/i })).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Quarantine 1 Dead/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Quarantine 1 Dead/i }));
     fireEvent.click(screen.getByRole('button', { name: /Quarantine \(1\)/i }));
 
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Could not quarantine dead links: Storage write failed');
+    expect(onDataMutated).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 
   it('single redirect Update reports the result', async () => {
@@ -295,16 +361,15 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
-    const updateBtn = await screen.findByRole('button', { name: /^Update$/ });
-    fireEvent.click(updateBtn);
+    fireEvent.click(await screen.findByRole('button', { name: /^Update$/ }));
 
     await waitFor(() => {
-      expect(spy).toHaveBeenCalledWith([{ oldUrl: 'https://example.com/old-path', newUrl: 'https://example.com/new-path' }]);
+      expect(spy).toHaveBeenCalledWith([{ oldUrl: OLD, newUrl: 'https://example.com/new-path' }]);
     });
     expect((await screen.findByRole('status')).textContent).toContain('Updated 1 tab to the new address.');
   });
 
-  it('executes purge dead links with confirmation modal', async () => {
+  it('purges dead links after confirmation and reports success', async () => {
     const onDataMutated = vi.fn();
     const purgeSpy = vi.spyOn(linkHealthLib, 'purgeBrokenLinks').mockResolvedValue({
       purgedCount: 1,
@@ -313,42 +378,45 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Purge 1 Dead/i })).toBeTruthy();
-    });
-
-    const purgeBtn = screen.getByRole('button', { name: /Purge 1 Dead/i });
-    fireEvent.click(purgeBtn);
-
+    fireEvent.click(await screen.findByRole('button', { name: /Purge 1 Dead/i }));
     expect(screen.getByText('Permanently Delete Dead Links?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Purge \(1\)/i }));
 
-    const confirmBtn = screen.getByRole('button', { name: /Purge \(1\)/i });
-    fireEvent.click(confirmBtn);
-
-    await waitFor(() => {
-      expect(purgeSpy).toHaveBeenCalledWith(['https://example.com/dead-link']);
-      expect(onDataMutated).toHaveBeenCalled();
-    });
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(purgeSpy).toHaveBeenCalledWith([DEAD]);
+    expect((await screen.findByRole('status')).textContent).toContain('Permanently deleted 1 dead link across 1 group.');
   });
 
-  it('wipes cache and restarts full scan when clicking Re-scan All', async () => {
-    const clearCacheSpy = vi.spyOn(linkHealthLib, 'clearLinkHealthCache').mockResolvedValue();
-
+  it('opens the Wayback Machine for a broken link', async () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Re-scan All/i })).toBeTruthy();
-    });
+    fireEvent.click(await screen.findByRole('button', { name: /Wayback/i }));
 
-    const rescanBtn = screen.getByRole('button', { name: /Re-scan All/i });
-    fireEvent.click(rescanBtn);
+    expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: `https://web.archive.org/web/*/${DEAD}` });
+  });
+
+  it('Re-scan All wipes the stored cache and starts a forced scan', async () => {
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Re-scan All/i }));
 
     await waitFor(() => {
-      expect(clearCacheSpy).toHaveBeenCalled();
-      expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
-        { action: 'startLinkHealthScan', forceRefresh: true },
-        expect.any(Function)
-      );
+      expect(sendMessage).toHaveBeenCalledWith({ action: 'startLinkHealthScan', forceRefresh: true }, expect.any(Function));
     });
+    expect(mock.local.data[LINK_HEALTH_CACHE_KEY]).toEqual({});
+    expect(screen.queryByText(OK)).toBeNull();
+    expect(screen.getByText('No links have been evaluated yet')).toBeTruthy();
+  });
+
+  it('removes its listeners on unmount', async () => {
+    const { unmount } = render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    await screen.findByText(OK);
+    expect(mock.onMessage.listeners).toHaveLength(1);
+    expect(mock.onChanged.listeners).toHaveLength(1);
+
+    unmount();
+
+    expect(mock.onMessage.listeners).toHaveLength(0);
+    expect(mock.onChanged.listeners).toHaveLength(0);
   });
 });

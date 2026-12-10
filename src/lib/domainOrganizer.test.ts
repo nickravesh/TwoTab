@@ -12,74 +12,29 @@ import {
   planAutoOrganize,
 } from './domainOrganizer';
 import { type TabGroup } from './storage';
+import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMock';
 
 // =============================================================================
 // Chrome Storage Mock
 // =============================================================================
 
-const mockStorageStore: Record<string, any> = {};
+let mock: ChromeMock;
+/** A deep copy of everything in chrome.storage.local. */
+const db = (): Record<string, any> => mock.local.data;
 
-const mockChrome = {
-  storage: {
-    local: {
-      get: vi.fn((keys: any) => {
-        if (!keys) return Promise.resolve({ ...mockStorageStore });
-        if (typeof keys === 'string') return Promise.resolve({ [keys]: mockStorageStore[keys] });
-        if (Array.isArray(keys)) {
-          const res: Record<string, any> = {};
-          for (const k of keys) res[k] = mockStorageStore[k];
-          return Promise.resolve(res);
-        }
-        if (typeof keys === 'object' && keys !== null) {
-          const res: Record<string, any> = { ...keys };
-          for (const k in keys) {
-            if (mockStorageStore[k] !== undefined) res[k] = mockStorageStore[k];
-          }
-          return Promise.resolve(res);
-        }
-        return Promise.resolve({ ...mockStorageStore });
-      }),
-      set: vi.fn((items: Record<string, any>, cb?: () => void) => {
-        Object.assign(mockStorageStore, items);
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      remove: vi.fn((keys: any, cb?: () => void) => {
-        const arr = Array.isArray(keys) ? keys : [keys];
-        for (const k of arr) delete mockStorageStore[k];
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      clear: vi.fn((cb?: () => void) => {
-        for (const k in mockStorageStore) delete mockStorageStore[k];
-        if (cb) cb();
-        return Promise.resolve();
-      }),
-      getBytesInUse: vi.fn((_keys, cb) => {
-        if (cb) cb(1024);
-        return Promise.resolve(1024);
-      }),
-    },
-  },
-  runtime: {
-    lastError: null,
-  },
-};
-
-(globalThis as any).chrome = mockChrome;
+beforeEach(() => {
+  mock = installChromeMock();
+});
 
 describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-    mockStorageStore._backupSnapshots = [];
-    mockStorageStore._schemaVersion = 1;
+    mock.local.seed({ _backupSnapshots: [], _schemaVersion: 1 });
   });
 
   describe('extractDomainInfo & Multi-Part TLD Parsing', () => {
     it('correctly extracts standard root domains and branded display names', () => {
       const info = extractDomainInfo('https://github.com/nickravesh/TwoTab');
-      expect(info).toBeDefined();
+      expect(info).not.toBeNull();
       expect(info?.rootDomain).toBe('github.com');
       expect(info?.hostname).toBe('github.com');
       expect(info?.displayName).toBe('GitHub');
@@ -88,16 +43,16 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
 
     it('correctly handles multi-part TLDs (.co.uk, .com.au, .co.jp)', () => {
       const bbc = extractDomainInfo('https://www.bbc.co.uk/news');
-      expect(bbc).toBeDefined();
+      expect(bbc).not.toBeNull();
       expect(bbc?.rootDomain).toBe('bbc.co.uk');
       expect(bbc?.displayName).toBe('BBC');
 
       const amazonAu = extractDomainInfo('https://amazon.com.au/product/123');
-      expect(amazonAu).toBeDefined();
+      expect(amazonAu).not.toBeNull();
       expect(amazonAu?.rootDomain).toBe('amazon.com.au');
 
       const japanGov = extractDomainInfo('https://sub.portal.go.jp/page');
-      expect(japanGov).toBeDefined();
+      expect(japanGov).not.toBeNull();
       expect(japanGov?.rootDomain).toBe('portal.go.jp');
       expect(japanGov?.hostname).toBe('sub.portal.go.jp');
     });
@@ -132,16 +87,11 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
     });
 
     it('generates a local Chrome favicon URL (no third-party service)', () => {
-      const original = (globalThis as any).chrome;
-      (globalThis as any).chrome = { ...original, runtime: { ...(original?.runtime || {}), getURL: (p: string) => `chrome-extension://abc${p}` } };
-      try {
-        const fav = getDomainFaviconUrl('github.com', 32);
-        expect(fav).toBe('chrome-extension://abc/_favicon/?pageUrl=https%3A%2F%2Fgithub.com%2F&size=32');
-        expect(fav).not.toContain('google.com');
-        expect(getDomainFaviconUrl('chrome://settings')).toBe('');
-      } finally {
-        (globalThis as any).chrome = original;
-      }
+      installChromeMock({ extensionId: 'abc' });
+      const fav = getDomainFaviconUrl('github.com', 32);
+      expect(fav).toBe('chrome-extension://abc/_favicon/?pageUrl=https%3A%2F%2Fgithub.com%2F&size=32');
+      expect(fav).not.toContain('google.com');
+      expect(getDomainFaviconUrl('chrome://settings')).toBe('');
     });
   });
 
@@ -184,7 +134,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
 
       // Top cluster should be GitHub with 4 tabs across 2 groups
       const githubCluster = clusters.find((c) => c.rootDomain === 'github.com')!;
-      expect(githubCluster).toBeDefined();
+      expect(githubCluster).not.toBeUndefined();
       expect(githubCluster.totalTabs).toBe(4);
       expect(githubCluster.groupsCount).toBe(2);
       expect(githubCluster.displayName).toBe('GitHub');
@@ -201,8 +151,17 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       // In subdomain mode, docs.github.com and gist.github.com are separate clusters
       const docsCluster = clusters.find((c) => c.rootDomain === 'docs.github.com');
       const gistCluster = clusters.find((c) => c.rootDomain === 'gist.github.com');
-      expect(docsCluster).toBeDefined();
-      expect(gistCluster).toBeDefined();
+      expect(docsCluster?.totalTabs).toBe(1);
+      expect(gistCluster?.totalTabs).toBe(1);
+
+      // The github.com cluster now holds only github.com itself
+      const githubCluster = clusters.find((c) => c.rootDomain === 'github.com');
+      expect(githubCluster?.totalTabs).toBe(2);
+      expect(githubCluster?.instances.map((i) => i.url)).toEqual([
+        'https://github.com/nickravesh/TwoTab',
+        'https://github.com/nickravesh/other',
+      ]);
+      expect(githubCluster?.subdomains.map((s) => s.subdomain)).toEqual(['github.com']);
     });
 
     it('computes accurate library summary stats', () => {
@@ -238,7 +197,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...groups];
+      mock.local.seed({ tabGroups: [...groups] });
 
       const clusters = getLibraryDomainClusters(groups);
       const ghCluster = clusters.find((c) => c.rootDomain === 'github.com')!;
@@ -254,7 +213,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(result.prunedGroupsCount).toBe(1); // Group 20 had only 1 tab and became empty
 
       // Storage verification
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated.length).toBe(2); // New group + Mix Group A
 
       const newGroup = updated[0];
@@ -268,7 +227,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(remainingGroupA.tabs[0].url).toBe('https://other.com');
 
       // Rolling backup check
-      expect(mockStorageStore._backupSnapshots.length).toBeGreaterThan(0);
+      expect(db()._backupSnapshots.length).toBeGreaterThan(0);
     });
 
     it('supports copy mode without removing tabs from source groups', async () => {
@@ -283,7 +242,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...groups];
+      mock.local.seed({ tabGroups: [...groups] });
 
       const clusters = getLibraryDomainClusters(groups);
       const ghCluster = clusters.find((c) => c.rootDomain === 'github.com')!;
@@ -295,7 +254,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
 
       expect(result.consolidatedCount).toBe(1);
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated.length).toBe(2);
       expect(updated[0].name).toBe('Copied GitHub');
       expect(updated[1].tabs.length).toBe(2); // Original group untouched
@@ -328,7 +287,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...messyGroups];
+      mock.local.seed({ tabGroups: [...messyGroups] });
 
       const result = await autoOrganizeLibraryByDomain({
         minTabsThreshold: 3,
@@ -342,7 +301,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(result.createdGroupsCount).toBe(3);
       expect(result.organizedTabsCount).toBe(8);
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated.length).toBe(3);
 
       const ghGroup = updated.find((g) => g.name?.includes('GitHub'))!;
@@ -355,7 +314,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(miscGroup.tabs.length).toBe(2);
 
       // Verify rolling backup created
-      expect(mockStorageStore._backupSnapshots.length).toBeGreaterThan(0);
+      expect(db()._backupSnapshots.length).toBeGreaterThan(0);
     });
   });
 
@@ -380,7 +339,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...groups];
+      mock.local.seed({ tabGroups: [...groups] });
 
       const clusters = getLibraryDomainClusters(groups);
       const spamCluster = clusters.find((c) => c.rootDomain === 'spam.com')!;
@@ -389,7 +348,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(result.deletedCount).toBe(2);
       expect(result.cleanedGroupsCount).toBe(1); // G2 emptied and pruned
 
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       expect(updated.length).toBe(1);
       expect(updated[0].id).toBe(1);
       expect(updated[0].tabs.length).toBe(1);
@@ -416,7 +375,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...groups];
+      mock.local.seed({ tabGroups: [...groups] });
 
       const clusters = getLibraryDomainClusters(groups);
       const ghCluster = clusters.find((c) => c.rootDomain === 'github.com')!;
@@ -427,7 +386,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       });
 
       expect(result.consolidatedCount).toBe(1);
-      const updated = mockStorageStore.tabGroups as TabGroup[];
+      const updated = db().tabGroups as TabGroup[];
       const targetGroup = updated.find((g) => g.id === 101)!;
       expect(targetGroup.tabs.length).toBe(2);
       expect(targetGroup.tabs[1].url).toBe('https://github.com/nickravesh/TwoTab');
@@ -457,14 +416,14 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
           ],
         },
       ];
-      mockStorageStore.tabGroups = [...groups];
+      mock.local.seed({ tabGroups: [...groups] });
 
       // Remove from multi tab group
       const res1 = await deleteSingleTabInstance(51, 1, 'https://remove2.com');
       expect(res1.success).toBe(true);
       expect(res1.remainingTabsCount).toBe(1);
 
-      let updated = mockStorageStore.tabGroups as TabGroup[];
+      let updated = db().tabGroups as TabGroup[];
       expect(updated.find((g) => g.id === 51)?.tabs.length).toBe(1);
 
       // Remove from solo tab group -> should prune the group
@@ -472,7 +431,7 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
       expect(res2.success).toBe(true);
       expect(res2.remainingTabsCount).toBe(0);
 
-      updated = mockStorageStore.tabGroups as TabGroup[];
+      updated = db().tabGroups as TabGroup[];
       expect(updated.find((g) => g.id === 50)).toBeUndefined();
     });
   });
@@ -482,10 +441,6 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
 // Audit remediation regressions
 // =============================================================================
 describe('Domain Sorter audit remediation', () => {
-  beforeEach(() => {
-    for (const k in mockStorageStore) delete mockStorageStore[k];
-  });
-
   it('treats hosting-platform subdomains as separate sites', () => {
     expect(getRootDomain('alice.github.io')).toBe('alice.github.io');
     expect(getRootDomain('docs.my-app.vercel.app')).toBe('my-app.vercel.app');
@@ -514,37 +469,186 @@ describe('Domain Sorter audit remediation', () => {
   });
 
   it('autoOrganizeLibraryByDomain writes exactly the planned groups from fresh storage', async () => {
-    mockStorageStore.tabGroups = [
+    mock.local.seed({ tabGroups: [
       { id: 1, date: '2026-01-01T00:00:00.000Z', name: 'Old', tabs: [
         { title: 'A', url: 'https://github.com/a' },
         { title: 'B', url: 'https://github.com/b' },
         { title: 'C', url: 'https://github.com/c' },
       ] },
-    ];
+    ] });
     const result = await autoOrganizeLibraryByDomain({ minTabsThreshold: 3 });
     expect(result).toEqual({ createdGroupsCount: 1, organizedTabsCount: 3, duplicatesRemoved: 0 });
-    expect(mockStorageStore.tabGroups[0]).toMatchObject({ name: 'GitHub (github.com)', date: '2026-01-01T00:00:00.000Z' });
-    expect(mockStorageStore._backupSnapshots).toHaveLength(1);
+    expect(db().tabGroups[0]).toMatchObject({ name: 'GitHub (github.com)', date: '2026-01-01T00:00:00.000Z' });
+    expect(db()._backupSnapshots).toHaveLength(1);
   });
 
   it('deleteSingleTabInstance verifies the URL and skips stale references', async () => {
-    mockStorageStore.tabGroups = [
+    mock.local.seed({ tabGroups: [
       { id: 1, date: '2026-01-01', tabs: [{ title: 'Keep', url: 'https://keep.com' }, { title: 'Del', url: 'https://del.com' }] },
-    ];
+    ] });
     // Index 0 now holds a different URL: the matching tab (index 1) is removed instead.
     expect((await deleteSingleTabInstance(1, 0, 'https://del.com')).success).toBe(true);
-    expect(mockStorageStore.tabGroups[0].tabs).toEqual([{ title: 'Keep', url: 'https://keep.com' }]);
+    expect(db().tabGroups[0].tabs).toEqual([{ title: 'Keep', url: 'https://keep.com' }]);
     // Nothing matches any more: no change.
     expect((await deleteSingleTabInstance(1, 0, 'https://del.com')).success).toBe(false);
-    expect(mockStorageStore.tabGroups[0].tabs).toHaveLength(1);
+    expect(db().tabGroups[0].tabs).toHaveLength(1);
   });
 
   it('consolidating into a collection that no longer exists changes nothing', async () => {
-    mockStorageStore.tabGroups = [{ id: 1, date: '2026-01-01', tabs: [{ title: 'A', url: 'https://github.com/a' }] }];
+    mock.local.seed({ tabGroups: [{ id: 1, date: '2026-01-01', tabs: [{ title: 'A', url: 'https://github.com/a' }] }] });
     const res = await consolidateDomain('github.com', [
       { groupId: 1, groupName: 'G', groupDate: '2026-01-01', tabIndex: 0, title: 'A', url: 'https://github.com/a' },
     ], { mode: 'move', targetGroupId: 999 });
     expect(res.newGroupId).toBe(0);
-    expect(mockStorageStore.tabGroups[0].tabs).toHaveLength(1);
+    expect(db().tabGroups[0].tabs).toHaveLength(1);
+  });
+});
+
+// =============================================================================
+// Invariants, archive isolation and failure paths
+// =============================================================================
+describe('Domain Sorter invariants and safety', () => {
+  const urlsOf = (groups: TabGroup[]) => groups.flatMap((g) => g.tabs.map((t) => t.url)).sort();
+
+  describe('autoOrganizeLibraryByDomain keeps every tab', () => {
+    const library = (): TabGroup[] => [
+      { id: 1, name: 'Mixed', date: '2026-01-01T00:00:00.000Z', color: 'red', tabs: [
+        { title: 'GH 1', url: 'https://github.com/1' },
+        { title: 'GH 2', url: 'https://docs.github.com/2' },
+        { title: 'Settings', url: 'chrome://settings/' },
+        { title: 'Local file', url: 'file:///Users/me/notes.txt' },
+        { title: 'Garbage', url: 'not a url at all' },
+      ] },
+      { id: 2, name: 'More', date: '2026-02-01T00:00:00.000Z', tabs: [
+        { title: 'GH 3', url: 'https://gist.github.com/3' },
+        { title: 'Extension page', url: 'chrome-extension://abc/page.html' },
+        { title: 'Blank', url: 'about:blank' },
+        { title: 'Solo', url: 'https://solo.org/x' },
+      ] },
+    ];
+
+    it('every saved URL survives, including chrome://, file:// and invalid URLs', async () => {
+      mock.local.seed({ tabGroups: library() });
+
+      const result = await autoOrganizeLibraryByDomain({ minTabsThreshold: 3, miscGroupName: 'Other' });
+
+      const stored = mock.local.tabGroups;
+      const total = library().reduce((n, g) => n + g.tabs.length, 0);
+      expect(result).toEqual({ createdGroupsCount: 2, organizedTabsCount: total, duplicatesRemoved: 0 });
+      expect(stored.reduce((n, g) => n + g.tabs.length, 0)).toBe(total);
+      expect(urlsOf(stored)).toEqual(urlsOf(library()));
+      expect(stored.find((g) => g.name === 'Other')!.tabs.map((t) => t.title).sort()).toEqual(
+        ['Blank', 'Extension page', 'Garbage', 'Local file', 'Settings', 'Solo'].sort()
+      );
+    });
+
+    it('only drops exact duplicate URLs, and reports them', async () => {
+      const groups = library();
+      groups[1].tabs.push({ title: 'GH 1 again', url: 'https://github.com/1' });
+      mock.local.seed({ tabGroups: groups });
+
+      const result = await autoOrganizeLibraryByDomain({ minTabsThreshold: 3 });
+
+      const stored = mock.local.tabGroups;
+      expect(result.duplicatesRemoved).toBe(1);
+      expect(stored.reduce((n, g) => n + g.tabs.length, 0)).toBe(10 - 1);
+      expect(new Set(urlsOf(stored))).toEqual(new Set(urlsOf(groups)));
+    });
+
+    it('snapshots the original library first', async () => {
+      mock.local.seed({ tabGroups: library() });
+      await autoOrganizeLibraryByDomain({ minTabsThreshold: 3 });
+      const snaps = mock.local.snapshots;
+      expect(snaps).toHaveLength(1);
+      expect(snaps[0].data.tabGroups).toEqual(library());
+    });
+  });
+
+  describe('archived groups', () => {
+    const archived = (): TabGroup[] => [
+      { id: 9, name: 'Archived GitHub', date: '2025-01-01T00:00:00.000Z', tabs: [
+        { title: 'Old GH', url: 'https://github.com/old' },
+        { title: 'Old GH 2', url: 'https://github.com/old2' },
+        { title: 'Old GH 3', url: 'https://github.com/old3' },
+      ] },
+    ];
+    const active = (): TabGroup[] => [
+      { id: 1, date: '2026-01-01T00:00:00.000Z', tabs: [
+        { title: 'GH', url: 'https://github.com/a' },
+        { title: 'Other', url: 'https://other.com' },
+      ] },
+    ];
+
+    it('auto-organize leaves the archive untouched', async () => {
+      mock.local.seed({ tabGroups: active(), archivedGroups: archived() });
+      await autoOrganizeLibraryByDomain({ minTabsThreshold: 1 });
+      expect(mock.local.archivedGroups).toEqual(archived());
+      // New ids never collide with archived ids
+      expect(mock.local.tabGroups.map((g) => g.id)).not.toContain(9);
+    });
+
+    it('consolidateDomain and deleteDomainTabs leave the archive untouched', async () => {
+      mock.local.seed({ tabGroups: active(), archivedGroups: archived() });
+      const instances = getLibraryDomainClusters([...active(), ...archived()]).find((c) => c.rootDomain === 'github.com')!.instances;
+
+      await consolidateDomain('github.com', instances, { mode: 'move', targetGroupName: 'All GitHub' });
+      expect(mock.local.archivedGroups).toEqual(archived());
+
+      await deleteDomainTabs(instances);
+      expect(mock.local.archivedGroups).toEqual(archived());
+    });
+  });
+
+  it('an empty active library causes no write', async () => {
+    mock.local.seed({ tabGroups: [], archivedGroups: [] });
+    const result = await autoOrganizeLibraryByDomain();
+    expect(result).toEqual({ createdGroupsCount: 0, organizedTabsCount: 0, duplicatesRemoved: 0 });
+    expect(mock.local.writeCount).toBe(0);
+  });
+
+  it('copy mode into an existing targetGroupId appends new URLs once and leaves the sources intact', async () => {
+    const groups: TabGroup[] = [
+      { id: 101, name: 'Dev Hub', date: '2026-01-01', tabs: [{ title: 'Already here', url: 'https://github.com/a' }] },
+      { id: 102, name: 'Source', date: '2026-01-02', tabs: [
+        { title: 'A', url: 'https://github.com/a' },
+        { title: 'B', url: 'https://github.com/b' },
+        { title: 'Other', url: 'https://other.com' },
+      ] },
+      { id: 103, name: 'Source 2', date: '2026-01-03', tabs: [{ title: 'B again', url: 'https://github.com/b' }] },
+    ];
+    mock.local.seed({ tabGroups: groups });
+    const instances = getLibraryDomainClusters(groups).find((c) => c.rootDomain === 'github.com')!.instances;
+
+    const result = await consolidateDomain('github.com', instances, { mode: 'copy', targetGroupId: 101 });
+
+    expect(result).toMatchObject({ newGroupId: 101, consolidatedCount: 1, prunedGroupsCount: 0 });
+    const stored = mock.local.tabGroups;
+    expect(stored.find((g) => g.id === 101)!.tabs).toEqual([
+      { title: 'Already here', url: 'https://github.com/a' },
+      { title: 'B', url: 'https://github.com/b' },
+    ]);
+    expect(stored.find((g) => g.id === 102)).toEqual(groups[1]);
+    expect(stored.find((g) => g.id === 103)).toEqual(groups[2]);
+    expect(stored).toHaveLength(3);
+  });
+
+  it('a failed write rejects and leaves the library unchanged', async () => {
+    const groups: TabGroup[] = [
+      { id: 1, date: '2026-01-01T00:00:00.000Z', tabs: [
+        { title: 'A', url: 'https://github.com/a' },
+        { title: 'B', url: 'https://github.com/b' },
+        { title: 'C', url: 'https://github.com/c' },
+      ] },
+    ];
+    mock.local.seed({ tabGroups: groups });
+    mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      await expect(autoOrganizeLibraryByDomain({ minTabsThreshold: 3 })).rejects.toThrow('QUOTA_BYTES quota exceeded');
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(mock.local.tabGroups).toEqual(groups);
   });
 });

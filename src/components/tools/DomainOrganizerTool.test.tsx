@@ -1,9 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { DomainOrganizerTool } from './DomainOrganizerTool';
 import { type TabGroup } from '@/lib/storage';
 import * as domainOrganizerLib from '@/lib/domainOrganizer';
 import * as storageLib from '@/lib/storage';
+import { installChromeMock } from '../../../tests/helpers/chromeMock';
+
+/** Root domains of the rendered domain cards, in DOM order. */
+function domainOrder(): string[] {
+  return Array.from(document.querySelectorAll('[role="button"][aria-expanded]')).map(
+    (header) => header.querySelector('span.font-mono')?.textContent ?? ''
+  );
+}
+
+/** The domain card whose header shows `rootDomain`. */
+function domainCard(rootDomain: string): HTMLElement {
+  const header = Array.from(document.querySelectorAll<HTMLElement>('[role="button"][aria-expanded]')).find(
+    (h) => h.querySelector('span.font-mono')?.textContent === rootDomain
+  );
+  if (!header?.parentElement) throw new Error(`No domain card for ${rootDomain}`);
+  return header.parentElement;
+}
 
 describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
   const mockTabGroups: TabGroup[] = [
@@ -31,12 +48,18 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     },
   ];
 
+  const GITHUB_URLS = [
+    'https://github.com/nickravesh/TwoTab',
+    'https://github.com/pulls',
+    'https://github.com/explore',
+  ];
+
   beforeEach(() => {
-    vi.clearAllMocks();
+    // Favicons are built from chrome.runtime.getURL
+    installChromeMock();
   });
 
   afterEach(() => {
-    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -54,27 +77,22 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     expect(screen.getByText('Unique Domains')).toBeTruthy();
     expect(screen.getByText('Scattered Domains')).toBeTruthy();
 
-    // GitHub should be detected as scattered across 2 groups
-    expect(screen.getAllByText('github.com').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Scattered in 2 groups/i).length).toBeGreaterThan(0);
+    expect(domainOrder()).toEqual(['github.com', 'google.com', 'stackoverflow.com']);
+    expect(within(domainCard('github.com')).getByText('Scattered in 2 groups')).toBeTruthy();
+    expect(within(domainCard('stackoverflow.com')).getByText('Organized (1 group)')).toBeTruthy();
   });
 
-  it('filters domain clusters using filter tabs (all, scattered, organized)', () => {
+  it('filters domain clusters using filter tabs (scattered, organized)', () => {
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    // Click Scattered filter button
-    const scatteredFilterBtn = screen.getByTitle('Click to filter to websites saved across 2 or more different groups');
-    fireEvent.click(scatteredFilterBtn);
+    fireEvent.click(screen.getByTitle('Click to filter to websites saved across 2 or more different groups'));
+    expect(domainOrder()).toEqual(['github.com', 'google.com']);
+    expect(screen.queryByText('stackoverflow.com')).toBeNull();
 
-    // GitHub should be shown because it is scattered across 2 groups
-    expect(screen.getAllByText('github.com').length).toBeGreaterThan(0);
-
-    // Click Organized filter tab (single collection domains)
-    const organizedFilterBtn = screen.getByTitle('Click to filter to domains already organized in a single collection');
-    fireEvent.click(organizedFilterBtn);
-
-    // stackoverflow.com is in only 1 group
-    expect(screen.getAllByText('stackoverflow.com').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTitle('Click to filter to domains already organized in a single collection'));
+    expect(domainOrder()).toEqual(['stackoverflow.com']);
+    expect(screen.queryByText('github.com')).toBeNull();
+    expect(screen.queryByText('google.com')).toBeNull();
   });
 
   it('searches domains and tab titles via search input', () => {
@@ -83,50 +101,62 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     const searchInput = screen.getByPlaceholderText(/Search domains or URLs/i);
     fireEvent.change(searchInput, { target: { value: 'Stack' } });
 
-    expect(screen.getAllByText('stackoverflow.com').length).toBeGreaterThan(0);
+    expect(domainOrder()).toEqual(['stackoverflow.com']);
     expect(screen.queryByText('github.com')).toBeNull();
 
-    // Search query with no match
     fireEvent.change(searchInput, { target: { value: 'NonexistentDomainXYZ' } });
     expect(screen.getByText('No matching domains found')).toBeTruthy();
+    expect(domainOrder()).toEqual([]);
   });
 
-  it('sorts domain clusters by selected sort option', () => {
-    render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
+  it('reorders domain cards by the selected sort option', () => {
+    const groups: TabGroup[] = [
+      ...mockTabGroups,
+      {
+        id: 103,
+        name: 'Houses',
+        color: 'green',
+        date: new Date(1700000900000).toISOString(),
+        tabs: [1, 2, 3, 4].map((n) => ({ title: `Listing ${n}`, url: `https://zillow.com/homes/${n}` })),
+      },
+    ];
+    render(<DomainOrganizerTool tabGroups={groups} />);
 
     const sortSelect = screen.getByLabelText('Sort Domains') as HTMLSelectElement;
     expect(sortSelect.value).toBe('tabs_desc');
-
-    fireEvent.change(sortSelect, { target: { value: 'alpha_asc' } });
-    expect(sortSelect.value).toBe('alpha_asc');
+    expect(domainOrder()).toEqual(['zillow.com', 'github.com', 'google.com', 'stackoverflow.com']);
 
     fireEvent.change(sortSelect, { target: { value: 'scattered_desc' } });
-    expect(sortSelect.value).toBe('scattered_desc');
+    expect(domainOrder()).toEqual(['github.com', 'google.com', 'zillow.com', 'stackoverflow.com']);
+
+    fireEvent.change(sortSelect, { target: { value: 'alpha_asc' } });
+    expect(domainOrder()).toEqual(['github.com', 'google.com', 'stackoverflow.com', 'zillow.com']);
   });
 
-  it('toggles collapse and expand for all domain cards', () => {
+  it('collapses and expands all domain cards', () => {
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    const collapseAllBtn = screen.getByRole('button', { name: /Collapse All/i });
-    fireEvent.click(collapseAllBtn);
+    expect(screen.getAllByTitle('Copy URL')).toHaveLength(6);
 
-    expect(screen.getByRole('button', { name: /Expand All/i })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Collapse All/i }));
+    expect(screen.queryAllByTitle('Copy URL')).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: /Expand All/i }));
-    expect(screen.getByRole('button', { name: /Collapse All/i })).toBeTruthy();
+    expect(screen.getAllByTitle('Copy URL')).toHaveLength(6);
   });
 
-  it('toggles group by subdomain button', () => {
+  it('splits clusters by subdomain when the subdomain toggle is on', () => {
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    const subdomainBtn = screen.getByRole('button', { name: /Root Domains/i });
-    fireEvent.click(subdomainBtn);
+    expect(domainOrder()).not.toContain('console.cloud.google.com');
 
-    // Button label toggles to 'Subdomains'
+    fireEvent.click(screen.getByRole('button', { name: /Root Domains/i }));
+
     expect(screen.getByRole('button', { name: /Subdomains/i })).toBeTruthy();
+    expect(domainOrder()).toContain('console.cloud.google.com');
   });
 
-  it('opens consolidate modal and executes consolidation to a new group', async () => {
+  it('consolidates a domain into a new group in move mode', async () => {
     const onDataMutated = vi.fn();
     const consolidateSpy = vi.spyOn(domainOrganizerLib, 'consolidateDomain').mockResolvedValue({
       consolidatedCount: 3,
@@ -137,24 +167,94 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Click Consolidate button on GitHub cluster
-    const consolidateButtons = screen.getAllByTitle('Gather all tabs of this domain into a single dedicated group');
-    expect(consolidateButtons.length).toBeGreaterThan(0);
-    fireEvent.click(consolidateButtons[0]);
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
 
-    // Modal dialog opens
-    expect(screen.getByText('Consolidate Domain Tabs')).toBeTruthy();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Consolidate Domain Tabs')).toBeTruthy();
+    const nameInput = within(dialog).getByPlaceholderText('e.g. GitHub Collection') as HTMLInputElement;
+    expect(nameInput.value).toBe('GitHub (github.com)');
+    fireEvent.change(nameInput, { target: { value: 'Code Hosting' } });
+    fireEvent.click(within(dialog).getByTitle('Red'));
 
-    // Confirm consolidation
-    const confirmBtn = screen.getByRole('button', { name: /Consolidate Tabs/i });
-    fireEvent.click(confirmBtn);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Consolidate Tabs/i }));
 
-    await waitFor(() => {
-      expect(consolidateSpy).toHaveBeenCalled();
-      expect(onDataMutated).toHaveBeenCalled();
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(consolidateSpy).toHaveBeenCalledTimes(1);
+    const [domain, instances, options] = consolidateSpy.mock.calls[0];
+    expect(domain).toBe('github.com');
+    expect(instances.map((i) => i.url)).toEqual(GITHUB_URLS);
+    expect(options).toEqual({
+      mode: 'move',
+      targetGroupId: undefined,
+      targetGroupName: 'Code Hosting',
+      targetGroupColor: 'red',
     });
 
-    expect(await screen.findByText(/Consolidated 3 GitHub tabs/i)).toBeTruthy();
+    expect((await screen.findByRole('status')).textContent).toContain('Consolidated 3 GitHub tabs into "Code Hosting"');
+    expect(within(domainCard('github.com')).queryByText('Scattered in 2 groups')).not.toBeNull();
+  });
+
+  it('consolidates in copy mode into an existing collection', async () => {
+    const consolidateSpy = vi.spyOn(domainOrganizerLib, 'consolidateDomain').mockResolvedValue({
+      consolidatedCount: 2,
+      prunedGroupsCount: 1,
+      newGroupId: 102,
+      affectedGroupsCount: 2,
+    });
+
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(within(domainCard('google.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByText('Copy tabs to new group'));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Existing Collection/i }));
+    fireEvent.change(within(dialog).getByLabelText('Select Target Collection'), { target: { value: '102' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /Consolidate Tabs/i }));
+
+    await waitFor(() => expect(consolidateSpy).toHaveBeenCalledTimes(1));
+    const [domain, instances, options] = consolidateSpy.mock.calls[0];
+    expect(domain).toBe('google.com');
+    expect(instances.map((i) => i.url)).toEqual([
+      'https://google.com/search?q=react',
+      'https://console.cloud.google.com',
+    ]);
+    expect(options).toEqual({
+      mode: 'copy',
+      targetGroupId: 102,
+      targetGroupName: undefined,
+      targetGroupColor: undefined,
+    });
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'Consolidated 2 Google tabs into "Reference & Reading" (removed 1 empty group)'
+    );
+  });
+
+  it('disables consolidation while the new collection name is blank', () => {
+    const consolidateSpy = vi.spyOn(domainOrganizerLib, 'consolidateDomain');
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
+    fireEvent.change(screen.getByPlaceholderText('e.g. GitHub Collection'), { target: { value: '   ' } });
+
+    const confirm = screen.getByRole('button', { name: /Consolidate Tabs/i }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(consolidateSpy).not.toHaveBeenCalled();
+  });
+
+  it('shows an error toast when consolidation fails', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onDataMutated = vi.fn();
+    vi.spyOn(domainOrganizerLib, 'consolidateDomain').mockRejectedValue(new Error('Storage full'));
+
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
+    fireEvent.click(screen.getByRole('button', { name: /Consolidate Tabs/i }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not consolidate: Storage full. Nothing was changed.');
+    expect(onDataMutated).not.toHaveBeenCalled();
+    expect(consoleSpy).toHaveBeenCalledWith('Failed to consolidate domain:', expect.any(Error));
   });
 
   it('executes library auto-organize with grouping threshold picker', async () => {
@@ -167,29 +267,32 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Open Auto-Organize modal
-    const autoOrganizeBtn = screen.getByRole('button', { name: /Auto-Organize Library/i });
-    fireEvent.click(autoOrganizeBtn);
-
+    fireEvent.click(screen.getByRole('button', { name: /Auto-Organize Library/i }));
     expect(screen.getByText('Auto-Organize Entire Library by Domain')).toBeTruthy();
 
-    // Click threshold button (At least 5 tabs)
-    const thresholdBtn = screen.getByRole('button', { name: /At least 5 tabs/i });
-    fireEvent.click(thresholdBtn);
+    fireEvent.click(screen.getByRole('button', { name: /At least 5 tabs/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Replace & Organize/i }));
 
-    // Click Replace & Organize
-    const proceedBtn = screen.getByRole('button', { name: /Replace & Organize/i });
-    fireEvent.click(proceedBtn);
-
-    await waitFor(() => {
-      expect(autoOrganizeSpy).toHaveBeenCalledWith({ minTabsThreshold: 5 });
-      expect(onDataMutated).toHaveBeenCalled();
-    });
-
-    expect(await screen.findByText(/Organized 6 tabs into 2 collections/i)).toBeTruthy();
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(autoOrganizeSpy).toHaveBeenCalledWith({ minTabsThreshold: 5 });
+    expect((await screen.findByRole('status')).textContent).toContain('Organized 6 tabs into 2 collections');
   });
 
-  it('opens delete domain confirmation dialog and executes permanent deletion', async () => {
+  it('shows an error toast when auto-organize fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(domainOrganizerLib, 'autoOrganizeLibraryByDomain').mockRejectedValue(new Error('busy'));
+
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Auto-Organize Library/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Replace & Organize/i }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Could not organize the library: busy. Nothing was changed.'
+    );
+  });
+
+  it('deletes every tab of a domain after confirmation', async () => {
     const onDataMutated = vi.fn();
     const deleteSpy = vi.spyOn(domainOrganizerLib, 'deleteDomainTabs').mockResolvedValue({
       deletedCount: 3,
@@ -198,24 +301,29 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Click Delete Domain button (Trash icon with title)
-    const deleteButtons = screen.getAllByTitle('Delete all tabs of this domain across the library');
-    expect(deleteButtons.length).toBeGreaterThan(0);
-    fireEvent.click(deleteButtons[0]);
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Delete all tabs of this domain across the library'));
 
-    // Delete confirmation modal appears
     expect(screen.getByText(/Delete All GitHub Tabs/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Permanently Delete/i }));
 
-    // Confirm deletion
-    const confirmDeleteBtn = screen.getByRole('button', { name: /Permanently Delete/i });
-    fireEvent.click(confirmDeleteBtn);
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(deleteSpy).toHaveBeenCalledTimes(1);
+    expect(deleteSpy.mock.calls[0][0].map((i) => i.url)).toEqual(GITHUB_URLS);
+    expect((await screen.findByRole('status')).textContent).toContain('Removed 3 tabs from "GitHub"');
+  });
 
-    await waitFor(() => {
-      expect(deleteSpy).toHaveBeenCalled();
-      expect(onDataMutated).toHaveBeenCalled();
-    });
+  it('shows an error toast when deleting a domain fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onDataMutated = vi.fn();
+    vi.spyOn(domainOrganizerLib, 'deleteDomainTabs').mockRejectedValue(new Error('denied'));
 
-    expect(await screen.findByText(/Removed 3 tabs from "GitHub"/i)).toBeTruthy();
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Delete all tabs of this domain across the library'));
+    fireEvent.click(screen.getByRole('button', { name: /Permanently Delete/i }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not delete tabs: denied. Nothing was changed.');
+    expect(onDataMutated).not.toHaveBeenCalled();
   });
 
   it('deletes a single tab instance directly from domain card', async () => {
@@ -227,30 +335,37 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    // Find tab delete button
-    const deleteTabButtons = screen.getAllByTitle('Remove tab from collection');
-    expect(deleteTabButtons.length).toBeGreaterThan(0);
-    fireEvent.click(deleteTabButtons[0]);
+    fireEvent.click(within(domainCard('github.com')).getAllByTitle('Remove tab from collection')[1]);
 
-    await waitFor(() => {
-      expect(deleteTabSpy).toHaveBeenCalled();
-      expect(onDataMutated).toHaveBeenCalled();
-    });
-
-    expect(await screen.findByText(/Removed "/i)).toBeTruthy();
+    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
+    expect(deleteTabSpy).toHaveBeenCalledWith(101, 1, 'https://github.com/pulls');
+    expect((await screen.findByRole('status')).textContent).toContain('Removed "GitHub PRs"');
   });
 
-  it('copies tab URL to clipboard when copy button is clicked', async () => {
+  it('reports a single tab that no longer exists', async () => {
+    vi.spyOn(domainOrganizerLib, 'deleteSingleTabInstance').mockResolvedValue({
+      success: false,
+      remainingTabsCount: 0,
+    });
+
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
+    fireEvent.click(within(domainCard('stackoverflow.com')).getByTitle('Remove tab from collection'));
+
+    expect((await screen.findByRole('status')).textContent).toContain('That tab no longer exists.');
+  });
+
+  it('copies the tab URL to the clipboard and shows a check mark', async () => {
     const copySpy = vi.spyOn(storageLib, 'copyToClipboardSafe').mockResolvedValue(true);
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    const copyButtons = screen.getAllByTitle('Copy URL');
-    expect(copyButtons.length).toBeGreaterThan(0);
-    fireEvent.click(copyButtons[0]);
+    const copyButtons = within(domainCard('github.com')).getAllByTitle('Copy URL');
+    expect(copyButtons[2].querySelector('svg.lucide-check')).toBeNull();
+    fireEvent.click(copyButtons[2]);
 
-    await waitFor(() => {
-      expect(copySpy).toHaveBeenCalled();
-    });
+    expect(copySpy).toHaveBeenCalledWith('https://github.com/explore');
+    await waitFor(() => expect(copyButtons[2].querySelector('svg.lucide-check')).not.toBeNull());
+    // Only the copied row shows the confirmation
+    expect(copyButtons[0].querySelector('svg.lucide-check')).toBeNull();
   });
 });

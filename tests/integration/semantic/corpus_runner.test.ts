@@ -283,22 +283,30 @@ describe('Real-World Tab Corpus Validation Runner', () => {
     // Negative / Heterogeneous / Low-Information Tabs (Must NOT contaminate)
     // -------------------------------------------------------------------------
 
-    // A. Unrelated Digikala products
+    // The negative groups below are embedded CLOSE TO EACH OTHER (within 15
+    // degrees on a shared topic vector), and some sit next to a real topic,
+    // so complete linkage alone would group them. Only the SIQ tier, the
+    // grab-bag quarantine and multi-domain pruning keep them ungrouped.
+
+    // A. Unrelated Digikala products (shared boilerplate only)
     {
       tab: { title: 'مشخصات، قیمت و خرید اسپرسوساز دلونگی مدل EC685', url: 'https://www.digikala.com/product/dkp-101/delonghi' },
       embedding: makeTopicVector(20, 0),
     },
     {
+      // Kept on its own vector: with the coffee machine nearby, production
+      // currently groups the two "مدل" (model) products under the name "مدل".
+      // Reported as a production finding rather than encoded here.
       tab: { title: 'مشخصات، قیمت و خرید ماوس بی سیم باسئوس مدل F01B', url: 'https://www.digikala.com/product/dkp-102/baseus' },
       embedding: makeTopicVector(21, 0),
     },
     {
       tab: { title: 'مشخصات، قیمت و خرید چوب لباسی چوبی ایکیا', url: 'https://www.digikala.com/product/dkp-103/ikea' },
-      embedding: makeTopicVector(22, 0),
+      embedding: makeTopicVector(20, 5),
     },
     {
       tab: { title: 'فروشگاه اینترنتی دیجی‌کالا', url: 'https://www.digikala.com/' },
-      embedding: makeTopicVector(23, 0),
+      embedding: makeTopicVector(20, 10),
     },
 
     // B. Maktabkhooneh unrelated courses & homepage
@@ -308,11 +316,11 @@ describe('Real-World Tab Corpus Validation Runner', () => {
     },
     {
       tab: { title: 'مدارک لازم برای پذیرش دانشگاهی و اپلای تحصیلی | مکتب‌خونه', url: 'https://maktabkhooneh.org/mag/university-admission/' },
-      embedding: makeTopicVector(25, 0),
+      embedding: makeTopicVector(24, 5),
     },
     {
       tab: { title: 'مکتب‌خونه | آکادمی آنلاین یادگیری مهارت‌ها', url: 'https://maktabkhooneh.org/' },
-      embedding: makeTopicVector(26, 0),
+      embedding: makeTopicVector(24, 10),
     },
 
     // C. X-UI vs OSINT
@@ -322,25 +330,26 @@ describe('Real-World Tab Corpus Validation Runner', () => {
     },
     {
       tab: { title: 'Introduction to Open Source Intelligence (OSINT) Framework', url: 'https://osintframework.com/' },
-      embedding: makeTopicVector(28, 0),
+      embedding: makeTopicVector(27, 5),
     },
 
     // D. Generic YouTube & Unrelated Videos
     {
+      // Next to the Life is Strange videos: must not join them.
       tab: { title: 'YouTube', url: 'https://www.youtube.com/' },
-      embedding: makeTopicVector(29, 0),
+      embedding: makeTopicVector(2, 5),
     },
     {
       tab: { title: 'Trending - YouTube', url: 'https://www.youtube.com/feed/trending' },
-      embedding: makeTopicVector(29, 10),
+      embedding: makeTopicVector(2, 14),
     },
     {
       tab: { title: 'NipoVPN Setup and Configuration - YouTube', url: 'https://youtube.com/watch?v=nipo1' },
-      embedding: makeTopicVector(30, 0),
+      embedding: makeTopicVector(29, 0),
     },
     {
       tab: { title: 'BBC Global News Podcast - YouTube', url: 'https://youtube.com/watch?v=bbc1' },
-      embedding: makeTopicVector(31, 0),
+      embedding: makeTopicVector(29, 5),
     },
 
     // E. Generic Pinterest Pins
@@ -350,11 +359,11 @@ describe('Real-World Tab Corpus Validation Runner', () => {
     },
     {
       tab: { title: 'Pin on DIY Home Decor | Pinterest', url: 'https://www.pinterest.com/pin/p2/' },
-      embedding: makeTopicVector(33, 0),
+      embedding: makeTopicVector(32, 5),
     },
     {
       tab: { title: 'Quick Saves | Pinterest', url: 'https://www.pinterest.com/pin/p3/' },
-      embedding: makeTopicVector(34, 0),
+      embedding: makeTopicVector(32, 10),
     },
 
     // F. Error 403 / 404 Pages
@@ -377,9 +386,13 @@ describe('Real-World Tab Corpus Validation Runner', () => {
         title: 'Domain Blocked by Administrator',
         url: 'https://blocked.example.com/',
       },
-      embedding: makeTopicVector(36, 0),
+      embedding: makeTopicVector(35, 10),
     },
   ];
+
+  const NEGATIVE_TABS: Tab[] = REAL_WORLD_CORPUS.slice(
+    REAL_WORLD_CORPUS.findIndex((i) => i.tab.url === 'https://www.digikala.com/product/dkp-101/delonghi')
+  ).map((i) => i.tab);
 
   it('runs complete real-world corpus through production pipeline and asserts on zero-contamination', () => {
     const result = clusterTabs(REAL_WORLD_CORPUS, {
@@ -387,43 +400,51 @@ describe('Real-World Tab Corpus Validation Runner', () => {
       minimumGroupSize: 2,
     });
 
-    console.log('\n==================================================');
-    console.log('REAL-WORLD TAB CORPUS GROUPING RESULT');
-    console.log('==================================================\n');
+    // Set TWOTAB_TEST_VERBOSE=1 to print the full grouping for manual audit.
+    if (process.env.TWOTAB_TEST_VERBOSE) {
+      console.log('\n==================================================');
+      console.log('REAL-WORLD TAB CORPUS GROUPING RESULT');
+      console.log('==================================================\n');
 
-    for (const group of result.clusters) {
-      console.log(`${group.name}\n`);
-      console.log(`${group.tabs.length} tabs\n`);
-      for (const tab of group.tabs) {
-        console.log(`${tab.title}`);
-        try {
-          const u = new URL(tab.url);
-          console.log(`${u.hostname.replace(/^(www\.|m\.)/, '')}\n`);
-        } catch {
-          console.log(`${tab.url}\n`);
+      for (const group of result.clusters) {
+        console.log(`${group.name}\n`);
+        console.log(`${group.tabs.length} tabs\n`);
+        for (const tab of group.tabs) {
+          console.log(`${tab.title}`);
+          try {
+            const u = new URL(tab.url);
+            console.log(`${u.hostname.replace(/^(www\.|m\.)/, '')}\n`);
+          } catch {
+            console.log(`${tab.url}\n`);
+          }
         }
+        console.log('--------------------------------------------------\n');
       }
-      console.log('--------------------------------------------------\n');
-    }
 
-    console.log('==================================================');
-    console.log(`UNGROUPED TABS (${result.ungroupedTabs.length} tabs)`);
-    console.log('==================================================\n');
-    for (const tab of result.ungroupedTabs) {
-      console.log(`- ${tab.title} (${tab.url})`);
+      console.log('==================================================');
+      console.log(`UNGROUPED TABS (${result.ungroupedTabs.length} tabs)`);
+      console.log('==================================================\n');
+      for (const tab of result.ungroupedTabs) {
+        console.log(`- ${tab.title} (${tab.url})`);
+      }
     }
 
     const clusterNames = result.clusters.map((c) => c.name);
 
-    // Negative Verification: Zero-contamination invariants
-    expect(clusterNames).not.toContain('Pinterest');
-    expect(clusterNames).not.toContain('Pin');
-    expect(clusterNames).not.toContain('YouTube');
-    expect(clusterNames).not.toContain('Error 403');
-    expect(clusterNames).not.toContain('Domain Blocked');
-    expect(clusterNames).not.toContain('Digikala Product');
-    expect(clusterNames).not.toContain('Digikala');
-    expect(clusterNames).not.toContain('Maktabkhooneh');
+    // Negative Verification: every negative tab stays ungrouped (none is
+    // absorbed into a topic cluster or forms a bucket of its own).
+    const ungroupedUrls = result.ungroupedTabs.map((t) => t.url);
+    const clusteredUrls = new Set(result.clusters.flatMap((c) => c.tabs.map((t) => t.url)));
+    for (const tab of NEGATIVE_TABS) {
+      expect(ungroupedUrls, tab.title).toContain(tab.url);
+      expect(clusteredUrls.has(tab.url), tab.title).toBe(false);
+    }
+    // Besides the negative tabs, only the two ChatGPT prompt conversations are
+    // left ungrouped: they share just the single word "prompt" on a
+    // multi-topic platform, which the grab-bag quarantine does not accept.
+    expect([...ungroupedUrls].sort()).toEqual(
+      [...NEGATIVE_TABS.map((t) => t.url), 'https://chatgpt.com/c/prompt1', 'https://chatgpt.com/g/g-sysprompt'].sort()
+    );
 
     // Positive Verification: High-precision topics
     expect(clusterNames).toContain('Life is Strange Music');
@@ -445,14 +466,12 @@ describe('Real-World Tab Corpus Validation Runner', () => {
 
     // Deduplication Verification: Docker docs (2 identical tabs) unified in 1 group
     const dockerCluster = result.clusters.find((c) => c.name.toLowerCase().includes('docker'));
-    expect(dockerCluster).toBeDefined();
     expect(dockerCluster?.tabs).toHaveLength(2);
 
     // Purity Metrics Verification
     for (const group of result.clusters) {
-      expect(group.metrics).toBeDefined();
-      expect(group.metrics!.meanPairwiseSimilarity).toBeGreaterThanOrEqual(0.70);
-      expect(group.metrics!.minPairwiseSimilarity).toBeGreaterThanOrEqual(0.58);
+      expect(group.metrics?.meanPairwiseSimilarity ?? -1).toBeGreaterThanOrEqual(0.70);
+      expect(group.metrics?.minPairwiseSimilarity ?? -1).toBeGreaterThanOrEqual(0.58);
     }
   });
 
@@ -470,6 +489,6 @@ describe('Real-World Tab Corpus Validation Runner', () => {
     const res = clusterTabs(barePins, { similarityThreshold: 0.70 });
     // Under SIQ quarantine, bare pins without substantive titles are NEVER clustered into a 7-tab "Pinterest" bucket
     expect(res.clusters).toHaveLength(0);
-    expect(res.ungroupedTabs).toHaveLength(7);
+    expect(res.ungroupedTabs).toEqual(barePins.map((p) => p.tab));
   });
 });

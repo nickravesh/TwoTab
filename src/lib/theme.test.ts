@@ -3,96 +3,49 @@ import {
   THEME_STORAGE_KEY,
   DEFAULT_THEME_MODE,
   THEME_PALETTES,
+  VALID_MODES,
   getStoredThemeMode,
   setStoredThemeMode,
   resolveTheme,
   resolvePalette,
   applyThemeToDOM,
 } from './theme';
+import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMock';
 
-// Mock DOM elements for Node environment
-class MockDOMTokenList {
-  private classes = new Set<string>();
-  add(c: string) {
-    this.classes.add(c);
-  }
-  remove(c: string) {
-    this.classes.delete(c);
-  }
-  contains(c: string) {
-    return this.classes.has(c);
-  }
-  clear() {
-    this.classes.clear();
-  }
-}
-
-const mockDocumentElement = {
-  classList: new MockDOMTokenList(),
-  style: { colorScheme: '' },
-  attributes: new Map<string, string>(),
-  setAttribute(key: string, val: string) {
-    this.attributes.set(key, val);
-  },
-  getAttribute(key: string) {
-    return this.attributes.get(key);
-  },
-};
-
-(globalThis as any).document = {
-  documentElement: mockDocumentElement,
-};
-
-(globalThis as any).window = {
-  matchMedia: vi.fn().mockImplementation((query: string) => ({
-    matches: query.includes('dark'),
-    media: query,
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  })),
-};
+/** Makes window.matchMedia report the given OS color-scheme preference. */
+const preferDark = (dark: boolean) =>
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query: string) =>
+      ({
+        matches: dark && query.includes('dark'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }) as unknown as MediaQueryList
+  );
 
 describe('TwoTab Theme Engine Unit Tests', () => {
-  let mockStorage: Record<string, any> = {};
+  let mock: ChromeMock;
+  const root = () => document.documentElement;
 
   beforeEach(() => {
-    mockStorage = {};
-
-    // Mock chrome.storage.local & chrome.runtime
-    (globalThis as any).chrome = {
-      runtime: {
-        lastError: null,
-      },
-      storage: {
-        local: {
-          get: vi.fn((key: string) => {
-            return Promise.resolve({ [key]: mockStorage[key] });
-          }),
-          set: vi.fn((data: Record<string, any>, callback?: () => void) => {
-            Object.assign(mockStorage, data);
-            if (callback) callback();
-            return Promise.resolve();
-          }),
-        },
-      },
-    };
-
-    // Clean documentElement classes, attributes, and styles
-    mockDocumentElement.classList.clear();
-    mockDocumentElement.attributes.clear();
-    mockDocumentElement.style.colorScheme = '';
-
-    if (typeof localStorage !== 'undefined') {
-      localStorage.clear();
-    }
+    mock = installChromeMock();
+    root().classList.remove('dark');
+    root().removeAttribute('data-theme');
+    root().style.colorScheme = '';
+    localStorage.clear();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    root().classList.remove('dark');
+    root().removeAttribute('data-theme');
+    root().style.colorScheme = '';
+    localStorage.clear();
   });
 
   // ---------------------------------------------------------------------------
@@ -127,94 +80,123 @@ describe('TwoTab Theme Engine Unit Tests', () => {
     expect(resolvePalette('rose')).toBe('rose');
   });
 
-  it('resolveTheme: resolves "system" mode based on matchMedia prefers-color-scheme', () => {
-    // Mock matchMedia returning dark preference
-    window.matchMedia = vi.fn().mockImplementation((query) => ({
-      matches: query.includes('dark'),
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-
+  it('resolveTheme: "system" follows a dark OS preference', () => {
+    preferDark(true);
     expect(resolveTheme('system')).toBe('dark');
     expect(resolvePalette('system')).toBe('midnight');
+  });
 
-    // Mock matchMedia returning light preference
-    window.matchMedia = vi.fn().mockImplementation(() => ({
-      matches: false,
-      media: '',
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    }));
-
+  it('resolveTheme: "system" follows a light OS preference', () => {
+    preferDark(false);
     expect(resolveTheme('system')).toBe('light');
     expect(resolvePalette('system')).toBe('light');
   });
 
   it('THEME_PALETTES: defines 9 curated palettes with complete metadata', () => {
-    expect(THEME_PALETTES.length).toBe(9);
-    const ids = THEME_PALETTES.map((p) => p.id);
-    expect(ids).toContain('midnight');
-    expect(ids).toContain('obsidian');
-    expect(ids).toContain('nord');
-    expect(ids).toContain('ocean');
-    expect(ids).toContain('amber');
-    expect(ids).toContain('light');
-    expect(ids).toContain('paper');
-    expect(ids).toContain('frost');
-    expect(ids).toContain('rose');
+    expect(THEME_PALETTES.map((p) => p.id).sort()).toEqual(
+      ['amber', 'frost', 'light', 'midnight', 'nord', 'obsidian', 'ocean', 'paper', 'rose']
+    );
+    for (const p of THEME_PALETTES) {
+      expect(p.name).toBeTruthy();
+      expect(p.description).toBeTruthy();
+      expect(p.bgHex).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(p.accentHex).toMatch(/^#[0-9a-f]{6}$/i);
+    }
   });
 
   // ---------------------------------------------------------------------------
-  // 2. DOM Class, Attribute, and Style Application
+  // 2. DOM Class, Attribute, and Style Application (real happy-dom document)
   // ---------------------------------------------------------------------------
   it('applyThemeToDOM: adds "dark" class, sets data-theme, and sets color-scheme for dark mode', () => {
     const resolved = applyThemeToDOM('obsidian');
     expect(resolved).toBe('dark');
-    expect(mockDocumentElement.classList.contains('dark')).toBe(true);
-    expect(mockDocumentElement.style.colorScheme).toBe('dark');
-    expect(mockDocumentElement.getAttribute('data-theme')).toBe('obsidian');
+    expect(root().classList.contains('dark')).toBe(true);
+    expect(root().style.colorScheme).toBe('dark');
+    expect(root().getAttribute('data-theme')).toBe('obsidian');
   });
 
   it('applyThemeToDOM: removes "dark" class and sets data-theme for light mode', () => {
-    mockDocumentElement.classList.add('dark');
-    mockDocumentElement.style.colorScheme = 'dark';
+    root().classList.add('dark');
+    root().style.colorScheme = 'dark';
 
     const resolved = applyThemeToDOM('paper');
     expect(resolved).toBe('light');
-    expect(mockDocumentElement.classList.contains('dark')).toBe(false);
-    expect(mockDocumentElement.style.colorScheme).toBe('light');
-    expect(mockDocumentElement.getAttribute('data-theme')).toBe('paper');
+    expect(root().classList.contains('dark')).toBe(false);
+    expect(root().style.colorScheme).toBe('light');
+    expect(root().getAttribute('data-theme')).toBe('paper');
+  });
+
+  it('applyThemeToDOM("system") applies the palette matching the OS preference', () => {
+    preferDark(false);
+    expect(applyThemeToDOM('system')).toBe('light');
+    expect(root().getAttribute('data-theme')).toBe('light');
+    expect(root().classList.contains('dark')).toBe(false);
+
+    preferDark(true);
+    expect(applyThemeToDOM('system')).toBe('dark');
+    expect(root().getAttribute('data-theme')).toBe('midnight');
+    expect(root().classList.contains('dark')).toBe(true);
+  });
+
+  it('applyThemeToDOM caches the mode (not the resolved palette) in localStorage', () => {
+    preferDark(true);
+    applyThemeToDOM('system');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('system');
+    applyThemeToDOM('rose');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('rose');
   });
 
   // ---------------------------------------------------------------------------
   // 3. Storage Persistence
   // ---------------------------------------------------------------------------
-  it('getStoredThemeMode: returns default "midnight" if nothing stored', async () => {
-    const mode = await getStoredThemeMode();
-    expect(mode).toBe(DEFAULT_THEME_MODE);
+  it('getStoredThemeMode: returns the default if nothing is stored', async () => {
+    expect(await getStoredThemeMode()).toBe(DEFAULT_THEME_MODE);
   });
 
-  it('setStoredThemeMode: stores theme mode and getStoredThemeMode retrieves it', async () => {
+  it('setStoredThemeMode: writes both stores and getStoredThemeMode retrieves it', async () => {
     await setStoredThemeMode('ocean');
-    expect(mockStorage[THEME_STORAGE_KEY]).toBe('ocean');
-
-    const retrieved = await getStoredThemeMode();
-    expect(retrieved).toBe('ocean');
+    expect(mock.local.data[THEME_STORAGE_KEY]).toBe('ocean');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('ocean');
+    expect(await getStoredThemeMode()).toBe('ocean');
 
     await setStoredThemeMode('system');
-    expect(mockStorage[THEME_STORAGE_KEY]).toBe('system');
+    expect(mock.local.data[THEME_STORAGE_KEY]).toBe('system');
+    expect(await getStoredThemeMode()).toBe('system');
+  });
 
-    const systemMode = await getStoredThemeMode();
-    expect(systemMode).toBe('system');
+  it('getStoredThemeMode: reads chrome.storage when the localStorage cache is empty', async () => {
+    mock.local.seed({ [THEME_STORAGE_KEY]: 'frost' });
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(await getStoredThemeMode()).toBe('frost');
+  });
+
+  it('getStoredThemeMode: prefers the localStorage cache over chrome.storage', async () => {
+    mock.local.seed({ [THEME_STORAGE_KEY]: 'frost' });
+    localStorage.setItem(THEME_STORAGE_KEY, 'amber');
+    expect(await getStoredThemeMode()).toBe('amber');
+  });
+
+  it('getStoredThemeMode: an invalid cached mode falls through to chrome.storage', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'neon-pink');
+    mock.local.seed({ [THEME_STORAGE_KEY]: 'nord' });
+    expect(await getStoredThemeMode()).toBe('nord');
+  });
+
+  it('getStoredThemeMode: invalid cached and stored modes fall back to the default', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'neon-pink');
+    mock.local.seed({ [THEME_STORAGE_KEY]: 42 });
+    expect(await getStoredThemeMode()).toBe(DEFAULT_THEME_MODE);
+  });
+
+  it('getStoredThemeMode: a failed chrome.storage read falls back to the default', async () => {
+    mock.chrome.storage.local.get = vi.fn(() => Promise.reject(new Error('IO error')));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await getStoredThemeMode()).toBe(DEFAULT_THEME_MODE);
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it('VALID_MODES covers system, dark and every palette', () => {
+    expect([...VALID_MODES].sort()).toEqual(['dark', 'system', ...THEME_PALETTES.map((p) => p.id)].sort());
   });
 });
 
