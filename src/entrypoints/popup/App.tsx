@@ -212,8 +212,11 @@ function PopupContent() {
       await deleteGroup(deleteConfirm.id);
       setDeleteConfirm(null);
       await loadData();
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error deleting group:', e);
+      // Close the dialog so the error toast is visible and announced.
+      setDeleteConfirm(null);
+      showMessage(`Could not delete: ${e?.message || 'unknown error'}`, 'error');
     }
   };
 
@@ -223,8 +226,9 @@ function PopupContent() {
       if (res.removed) {
         await loadData();
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Error restoring group:', e);
+      showMessage(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
     }
   };
 
@@ -569,7 +573,7 @@ function PopupContent() {
 
       {/* Toast Notification Alert */}
       {message && (
-        <div className={`fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-xl shadow-xl backdrop-blur-xl border text-[11px] font-semibold flex items-center gap-1.5 animate-toast ${
+        <div role={message.type === 'error' ? 'alert' : 'status'} className={`fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-xl shadow-xl backdrop-blur-xl border text-[11px] font-semibold flex items-center gap-1.5 animate-toast ${
           message.type === 'success' ? 'bg-card/95 border-primary/40 text-foreground' : 'bg-card/95 border-destructive/40 text-destructive'
         }`}>
           <span>{message.type === 'success' ? '✓' : '⚠'}</span>

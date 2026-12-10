@@ -656,14 +656,18 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 {/* Left Side: Favicon + Titles */}
                 <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden">
                   <div className="w-8 h-8 rounded-lg bg-card border border-border/80 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
-                    <img
-                      src={cluster.faviconUrl}
-                      alt=""
-                      className="w-4 h-4 object-contain"
-                      onError={(e) => {
-                        (e.target as HTMLElement).style.display = 'none';
-                      }}
-                    />
+                    {cluster.faviconUrl ? (
+                      <img
+                        src={cluster.faviconUrl}
+                        alt=""
+                        className="w-4 h-4 object-contain"
+                        onError={(e) => {
+                          (e.target as HTMLElement).style.display = 'none';
+                        }}
+                      />
+                    ) : (
+                      <Globe className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+                    )}
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-0.5">

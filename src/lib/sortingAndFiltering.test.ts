@@ -193,6 +193,23 @@ describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {
       }
     });
 
+    it('still orders valid dates when other groups have invalid ones, treating invalid dates as oldest', () => {
+      const mixed: TabGroup[] = [
+        { id: 1, date: '2026-01-01T00:00:00Z', tabs: [] },
+        { id: 2, date: 'not a date', tabs: [] },
+        { id: 3, date: '2026-03-01T00:00:00Z', tabs: [] },
+        { id: 4, date: undefined as unknown as string, tabs: [] },
+        { id: 5, date: '2026-02-01T00:00:00Z', tabs: [] },
+      ];
+      const desc = filterAndSortTabGroups(mixed, new Set(), '', 'date-desc').map((g) => g.id);
+      expect(desc.slice(0, 3)).toEqual([3, 5, 1]);
+      expect(desc.slice(3).sort()).toEqual([2, 4]);
+
+      const asc = filterAndSortTabGroups(mixed, new Set(), '', 'date-asc').map((g) => g.id);
+      expect(asc.slice(0, 2).sort()).toEqual([2, 4]);
+      expect(asc.slice(2)).toEqual([1, 5, 3]);
+    });
+
     it('unnamed groups sort by name as "Saved Group"', () => {
       const groups: TabGroup[] = [
         { id: 1, name: 'Zulu', date: '2026-01-01', tabs: [] },

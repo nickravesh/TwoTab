@@ -294,11 +294,9 @@ describe('Real-World Tab Corpus Validation Runner', () => {
       embedding: makeTopicVector(20, 0),
     },
     {
-      // Kept on its own vector: with the coffee machine nearby, production
-      // currently groups the two "مدل" (model) products under the name "مدل".
-      // Reported as a production finding rather than encoded here.
+      // Next to the coffee machine: the two share only the generic word "مدل" (model).
       tab: { title: 'مشخصات، قیمت و خرید ماوس بی سیم باسئوس مدل F01B', url: 'https://www.digikala.com/product/dkp-102/baseus' },
-      embedding: makeTopicVector(21, 0),
+      embedding: makeTopicVector(20, 3),
     },
     {
       tab: { title: 'مشخصات، قیمت و خرید چوب لباسی چوبی ایکیا', url: 'https://www.digikala.com/product/dkp-103/ikea' },

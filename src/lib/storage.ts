@@ -93,13 +93,18 @@ export function filterAndSortTabGroups(
       .filter(Boolean) as TabGroup[];
   }
 
-  // 3. Sorting
+  // 3. Sorting. A missing or invalid date sorts as the oldest possible date,
+  // so one bad group cannot make the comparator return NaN for the others.
+  const dateValue = (g: TabGroup): number => {
+    const t = new Date(g.date).getTime();
+    return Number.isNaN(t) ? 0 : t;
+  };
   result.sort((a, b) => {
     switch (sortOption) {
       case 'date-desc':
-        return new Date(b.date).getTime() - new Date(a.date).getTime();
+        return dateValue(b) - dateValue(a);
       case 'date-asc':
-        return new Date(a.date).getTime() - new Date(b.date).getTime();
+        return dateValue(a) - dateValue(b);
       case 'tabs-desc':
         return (b.tabs?.length || 0) - (a.tabs?.length || 0);
       case 'tabs-asc':
@@ -115,7 +120,7 @@ export function filterAndSortTabGroups(
         return aIdx - bIdx;
       }
       default:
-        return new Date(b.date).getTime() - new Date(a.date).getTime();
+        return dateValue(b) - dateValue(a);
     }
   });
 
@@ -1049,46 +1054,6 @@ export async function unarchiveGroup(id: number): Promise<void> {
   });
 }
 
-export async function archiveMultipleGroups(ids: number[]): Promise<{ count: number; tabsArchived: number }> {
-  if (!ids || ids.length === 0) return { count: 0, tabsArchived: 0 };
-  const idSet = new Set(ids);
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const targets = groups.filter((g) => idSet.has(g.id));
-    if (targets.length === 0) return { count: 0, tabsArchived: 0 };
-
-    const updatedGroups = groups.filter((g) => !idSet.has(g.id));
-    const archived = await getArchivedGroups();
-    archived.push(...targets);
-
-    const tabsArchived = targets.reduce((sum, g) => sum + (g.tabs?.length || 0), 0);
-
-    // Single atomic write for both keys
-    await safeStorageSet({
-      tabGroups: updatedGroups,
-      archivedGroups: archived,
-    });
-
-    return { count: targets.length, tabsArchived };
-  });
-}
-
-export async function deleteMultipleGroups(ids: number[]): Promise<{ count: number; tabsDeleted: number }> {
-  if (!ids || ids.length === 0) return { count: 0, tabsDeleted: 0 };
-  const idSet = new Set(ids);
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const targets = groups.filter((g) => idSet.has(g.id));
-    if (targets.length === 0) return { count: 0, tabsDeleted: 0 };
-
-    const updatedGroups = groups.filter((g) => !idSet.has(g.id));
-    const tabsDeleted = targets.reduce((sum, g) => sum + (g.tabs?.length || 0), 0);
-
-    await safeStorageSet({ tabGroups: updatedGroups });
-    return { count: targets.length, tabsDeleted };
-  });
-}
-
 // =============================================================================
 // URL Utilities
 // =============================================================================
@@ -1313,9 +1278,8 @@ export async function exportAsCsv(): Promise<string> {
   return rows.join('\n');
 }
 
-const VALID_GROUP_COLORS: ReadonlySet<string> = new Set<TabGroupColor>([
-  'grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange',
-]);
+// Derived from colors.ts, the single source of truth, so the two cannot drift.
+const VALID_GROUP_COLORS: ReadonlySet<string> = new Set<string>(TAB_GROUP_COLORS.map((c) => c.id));
 
 export const MAX_JSON_IMPORT_BYTES = 50 * 1024 * 1024;
 export const MAX_TEXT_IMPORT_BYTES = 10 * 1024 * 1024;

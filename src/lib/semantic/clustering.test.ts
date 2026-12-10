@@ -301,6 +301,33 @@ describe('Deterministic Clustering Engine (clustering.ts)', () => {
       expect(res.ungroupedTabs).toEqual([pinMusic, pinWallpapers, quickSaves]);
     });
 
+    it('Multi-topic platform: an unrelated video next to a real pair is not absorbed into it', () => {
+      const items = [
+        { tab: { title: 'Claude Code hooks tutorial - YouTube', url: 'https://www.youtube.com/watch?v=a1' }, embedding: makeVector(0) },
+        { tab: { title: 'Claude Code subagents explained - YouTube', url: 'https://www.youtube.com/watch?v=a2' }, embedding: makeVector(4) },
+        { tab: { title: 'Best budget VPN setup for travel - YouTube', url: 'https://www.youtube.com/watch?v=a3' }, embedding: makeVector(8) },
+      ];
+
+      const res = clusterTabs(items);
+      expect(res.clusters).toHaveLength(1);
+      expect(res.clusters[0].name).toBe('Claude Code');
+      expect(res.clusters[0].tabs).toEqual([items[0].tab, items[1].tab]);
+      expect(res.ungroupedTabs).toEqual([items[2].tab]);
+    });
+
+    it('Digikala regression: products sharing only the generic word "مدل" (model) are not grouped', () => {
+      const items = [
+        { tab: { title: 'مشخصات، قیمت و خرید اسپرسوساز دلونگی مدل EC685', url: 'https://www.digikala.com/product/dkp-101/delonghi-coffee' }, embedding: makeVector(0) },
+        { tab: { title: 'مشخصات، قیمت و خرید ماوس بی سیم باسئوس مدل F01B', url: 'https://www.digikala.com/product/dkp-102/baseus' }, embedding: makeVector(3) },
+        { tab: { title: 'مشخصات، قیمت و خرید چوب لباسی چوبی ایکیا', url: 'https://www.digikala.com/product/dkp-103/ikea-hanger' }, embedding: makeVector(5) },
+        { tab: { title: 'فروشگاه اینترنتی دیجی‌کالا', url: 'https://www.digikala.com/' }, embedding: makeVector(10) },
+      ];
+
+      const res = clusterTabs(items);
+      expect(res.clusters).toEqual([]);
+      expect(res.ungroupedTabs).toHaveLength(4);
+    });
+
     it('YouTube regression: does NOT bucket unrelated videos (VPN, Claude, MasterDNS) into "YouTube" even when they embed close together', () => {
       // 4 unrelated YouTube videos within 15 degrees (pairwise sim >= 0.96)
       const nipo: Tab = { title: 'NipoVPN Setup and Configuration - YouTube', url: 'https://youtube.com/watch?v=1' };
@@ -523,6 +550,22 @@ describe('Deterministic Clustering Engine (clustering.ts)', () => {
         hermesTitles.slice(0, 2),
         hermesTitles.slice(2, 4),
       ]);
+    });
+
+    it('holds same-name single-word fragments to the strict bar', () => {
+      // Same geometry as the Hermes case (centroid sim cos 45 = 0.71), which
+      // passes the multi-word bar (0.65) but not the strict bar (0.80) that
+      // applies to a single-word name such as "Node".
+      const titles = ['Node streams tutorial', 'Node worker threads', 'Node event loop deep dive', 'Node buffer handling'];
+      const angles = [0, 10, 45, 55];
+      const items = titles.map((title, i) => ({
+        tab: { title, url: `https://example${i}.com/node/${i}` },
+        embedding: makeVector(angles[i]),
+      }));
+
+      const res = clusterTabs(items, { similarityThreshold: 0.70 });
+      expect(res.clusters.map((c) => c.name)).toEqual(['Node', 'Node']);
+      expect(res.clusters.map((c) => c.tabs.map((t) => t.title))).toEqual([titles.slice(0, 2), titles.slice(2, 4)]);
     });
 
     it('merges fragments whose different names share a canonical entity', () => {

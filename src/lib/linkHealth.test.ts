@@ -616,6 +616,31 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(await getLinkHealthScanState()).toEqual(DEFAULT_LINK_HEALTH_SCAN_STATE);
     });
 
+    it('replaces wrongly typed fields with defaults and keeps valid ones', async () => {
+      mock.local.seed({ twotab_link_health_scan_state: {
+        isScanning: 'yes',
+        isPaused: true,
+        total: 'ten',
+        checked: 4,
+        broken: -3,
+        healthy: Number.NaN,
+        lastUpdated: 42,
+      } });
+      expect(await getLinkHealthScanState()).toEqual({
+        ...DEFAULT_LINK_HEALTH_SCAN_STATE,
+        isPaused: true,
+        checked: 4,
+      });
+    });
+
+    it.each([['a string', 'scanning'], ['an array', [1, 2]], ['a number', 7]])(
+      'falls back to the default state when the stored value is %s',
+      async (_label, value) => {
+        mock.local.seed({ twotab_link_health_scan_state: value });
+        expect(await getLinkHealthScanState()).toEqual(DEFAULT_LINK_HEALTH_SCAN_STATE);
+      }
+    );
+
     it('getLinkHealthCache skips entries without a usable checkedAt', async () => {
       mock.local.seed({ twotab_link_health_cache: {
         'https://a.com': null,

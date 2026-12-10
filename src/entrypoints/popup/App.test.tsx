@@ -316,10 +316,8 @@ describe('<PopupApp />', () => {
     await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Error restoring group:', expect.any(Error)));
     expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
     screen.getByText('Social Media Feed');
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not restore: Window limit reached');
   });
-
-  // Product gap: handleRestoreGroup only logs failures; the user gets no feedback.
-  it.todo('tells the user when restoring a stash fails');
 
   // ===========================================================================
   // Delete
@@ -353,7 +351,7 @@ describe('<PopupApp />', () => {
     expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
   });
 
-  it('keeps the stash and the dialog when the deletion cannot be written', async () => {
+  it('keeps the stash and shows an error when the deletion cannot be written', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<App />);
 
@@ -363,12 +361,11 @@ describe('<PopupApp />', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /^Delete$/i }));
 
     await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Error deleting group:', expect.any(Error)));
-    screen.getByRole('dialog');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not delete: Storage write failed');
     expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
+    screen.getByText('Research Paper Tabs');
   });
-
-  // Product gap: handleConfirmDelete only logs failures; the user gets no feedback.
-  it.todo('tells the user when deleting a stash fails');
 
   // ===========================================================================
   // Navigation

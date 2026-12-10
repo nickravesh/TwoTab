@@ -191,7 +191,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     expect((await screen.findByRole('status')).textContent).toContain('Moved 1 collection (2 tabs) to Archive');
   });
 
-  it('keeps the dialog open and posts an error when archiving fails', async () => {
+  it('closes the dialog and announces an error when archiving fails', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const onDataMutated = vi.fn();
     vi.spyOn(staleTabsLib, 'archiveStaleGroups').mockRejectedValue(new Error('disk'));
@@ -201,12 +201,10 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     fireEvent.click(within(collectionCard('Legacy Project Spec')).getByTitle('Move this collection to Archive'));
     fireEvent.click(screen.getByRole('button', { name: /Confirm & Move to Archive/i }));
 
-    // The dialog stays open, so the message renders behind it (aria-hidden by the modal);
-    // see the report: the error is not announced while the dialog is open.
-    const alert = await screen.findByRole('alert', { hidden: true });
+    // The dialog closes, so the error is not hidden behind the modal.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('Failed to archive collections. Nothing was changed.');
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    expect((screen.getByRole('button', { name: /Confirm & Move to Archive/i }) as HTMLButtonElement).disabled).toBe(false);
     expect(onDataMutated).not.toHaveBeenCalled();
     expect(consoleSpy).toHaveBeenCalledWith('[TwoTab] Failed to archive collections:', expect.any(Error));
   });
@@ -264,7 +262,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     expect(bundleSpy).toHaveBeenLastCalledWith([102, 101], { groupName: undefined, groupColor: 'purple' });
   });
 
-  it('keeps the dialog open and posts an error when bundling fails', async () => {
+  it('closes the dialog and announces an error when bundling fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(staleTabsLib, 'consolidateStaleFragments').mockRejectedValue(new Error('nope'));
 
@@ -273,10 +271,10 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
     fireEvent.click(screen.getByRole('button', { name: /Bundle into 1 Collection/i }));
 
-    expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain(
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Failed to bundle collections. Nothing was changed.'
     );
-    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
   it('permanently deletes the collection whose delete button was clicked', async () => {
@@ -301,7 +299,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     );
   });
 
-  it('keeps the dialog open and posts an error when deleting collections fails', async () => {
+  it('closes the dialog and announces an error when deleting collections fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const onDataMutated = vi.fn();
     vi.spyOn(staleTabsLib, 'deleteStaleGroups').mockRejectedValue(new Error('x'));
@@ -313,10 +311,10 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /Delete Collections/i }));
 
-    expect((await screen.findByRole('alert', { hidden: true })).textContent).toContain(
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect((await screen.findByRole('alert')).textContent).toContain(
       'Failed to delete collections. Nothing was changed.'
     );
-    expect(screen.getByRole('dialog')).toBeTruthy();
     expect(onDataMutated).not.toHaveBeenCalled();
   });
 

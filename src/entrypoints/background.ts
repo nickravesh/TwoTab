@@ -65,7 +65,9 @@ export default defineBackground(() => {
       chrome.action.setBadgeText({ text });
       chrome.action.setBadgeBackgroundColor({ color });
       setTimeout(() => {
-        chrome.action.setBadgeText({ text: '' });
+        try {
+          chrome.action.setBadgeText({ text: '' });
+        } catch (_) {}
       }, durationMs);
     } catch (_) {}
   }
@@ -545,16 +547,30 @@ export default defineBackground(() => {
       return true;
     }
 
+    /** Saves a scan-state patch and always answers, with an error status if storage fails. */
+    function updateLinkHealthScanState(
+      patch: Partial<Awaited<ReturnType<typeof getLinkHealthScanState>>>,
+      status: 'paused' | 'resumed' | 'stopped',
+      respond: (response: unknown) => void
+    ) {
+      (async () => {
+        try {
+          const currentState = await getLinkHealthScanState();
+          const nextState = { ...currentState, ...patch };
+          await saveLinkHealthScanState(nextState);
+          respond({ status, state: nextState });
+        } catch (e: any) {
+          console.error(`[TwoTab] Could not save the ${status} scan state:`, e);
+          respond({ status: 'error', message: e?.message || String(e) });
+        }
+      })();
+    }
+
     if (request.action === 'pauseLinkHealthScan') {
       if (activeHealthScanController) {
         activeHealthScanController.pause();
       }
-      (async () => {
-        const currentState = await getLinkHealthScanState();
-        const nextState = { ...currentState, isPaused: true };
-        await saveLinkHealthScanState(nextState);
-        sendResponse({ status: 'paused', state: nextState });
-      })();
+      updateLinkHealthScanState({ isPaused: true }, 'paused', sendResponse);
       return true;
     }
 
@@ -562,12 +578,7 @@ export default defineBackground(() => {
       if (activeHealthScanController) {
         activeHealthScanController.resume();
       }
-      (async () => {
-        const currentState = await getLinkHealthScanState();
-        const nextState = { ...currentState, isPaused: false };
-        await saveLinkHealthScanState(nextState);
-        sendResponse({ status: 'resumed', state: nextState });
-      })();
+      updateLinkHealthScanState({ isPaused: false }, 'resumed', sendResponse);
       return true;
     }
 
@@ -576,12 +587,7 @@ export default defineBackground(() => {
         activeHealthScanController.cancel();
         activeHealthScanController = null;
       }
-      (async () => {
-        const currentState = await getLinkHealthScanState();
-        const nextState = { ...currentState, isScanning: false, isPaused: false };
-        await saveLinkHealthScanState(nextState);
-        sendResponse({ status: 'stopped', state: nextState });
-      })();
+      updateLinkHealthScanState({ isScanning: false, isPaused: false }, 'stopped', sendResponse);
       return true;
     }
 

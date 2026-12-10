@@ -652,6 +652,24 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     // -------------------------------------------------------------------------
     // Keyboard close and focus trap
     // -------------------------------------------------------------------------
+    it('calls onClose once when closed before the opening animation frame runs', () => {
+      vi.useFakeTimers();
+      renderInspector();
+
+      // Close straight away, before the opening frame has run.
+      fireEvent.click(screen.getByTitle('Close (Esc)'));
+      act(() => {
+        vi.advanceTimersByTime(20); // the opening frame would run here
+      });
+      // Without the fix the frame flips the state back to 'open', so a
+      // second close is accepted and onClose fires twice.
+      fireEvent.click(screen.getByTitle('Close (Esc)'));
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(mockOnClose).toHaveBeenCalledTimes(1);
+    });
+
     it('Escape calls onClose once, after the close animation', () => {
       vi.useFakeTimers();
       renderInspector();

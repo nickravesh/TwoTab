@@ -44,9 +44,9 @@ describe('getTabGroupColorOption', () => {
   });
 });
 
-// storage.ts keeps its own VALID_GROUP_COLORS list (not exported) to sanitise
-// imported colors. It is checked here through importData: a color survives an
-// import exactly when it is in that list.
+// storage.ts derives VALID_GROUP_COLORS (not exported) from TAB_GROUP_COLORS to
+// sanitise imported colors. It is checked here through importData: a color
+// survives an import exactly when it is in that list.
 describe('import color validation matches TAB_GROUP_COLORS', () => {
   let mock: ChromeMock;
   beforeEach(() => {

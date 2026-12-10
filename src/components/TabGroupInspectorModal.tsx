@@ -123,6 +123,7 @@ export function TabGroupInspectorModal({
   const reducedMotion = useMemo(() => prefersReducedMotion(), []);
   const titleId = useMemo(() => `inspector-title-${Math.random().toString(36).slice(2, 8)}`, []);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const openFrameRef = useRef<number | null>(null);
   const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const [addTabError, setAddTabError] = useState<string | null>(null);
   // Spatial Morph Animation State
@@ -211,10 +212,15 @@ export function TabGroupInspectorModal({
 
       // 2. Animate to Full Expansion on Next Frame
       const frame = requestAnimationFrame(() => {
+        openFrameRef.current = null;
         setAnimationState('open');
       });
+      openFrameRef.current = frame;
 
-      return () => cancelAnimationFrame(frame);
+      return () => {
+        cancelAnimationFrame(frame);
+        openFrameRef.current = null;
+      };
     } else {
       setAnimationState('idle');
     }
@@ -223,6 +229,13 @@ export function TabGroupInspectorModal({
   // Handle Smooth Collapse Dismissal Back to Source Location
   const handleClose = useCallback(() => {
     if (animationState === 'collapsing' || animationState === 'idle') return;
+
+    // If the opening frame has not run yet, cancel it so it cannot flip the
+    // state back to 'open' and let a second close call onClose again.
+    if (openFrameRef.current !== null) {
+      cancelAnimationFrame(openFrameRef.current);
+      openFrameRef.current = null;
+    }
 
     // Look up live position of source card in case window scrolled
     if (group) {

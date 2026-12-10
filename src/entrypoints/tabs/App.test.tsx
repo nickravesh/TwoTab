@@ -395,6 +395,20 @@ describe('<App /> dashboard', () => {
       expect(ids(mock.local.archivedGroups)).toEqual([3]);
     });
 
+    it('shows an error and keeps the group when archiving cannot be saved', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<App />);
+      const card = await groupCard('Alpha Research Group');
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+
+      fireEvent.click(within(card).getByTitle('Archive group'));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not archive');
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+      expect(ids(mock.local.archivedGroups)).toEqual([3]);
+      await groupCard('Alpha Research Group');
+    });
+
     it('deletes a group after confirming', async () => {
       render(<App />);
 
@@ -693,6 +707,32 @@ describe('<App /> dashboard', () => {
       await screen.findByText('Cleared recently closed history');
       expect(mock.local.data.recentlyClosed).toEqual([]);
       await screen.findByText('No Recently Closed Tabs');
+    });
+
+    it('removes one entry with its labelled remove button', async () => {
+      render(<App />);
+      fireEvent.click(nav('Recently Closed'));
+      await screen.findByText('Recently Closed Page');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove "Recently Closed Page" from history' }));
+
+      await screen.findByText('Removed item');
+      expect(mock.local.data.recentlyClosed).toEqual([]);
+      await screen.findByText('No Recently Closed Tabs');
+    });
+
+    it('shows an error and keeps the entry when it cannot be removed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<App />);
+      fireEvent.click(nav('Recently Closed'));
+      await screen.findByText('Recently Closed Page');
+      mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove "Recently Closed Page" from history' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not remove the item');
+      expect(mock.local.data.recentlyClosed).toHaveLength(1);
+      screen.getByText('Recently Closed Page');
     });
   });
 
@@ -1044,6 +1084,18 @@ describe('<App /> dashboard', () => {
           'https://github.com/nickravesh/TwoTab?utm_source=twitter | GitHub Repository Copy\n\n' +
           'https://archive.org | Archive Reference'
       );
+    });
+
+    it('shows an error and downloads nothing when the export cannot be built', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<App />);
+      await openSettings();
+      mock.chrome.storage.local.get = vi.fn(() => Promise.reject(new Error('IO error')));
+
+      fireEvent.click(screen.getByRole('button', { name: /Download JSON File/ }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not export');
+      expect(downloads).toHaveLength(0);
     });
 
     it('shows an error when the export cannot be copied', async () => {

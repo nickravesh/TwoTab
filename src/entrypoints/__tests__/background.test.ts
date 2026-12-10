@@ -848,5 +848,20 @@ describe('background service worker', () => {
       });
       expect(scanState()).toMatchObject({ isPaused: true });
     });
+
+    it.each([
+      ['pauseLinkHealthScan', 'paused'],
+      ['resumeLinkHealthScan', 'resumed'],
+      ['stopLinkHealthScan', 'stopped'],
+    ])('%s still answers when the state cannot be saved', async (action, status) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await send({ action: 'startLinkHealthScan' });
+      const before = scanState();
+      env.mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+
+      await expect(send({ action })).resolves.toEqual({ status, state: expect.any(Object) });
+      expect(warn).toHaveBeenCalledWith('[TwoTab LinkHealth] Failed to persist scan state:', expect.any(Error));
+      expect(scanState()).toEqual(before);
+    });
   });
 });

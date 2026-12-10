@@ -185,7 +185,11 @@ function runSecondStageMerge(
         const c2 = clusters[j];
 
         const nameMatch = c1.name.toLowerCase().trim() === c2.name.toLowerCase().trim();
-        const topicMatch = areCompatibleTopics(c1.name, c2.name);
+        // Equal names are judged by the name rules below; topicMatch is only
+        // for different names that share an entity. Otherwise every equal
+        // name would count as a topic match and the strict bar for generic
+        // or single-word names would never apply.
+        const topicMatch = !nameMatch && areCompatibleTopics(c1.name, c2.name);
         if (!nameMatch && !topicMatch) continue;
 
         const isMultiWordSpecific =
@@ -429,6 +433,64 @@ function runCompleteLinkageHAC(
             if (dupes) ungroupedTabs.push(...dupes);
           }
           continue;
+        }
+      }
+
+      // Multi-topic platform pruning:
+      // On a platform that hosts unrelated content (YouTube, Reddit, a shop),
+      // sharing the host says nothing. A real pair can pull in a nearby
+      // unrelated tab, so keep only the tabs that contain the phrase the
+      // group is named after.
+      {
+        const hosts = new Set(clusterMetas.map((m) => m.domain).filter(Boolean));
+        const host = hosts.size === 1 ? [...hosts][0] : '';
+        const hostRoot = host.split('.').slice(-2).join('.');
+        const top = nameResult.topCandidate;
+        if (
+          host &&
+          (MULTI_TOPIC_PLATFORMS.has(host) || MULTI_TOPIC_PLATFORMS.has(hostRoot)) &&
+          top &&
+          !top.isSynthesizedConcept &&
+          top.docIndices.size >= 2 &&
+          top.docIndices.size < c.indices.length
+        ) {
+          const kept = c.indices.filter((_, pos) => top.docIndices.has(pos));
+          for (const idx of c.indices) {
+            if (kept.includes(idx)) continue;
+            ungroupedTabs.push(subItems[idx].tab);
+            const dupes = dedupMap.get(idx);
+            if (dupes) ungroupedTabs.push(...dupes);
+          }
+
+          const keptTotal = kept.reduce((n, idx) => n + 1 + (dedupMap.get(idx)?.length || 0), 0);
+          if (keptTotal < minSize) {
+            for (const idx of kept) {
+              ungroupedTabs.push(subItems[idx].tab);
+              const dupes = dedupMap.get(idx);
+              if (dupes) ungroupedTabs.push(...dupes);
+            }
+            continue;
+          }
+
+          c.indices = kept;
+          clusterTabs = [];
+          clusterMetas = [];
+          clusterEmbeddings = [];
+          for (const idx of c.indices) {
+            clusterTabs.push(subItems[idx].tab);
+            clusterMetas.push(subItems[idx].meta);
+            clusterEmbeddings.push(subItems[idx].embedding);
+            const dupes = dedupMap.get(idx);
+            if (dupes) clusterTabs.push(...dupes);
+          }
+          centroid = computeClusterCentroid(clusterEmbeddings);
+          nameResult = generateGroupName(clusterTabs, clusterMetas, {
+            clusterCentroid: centroid,
+            tabEmbeddings: clusterEmbeddings,
+          });
+          name = nameResult.name;
+          color = nameResult.color;
+          metrics = computePurityMetrics(c.indices, simMatrix, subItems, centroid, clusterTabs);
         }
       }
 

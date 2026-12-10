@@ -204,6 +204,16 @@ describe('Embedding provider audit remediation', () => {
     vi.restoreAllMocks();
   });
 
+  it('fails to initialize, instead of returning empty vectors, when Web Workers are unavailable', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('Worker', undefined);
+    const p = new SemanticEmbeddingProvider();
+
+    await expect(p.initialize()).rejects.toThrow('Web Workers are not available');
+    expect(p.getState()).toBe('error');
+    await expect(p.generateEmbeddings(['hello'])).rejects.toThrow('Provider is not ready');
+  });
+
   it('counts the model as cached only when its .onnx weights are present', async () => {
     installCaches({ 'transformers-cache': new FakeCache(['https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/tokenizer.json']) });
     expect(await checkBrowserModelCache()).toBe(false);

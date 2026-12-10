@@ -147,11 +147,10 @@ export class SemanticEmbeddingProvider implements IEmbeddingProvider {
           return;
         }
 
-        // Check if Web Worker is available in this environment
+        // The model runs in a Web Worker. Without one there is no way to
+        // compute real embeddings, so fail instead of pretending to be ready.
         if (typeof Worker === 'undefined') {
-          // Fallback for node/unit test environment where Worker is unavailable
-          this.state = 'ready';
-          return;
+          throw new Error('[TwoTab AI] Web Workers are not available, so the model cannot run.');
         }
 
         // Initialize Web Worker using modern ESM worker syntax
@@ -250,12 +249,10 @@ export class SemanticEmbeddingProvider implements IEmbeddingProvider {
 
     if (this.testInferenceEngine) {
       generated = await this.testInferenceEngine(uncachedTexts);
-    } else if (this.worker) {
+    } else {
+      // postWorkerMessage rejects when no worker is running.
       const res = await this.postWorkerMessage('EMBED', { texts: uncachedTexts });
       generated = res.embeddings;
-    } else {
-      // Fallback synthetic generator for workerless environments
-      generated = uncachedTexts.map(() => new Float32Array(384));
     }
 
     // Store new embeddings in-memory and fill results array

@@ -1618,8 +1618,21 @@ export function generateGroupName(
     }
   }
 
-  const maxCandidateDf = eligibleCandidates.length > 0
-    ? Math.max(...eligibleCandidates.map((c) => c.docIndices.size))
+  // Only phrases with real topical content count as "shared". A phrase made
+  // entirely of boilerplate or generic container nouns (e.g. "مدل", "model")
+  // says nothing about whether the tabs belong together.
+  const substantiveCandidates = eligibleCandidates.filter(
+    (c) =>
+      c.isSynthesizedConcept ||
+      !c.words.every(
+        (w) =>
+          BOILERPLATE_WORDS.has(w.toLowerCase()) ||
+          DESCRIPTOR_SUFFIXES.has(w.toLowerCase()) ||
+          GENERIC_CONTAINER_NOUNS.has(w.toLowerCase())
+      )
+  );
+  const maxCandidateDf = substantiveCandidates.length > 0
+    ? Math.max(...substantiveCandidates.map((c) => c.docIndices.size))
     : 0;
 
   return {

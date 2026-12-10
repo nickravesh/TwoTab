@@ -63,6 +63,17 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows a placeholder icon instead of an empty image when no favicon URL is available', () => {
+    installChromeMock().chrome.runtime.getURL = () => {
+      throw new Error('Extension context invalidated');
+    };
+    const { container } = render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
+
+    expect(domainOrder()).toEqual(['github.com', 'google.com', 'stackoverflow.com']);
+    expect(container.querySelectorAll('img')).toHaveLength(0);
+    expect(domainCard('github.com').querySelector('svg.lucide-globe')).not.toBeNull();
+  });
+
   it('renders zero domains empty state when no tab groups exist', () => {
     render(<DomainOrganizerTool tabGroups={[]} />);
 

@@ -246,6 +246,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       if (onDataMutated) onDataMutated();
     } catch (err) {
       console.error('[TwoTab] Failed to archive collections:', err);
+      // Close the dialog so the error message is visible and announced.
+      setArchiveModalTarget(null);
       showFeedback('Failed to archive collections. Nothing was changed.', 'error');
     } finally {
       setIsPerformingAction(false);
@@ -273,6 +275,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       if (onDataMutated) onDataMutated();
     } catch (err) {
       console.error('[TwoTab] Failed to bundle small collections:', err);
+      // Close the dialog so the error message is visible and announced.
+      setBundleModalOpen(false);
       showFeedback('Failed to bundle collections. Nothing was changed.', 'error');
     } finally {
       setIsPerformingAction(false);
@@ -296,6 +300,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       if (onDataMutated) onDataMutated();
     } catch (err) {
       console.error('[TwoTab] Failed to delete collections:', err);
+      // Close the dialog so the error message is visible and announced.
+      setDeleteModalTarget(null);
       showFeedback('Failed to delete collections. Nothing was changed.', 'error');
     } finally {
       setIsPerformingAction(false);

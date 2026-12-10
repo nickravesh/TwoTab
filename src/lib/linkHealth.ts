@@ -76,13 +76,43 @@ export const DEFAULT_LINK_HEALTH_SCAN_STATE: LinkHealthScanState = {
   lastUpdated: '',
 };
 
+/**
+ * Returns a well-formed scan state from whatever is stored. Fields with the
+ * wrong type fall back to their defaults, so corrupt or partial data can
+ * never reach the UI as NaN counts or a stuck "scanning" flag.
+ */
+function sanitizeLinkHealthScanState(raw: unknown): LinkHealthScanState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_LINK_HEALTH_SCAN_STATE };
+  const r = raw as Record<string, unknown>;
+  const bool = (k: keyof LinkHealthScanState) =>
+    typeof r[k] === 'boolean' ? (r[k] as boolean) : (DEFAULT_LINK_HEALTH_SCAN_STATE[k] as boolean);
+  const count = (k: keyof LinkHealthScanState) =>
+    typeof r[k] === 'number' && Number.isFinite(r[k]) && (r[k] as number) >= 0
+      ? (r[k] as number)
+      : (DEFAULT_LINK_HEALTH_SCAN_STATE[k] as number);
+  return {
+    isScanning: bool('isScanning'),
+    isPaused: bool('isPaused'),
+    isWaitingForNetwork: bool('isWaitingForNetwork'),
+    total: count('total'),
+    checked: count('checked'),
+    healthy: count('healthy'),
+    redirected: count('redirected'),
+    protected: count('protected'),
+    broken: count('broken'),
+    unreachable: count('unreachable'),
+    velocity: count('velocity'),
+    lastUpdated: typeof r.lastUpdated === 'string' ? r.lastUpdated : DEFAULT_LINK_HEALTH_SCAN_STATE.lastUpdated,
+  };
+}
+
 export async function getLinkHealthScanState(): Promise<LinkHealthScanState> {
   if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
     return DEFAULT_LINK_HEALTH_SCAN_STATE;
   }
   try {
     const data = await chrome.storage.local.get(LINK_HEALTH_SCAN_STATE_KEY);
-    return (data[LINK_HEALTH_SCAN_STATE_KEY] as LinkHealthScanState) || DEFAULT_LINK_HEALTH_SCAN_STATE;
+    return sanitizeLinkHealthScanState(data[LINK_HEALTH_SCAN_STATE_KEY]);
   } catch (e) {
     return DEFAULT_LINK_HEALTH_SCAN_STATE;
   }

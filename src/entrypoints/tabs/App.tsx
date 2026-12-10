@@ -1819,14 +1819,24 @@ function AppContent() {
   };
 
   const handleArchiveGroup = async (id: number) => {
-    await archiveGroup(id);
-    showMessage('Group archived');
+    try {
+      await archiveGroup(id);
+      showMessage('Group archived');
+    } catch (e: any) {
+      console.error('Error archiving group:', e);
+      showMessage(`Could not archive: ${e?.message || 'unknown error'}`, 'error');
+    }
     loadData();
   };
 
   const handleUnarchiveGroup = async (id: number) => {
-    await unarchiveGroup(id);
-    showMessage('Group unarchived');
+    try {
+      await unarchiveGroup(id);
+      showMessage('Group unarchived');
+    } catch (e: any) {
+      console.error('Error unarchiving group:', e);
+      showMessage(`Could not unarchive: ${e?.message || 'unknown error'}`, 'error');
+    }
     loadData();
   };
 
@@ -1884,16 +1894,27 @@ function AppContent() {
 
 
   const handleRemoveClosedItem = async (id: string) => {
-    await removeRecentlyClosedItem(id);
-    showMessage('Removed item');
+    try {
+      await removeRecentlyClosedItem(id);
+      showMessage('Removed item');
+    } catch (e: any) {
+      console.error('Error removing closed item:', e);
+      showMessage(`Could not remove the item: ${e?.message || 'unknown error'}`, 'error');
+    }
     loadData();
   };
 
   const handleClearClosedItems = async () => {
     setClearHistoryConfirm(false);
-    await clearRecentlyClosedItems();
-    setRecentlyClosed([]);
-    showMessage('Cleared recently closed history');
+    try {
+      await clearRecentlyClosedItems();
+      setRecentlyClosed([]);
+      showMessage('Cleared recently closed history');
+    } catch (e: any) {
+      console.error('Error clearing closed items:', e);
+      showMessage(`Could not clear the history: ${e?.message || 'unknown error'}`, 'error');
+      loadData();
+    }
   };
 
   const handleReopenClosedItem = async (item: ClosedTabItem) => {
@@ -1913,34 +1934,47 @@ function AppContent() {
   const [importText, setImportText] = useState<string>('');
   const [isImportingText, setIsImportingText] = useState<boolean>(false);
 
+  const buildExport = async (format: 'json' | 'markdown' | 'onetab' | 'html' | 'csv'): Promise<string> => {
+    switch (format) {
+      case 'json': return exportAsJson();
+      case 'markdown': return exportAsMarkdown();
+      case 'onetab': return exportAsPlainText();
+      case 'html': return exportAsHtmlBookmarks();
+      case 'csv': return exportAsCsv();
+    }
+  };
+
   const handleExportFormatted = async (format: 'json' | 'markdown' | 'onetab' | 'html' | 'csv') => {
     let content = '';
     let mimeType = 'text/plain';
     let ext = 'txt';
 
+    try {
+      content = await buildExport(format);
+    } catch (e: any) {
+      console.error('Error building export:', e);
+      showMessage(`Could not export: ${e?.message || 'unknown error'}`, 'error');
+      return;
+    }
+
     switch (format) {
       case 'json':
-        content = await exportAsJson();
         mimeType = 'application/json';
         ext = 'json';
         break;
       case 'markdown':
-        content = await exportAsMarkdown();
         mimeType = 'text/markdown';
         ext = 'md';
         break;
       case 'onetab':
-        content = await exportAsPlainText();
         mimeType = 'text/plain';
         ext = 'txt';
         break;
       case 'html':
-        content = await exportAsHtmlBookmarks();
         mimeType = 'text/html';
         ext = 'html';
         break;
       case 'csv':
-        content = await exportAsCsv();
         mimeType = 'text/csv';
         ext = 'csv';
         break;
@@ -1958,12 +1992,12 @@ function AppContent() {
 
   const handleCopyExportToClipboard = async (format: 'json' | 'markdown' | 'onetab' | 'html' | 'csv') => {
     let content = '';
-    switch (format) {
-      case 'json': content = await exportAsJson(); break;
-      case 'markdown': content = await exportAsMarkdown(); break;
-      case 'onetab': content = await exportAsPlainText(); break;
-      case 'html': content = await exportAsHtmlBookmarks(); break;
-      case 'csv': content = await exportAsCsv(); break;
+    try {
+      content = await buildExport(format);
+    } catch (e: any) {
+      console.error('Error building export:', e);
+      showMessage(`Failed to copy ${format.toUpperCase()} export`, 'error');
+      return;
     }
     const success = await copyToClipboardSafe(content);
     if (success) {
@@ -2350,8 +2384,13 @@ function AppContent() {
         sourceRect={sourceRect}
         onGroupUpdated={loadData}
         onDeleteGroup={async (id) => {
-          await deleteGroupFromAnyList(id);
-          showMessage('Group deleted');
+          try {
+            await deleteGroupFromAnyList(id);
+            showMessage('Group deleted');
+          } catch (e: any) {
+            console.error('Error deleting group:', e);
+            showMessage(`Could not delete: ${e?.message || 'unknown error'}`, 'error');
+          }
           loadData();
         }}
         onArchiveGroup={inspectedGroupIsArchived ? undefined : handleArchiveGroup}
@@ -3093,8 +3132,8 @@ function AppContent() {
                           <Button size="sm" variant="secondary" onClick={() => handleReopenClosedItem(item)} className="btn-spring border border-border/60 font-medium text-xs h-7">
                             Reopen Tab
                           </Button>
-                          <Button size="icon" variant="ghost" onClick={() => handleRemoveClosedItem(item.id)} className="btn-spring h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors">
-                            <Trash2 className="w-3.5 h-3.5" />
+                          <Button size="icon" variant="ghost" onClick={() => handleRemoveClosedItem(item.id)} aria-label={`Remove "${item.title || item.url}" from history`} title="Remove from history" className="btn-spring h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors">
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                           </Button>
                         </div>
                       </Card>

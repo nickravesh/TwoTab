@@ -91,10 +91,8 @@ describe('Tier 1: Section 11 Real-World Clustering Quality & Negative Test Suite
     });
 
     it('3. Unrelated Digikala e-commerce products do not cluster into a false shopping grab-bag', () => {
-      // Only boilerplate ("specs, price and purchase") is shared. Two products
-      // whose titles also share the generic word "مدل" (model) are left out on
-      // purpose: production currently groups those under the name "مدل"
-      // (reported as a production finding, not encoded here).
+      // Only boilerplate ("specs, price and purchase") and the generic word
+      // "مدل" (model) are shared.
       const products = [
         {
           tab: {
@@ -102,6 +100,13 @@ describe('Tier 1: Section 11 Real-World Clustering Quality & Negative Test Suite
             url: 'https://www.digikala.com/product/dkp-101/delonghi-coffee',
           },
           embedding: makeVector(0),
+        },
+        {
+          tab: {
+            title: 'مشخصات، قیمت و خرید ماوس بی سیم باسئوس مدل F01B',
+            url: 'https://www.digikala.com/product/dkp-102/baseus',
+          },
+          embedding: makeVector(3),
         },
         {
           tab: {
