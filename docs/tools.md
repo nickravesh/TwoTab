@@ -24,7 +24,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 - **Feedback.**
   - Bulk actions use the shadcn `<Dialog>` confirmation.
   - Failures are reported with `role="alert"` messages; successes with `role="status"`.
-  - Single-item deletes run immediately, and are snapshot-backed.
+  - Single-item deletes run immediately and show a toast with **Undo** for 10 s (paused while the toast is hovered or focused). Undo (`restoreRemovedTabs`) puts the removed tabs back at their positions, recreates a collection that was pruned, follows a collection into the Archive if it moved there, and keeps every other change made meanwhile. They are also snapshot-backed.
 - **Recovery.** Settings → Rolling Backups keeps the 10 most recent unique snapshots.
 
 ---
@@ -37,14 +37,14 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 
 - **Messages:** the tool sends `start/pause/resume/stopLinkHealthScan`.
 - **Starting a scan:** the background runs a connectivity pre-flight, cancels any previous scan, collects the unique checkable URLs of **active** groups, and starts `HealthScanController({ maxGlobalConcurrency: 6, maxPerDomainConcurrency: 2 })`.
-- **Progress:** broadcast as `linkHealthProgress` / `linkHealthCompleted`, and persisted to `twotab_link_health_scan_state`. Callbacks from a superseded controller are ignored.
+- **Progress:** broadcast as `linkHealthProgress` (the counts plus only the newest result, so each message stays small) and `linkHealthCompleted` (the full results, once), and persisted to `twotab_link_health_scan_state`. Callbacks from a superseded controller are ignored.
 - **Recovery:** on service-worker startup, a stale "scanning" flag is cleared.
 - **No scheduling:** there are no scheduled scans.
 
 ### Per-URL check (`checkSingleUrl`)
 
 1. Sends `HEAD` with `redirect: 'follow'` and an 8 s timeout.
-2. Falls back to `GET` if HEAD returns 405 or 501, or fails with a non-timeout error.
+2. Falls back to `GET` if HEAD returns 405 or 501, or fails for any other reason. A HEAD timeout is retried once with GET (some servers never answer HEAD); only if GET also times out is the link reported as "Connection timed out".
 
 ### Classification
 
@@ -70,7 +70,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 ### Cache
 
 - 7 days in general; 6 hours for `unreachable` and 429 results (`getCacheTtlForResult`).
-- **Re-scan All** clears the cache.
+- **Re-scan All** re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping a re-scan midway loses nothing.
 
 ### Batch actions
 
@@ -162,7 +162,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 |---|---|---|
 | Consolidate | `consolidateDomain(domain, instances, options)` | **Move** or **Copy** the site's tabs into a new or existing collection. Duplicate URLs are added once. If the chosen existing collection was deleted meanwhile, nothing changes |
 | Delete domain | `deleteDomainTabs(instances)` | Removes the site's tabs (verified by URL), after confirmation |
-| Delete one tab | `deleteSingleTabInstance(groupId, index, url)` | Runs immediately |
+| Delete one tab | `deleteSingleTabInstance(groupId, index, url)` | Runs immediately; Undo for 10 s |
 | Auto-Organize | `planAutoOrganize()` + `autoOrganizeLibraryByDomain(options)` | Details below |
 
 **Auto-Organize:**
@@ -195,7 +195,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 | Move to Archive | `archiveStaleGroups` | Moves the groups to the Archive in one write |
 | Bundle Small Groups | `consolidateStaleFragments` | Merges the **selected** groups that have 2 tabs or fewer into one purple `Cold Storage Archive (<Mon YYYY>)` group **in the Archive**. It keeps the newest source date, and de-duplicates by URL (host case-insensitive, path case-sensitive) |
 | Delete | `deleteStaleGroups` | Permanent; snapshot first |
-| Delete one tab | `deleteSingleStaleTab(groupId, index, url)` | Verified by URL |
+| Delete one tab | `deleteSingleStaleTab(groupId, index, url)` | Verified by URL; Undo for 10 s |
 | Export | `exportStaleTabsToMarkdown` | Copies Markdown to the clipboard, falling back to a download. URLs are escaped (`escapeMarkdownUrl`) |
 
 The header badge reads "Snapshot before every change". Tab hostnames come from `getSafeDomain`, so a malformed URL cannot crash the view.

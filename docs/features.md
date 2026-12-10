@@ -248,11 +248,11 @@ The list is capped by **Recently Closed Retention Limit** (default 50).
 
 ## 10. Tools hub
 
-Every mutating action reads fresh data and takes a snapshot first. Details are in [tools.md](tools.md).
+Every mutating action reads fresh data and takes a snapshot first. Removing a single tab in a tool shows a toast with **Undo** for 10 seconds. Details are in [tools.md](tools.md).
 
 | Tool | Summary |
 |---|---|
-| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive group), **Purge**, and a Wayback lookup |
+| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive group), **Purge**, and a Wayback lookup. **Re-scan All** keeps the current results until each link is rechecked |
 | **Duplicates** | Exact, cleaned-URL and same-title matches; keep first / most recent / largest-group copy. **Clean** acts on what is shown; same-title matches are cleaned only on request. Merge overlapping groups (in either direction) |
 | **Domain Sorter** | Groups tabs by website (hosting platforms such as github.io are kept separate). Consolidate (move or copy) and delete. **Auto-Organize** rebuilds the active library by website (names and colors are replaced, ages are kept) |
 | **Stale Tabs** | Collections older than 30 / 90 / 180 / 365 days: archive, bundle the selected small ones into an Archive group, delete, or export as Markdown |

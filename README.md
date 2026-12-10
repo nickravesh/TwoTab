@@ -10,7 +10,7 @@
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
   [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
   [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)
-  [![Tests](https://img.shields.io/badge/tests-1012%20passed-brightgreen.svg)](vitest.config.ts)
+  [![Tests](https://img.shields.io/badge/tests-1044%20passed-brightgreen.svg)](vitest.config.ts)
   [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
   [![Privacy](https://img.shields.io/badge/privacy-local--first-orange.svg)](#-privacy--offline-guarantee)
 
@@ -135,9 +135,10 @@ TwoTab/
 │   ├── lib/                    # Storage engine, tool engines, theme registry
 │   │   └── semantic/           # Normalisation, embeddings, clustering, naming, reorganiser
 │   └── workers/                # Transformers.js embedding worker
-├── tests/                      # Shared helpers, semantic integration suites, opt-in eval
+├── tests/                      # Helpers, setup, semantic integration, Playwright e2e, opt-in eval
 ├── package.json
-├── vitest.config.ts            # Vitest + happy-dom (36 files / 1012 tests)
+├── vitest.config.ts            # Vitest + happy-dom (40 files / 1044 tests)
+├── playwright.config.ts        # Browser tests of the built extension (npm run test:e2e)
 └── wxt.config.ts               # WXT config and Manifest V3 definition
 ```
 
@@ -202,6 +203,10 @@ npm run typecheck
 
 # Test suite with a coverage summary (HTML report in coverage/)
 npm run test:coverage
+
+# Browser tests: build, then load the extension in Playwright's Chromium
+# (first time: npx playwright install chromium)
+npm run test:e2e
 
 # Opt-in real-data evaluation of Intelligent Grouping (needs a local export)
 npm run eval

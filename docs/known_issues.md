@@ -13,19 +13,20 @@
 
 ### Needs verification in a real browser
 
-All fixes below are covered by unit and DOM tests. Some, however, depend on Chrome behaviour that the jsdom/happy-dom test environment cannot reproduce. Check them manually by loading `.output/chrome-mv3` unpacked before releasing:
+All fixes below are covered by unit and DOM tests. Some, however, depend on Chrome behaviour that the jsdom/happy-dom test environment cannot reproduce. `npm run test:e2e` (Playwright, see [development.md](development.md#browser-tests-playwright)) now checks most of them automatically in a real Chromium; the items marked **manual** still need a person. Load `.output/chrome-mv3` unpacked before releasing:
 
 1. **Keyboard commands.**
    - The save commands have no default keys. On a fresh install, `chrome://extensions/shortcuts` should show them as "Not set", and Alt+Shift+W/E/S should reach pages and other extensions.
    - With Settings → Keyboard Shortcuts on and keys chosen, they save; with it off, they do nothing and Settings warns that the keys are still reserved.
    - On an **update** from a version that suggested Alt+Shift+W/E/S, Chrome may keep the old bindings. Settings then shows the reserved-keys warning with a link to clear them.
-   - Check `chrome://extensions/shortcuts` after installing.
-2. **Web Locks across contexts.** `storageQueue` uses `navigator.locks`. Concurrent saves from the popup and from the dashboard should both survive.
+   - *Automated:* a fresh install binds no keys.
+   - **Manual:** choosing keys, the setting on and off, and the update case (Playwright cannot bind keys or simulate an update).
+2. **Web Locks across contexts.** `storageQueue` uses `navigator.locks`. *Automated:* a slow locked write from the dashboard and a background save both survive (the test fails when the lock is not shared).
 3. **ORT loading without `web_accessible_resources`.**
-   - The embedding worker loads `ort/*.mjs|wasm` from its own extension origin, which should not need web-accessible resources.
-   - Run Intelligent Grouping once to confirm.
-4. **`public/theme-init.js` runs before first paint** in the popup and the dashboard: there should be no light flash in a dark theme.
-5. **Favicons from `chrome-extension://<id>/_favicon/`** render in the popup, the dashboard, the Inspector and the Domain Sorter.
+   - *Automated:* the `ort/*.mjs|wasm` files load from the extension origin and the WASM compiles under the extension CSP.
+   - **Manual:** run Intelligent Grouping once (the model download is not automated).
+4. **`public/theme-init.js` runs before first paint** in the popup and the dashboard. *Automated:* the dark theme is set before `<body>` exists.
+5. **Favicons from `chrome-extension://<id>/_favicon/`.** *Automated:* the endpoint serves an image, and saved tabs show loaded favicons in the dashboard. **Manual:** a glance at the popup, the Inspector and the Domain Sorter.
 
 ### Open items
 
@@ -34,12 +35,8 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
 | 2 | 🟡 | **Semantic clustering is O(N³) in the worst case and runs on the dashboard's main thread**, with no cap on tab count | Lance-Williams updates made it roughly 2.4× faster (7.3 s → 3.1 s on a 1,679-tab corpus). Moving clustering to the worker would remove UI jank on very large libraries |
 | 3 | 🟡 | **Naming heuristics are tuned to the author's own export** (brand lists, Persian prefixes, game titles) | Naming quality on other libraries is unvalidated |
-| 4 | 🟡 | **Link Health broadcasts the full results map on every progress tick** (O(n²) messaging), and a HEAD timeout is not retried with GET | Performance only |
-| 5 | 🟡 | **Single-item deletes inside the Tools run without confirmation** | Every one is snapshot-protected (Settings → Rolling Backups) |
-| 6 | 🟡 | **About 65 raw palette classes remain** (blue/purple/orange…), in Link Health, Stale Tabs and Duplicates | The status colours (emerald/amber/rose) were moved to tokens. The rest are category accents and could get their own tokens |
-| 7 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
 
-**Product question:** Link Health "Re-scan All" discards the cached results without asking.
+Items 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed).
 
 ### By design (documented, not bugs)
 
@@ -75,6 +72,7 @@ Commits on `fix/audit-remediation`:
 - test suite `203d137`
 - test docs `40e8e71`
 - test-audit fixes `8b6203a`
+- remaining known issues `73f8695`
 
 ### 🔴 Data integrity
 
@@ -173,6 +171,17 @@ Each fix has a test that fails on the old code.
 |---|---|
 | The save shortcuts (Alt+Shift+W/E/S) were bound on install. They close tabs, so a stray key press could close a window, and Chrome reserved the keys away from websites and other extensions | The commands have no default keys, and a **Keyboard Shortcuts** setting (off by default) gates them in the background. Settings guides the user to choose keys, and warns with a link when keys are still reserved while the setting is off |
 | The Help Center shortcut table showed the default capture keys, not the user's bindings | The cheatsheet shows the live binding, "No key set", or "Off" |
+
+### Remaining issues fixed
+
+| Was | Finding | Fix |
+|---|---|---|
+| Open #7 | Nesting `storageQueue.enqueue()` deadlocked silently: the inner operation waited on the outer one | Browsers have no async-context API, so a nested call cannot be detected reliably in production. Instead the test setup (`tests/setup/storageQueueGuard.ts`) tracks queued work with Node's `AsyncLocalStorage`, and a nested call fails every test that reaches it with `StorageQueueReentrancyError`. In production a watchdog logs an error when one operation holds the queue for more than 30 s, so a hang is visible instead of silent |
+| Open #5 | Single deletes in the Tools ran without confirmation | Each one now shows a toast with **Undo** for 10 s (paused while hovered or focused). Undo puts the exact tabs back where they were (`restoreRemovedTabs`), recreating a pruned collection at its old position, restoring into the Archive if the collection moved there, and keeping any other changes made meanwhile. Snapshots remain as a second line of recovery |
+| Product question | Re-scan All cleared every Link Health result before re-checking | Re-scan All re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping midway loses nothing |
+| Open #4 | Every progress tick broadcast the full results map (O(n²) messaging); a HEAD timeout was not retried | Progress messages carry only the newest result; the full map is sent once on completion. A HEAD timeout is retried once with GET before the link is reported as timed out |
+| Open #6 | About 65 raw palette classes (blue/purple/orange…) in Link Health, Stale Tabs and Duplicates | Replaced by the `info` token and two new category tokens, `archive` and `highlight`, defined for every theme. `src/assets/designTokens.test.ts` fails on any new raw palette class and checks that every theme defines every status and category token |
+| Manual browser checklist | Chrome-only behaviour was verified by hand | Playwright tests (`npm run test:e2e`) load the built extension in Chromium and check the shortcut bindings, cross-context locking, the pre-paint theme, favicons and the ORT files |
 
 ### 🟡 Accessibility, polish, maintenance
 

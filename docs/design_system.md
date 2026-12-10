@@ -146,7 +146,10 @@ Supporting CSS lives at the end of `tailwind.css`:
 | Surfaces | `background`, `card`, `popover`, `muted`, `secondary`, `accent` (each with `-foreground`) |
 | Actions | `primary`, `destructive` (with `-foreground`) |
 | Status (beyond stock shadcn) | `success`, `warning`, `info` (with `-foreground`) |
+| Tool categories | `archive` (orange: archiving in Stale Tabs), `highlight` (violet: secondary emphasis such as small collections, "Largest Group" and unreachable links) (with `-foreground`) |
 | Lines and focus | `border`, `input`, `ring` |
+
+Raw Tailwind palette classes (`text-blue-400`, `bg-orange-600`…) are not used: they ignore the theme and need `dark:` twins. `src/assets/designTokens.test.ts` fails on any new one, and checks that every theme defines every status and category token. If a colour has no token yet, add one to every theme block and to `tailwind.config.js`.
 
 **Theme selectors in `tailwind.css`**
 

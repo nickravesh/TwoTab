@@ -1,6 +1,6 @@
 # Development, Testing & Release
 
-> Describes the `fix/audit-remediation` branch. On 2026-12-10, `npm test` passed with 36 test files and 1012 tests, line coverage was about 91%, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
+> Describes the `fix/audit-remediation` branch. On 2026-12-10, `npm test` passed with 40 test files and 1044 tests, line coverage was about 91%, `npm run test:e2e` passed 7 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
 
 ---
 
@@ -32,6 +32,7 @@ npm install          # postinstall runs `wxt prepare` (generates .wxt/ types)
 | `npm run build` | `tsc --noEmit && wxt build` | Type-check, then produce `.output/chrome-mv3/` |
 | `npm run zip` | `wxt zip` | Package `.output/twotab-<version>-chrome.zip` |
 | `npm test` | `tsc --noEmit && vitest run` | Type-check (including `tests/`) plus the full test suite |
+| `npm run test:e2e` | `wxt build && playwright test` | Build, then run the browser tests in Chromium (see below). Not part of `npm test` |
 | `npm run test:coverage` | `vitest run --coverage` | Test suite with a V8 coverage summary (HTML report in `coverage/`) |
 | `npm run eval` | `TWOTAB_EVAL=1 vitest run` | Real-data semantic evaluation only (see below). Never part of `npm test` |
 | `npm run typecheck` / `npm run compile` | `tsc --noEmit` | Type-check only (the two scripts are identical) |
@@ -65,6 +66,9 @@ WXT, Vite and esbuild strip types without checking them. The project's quality r
 | `tests/integration/semantic/` | Production `clusterTabs` and naming on synthetic corpora, plus privacy and UX guards |
 | `tests/eval/` | Real-data evaluation. Excluded from `npm test`; run with `npm run eval` |
 | `tests/helpers/` | Shared test code: `chromeMock.ts`, `vectors.ts`, `fixtures.ts` |
+| `tests/setup/` | Vitest setup: `storageQueueGuard.ts` makes a nested `storageQueue.enqueue()` fail the test |
+| `src/assets/designTokens.test.ts` | Fails on raw Tailwind palette classes; checks every theme defines every token |
+| `tests/e2e/*.e2e.ts` | Playwright browser tests of the built extension. Run with `npm run test:e2e` |
 
 **Shared Chrome mock.** `tests/helpers/chromeMock.ts` installs an in-memory `chrome` global with `installChromeMock({ local, session })`. It behaves like Chrome where tests depend on it:
 - Storage values are deep-cloned on every read and write, so code that mutates a fetched object without saving it is caught.
@@ -93,6 +97,21 @@ npx vitest run --sequence.shuffle               # check for order-dependent test
 ```
 
 `vitest.config.ts` resolves the `@`/`~` aliases with `fileURLToPath(new URL('./src', import.meta.url))`.
+
+### Browser tests (Playwright)
+
+Some behaviour exists only in a real Chrome: shortcut bindings, Web Locks shared between the service worker and pages, the pre-paint theme script, the `_favicon` endpoint and the extension CSP. `tests/e2e/` checks these against the built extension.
+
+```bash
+npx playwright install chromium      # once: downloads Playwright's Chromium
+npm run test:e2e                     # builds .output/chrome-mv3, then runs the tests
+npx playwright test                  # re-run against the existing build
+```
+
+- `tests/e2e/fixtures.ts` launches Chromium with a fresh temporary profile per test and loads `.output/chrome-mv3` with `--load-extension`. Extensions need the full Chromium build (`channel: 'chromium'`), which also runs headless.
+- Web pages the tests open use `https://e2e.twotab.test`, answered locally by a route handler, so the tests need no network.
+- Files are named `*.e2e.ts` so Vitest never picks them up. Failures keep a trace in `test-results/` (gitignored).
+- Playwright's key presses bypass Chrome's shortcut handling, so the shortcut test checks the live bindings with `chrome.commands.getAll()` instead.
 
 ### Real-world semantic evaluation
 
@@ -189,11 +208,12 @@ Because `AGENTS.md` is untracked, contributors who clone the repo do not get it.
 - **Storage.** All storage access goes through `src/lib/storage.ts`. Writes are serialised across popup, dashboard and service worker by `storageQueue` (Web Locks; see [architecture.md](architecture.md#61-storagequeue-cross-context-write-lock)).
   - For bulk changes use `updateLibrary(transform, { snapshot: true })`. It reads the current lists inside the lock, so never build a write from a UI copy.
   - To remove tabs the UI saw, use `removeTabsByRef()`, which verifies each tab by URL.
-  - Never call `storageQueue.enqueue()` from inside a queued operation.
+  - Never call `storageQueue.enqueue()` from inside a queued operation. Tests fail if you do (`StorageQueueReentrancyError`).
+  - To make a single removal undoable, keep the `undo` record from `removeTabsByRef()` and pass it to `restoreRemovedTabs()`. The Tools show it with the shared `useToolToast()` / `<ToolToast>`.
 - **Write helper.** Use `safeStorageSet`, not raw `chrome.storage.local.set`, so write failures reject.
 - **Snapshots.** Bulk or destructive mutations must snapshot first (`updateLibrary`'s `snapshot` option does it in the same locked operation).
 - **Group ids.** Use `generateUniqueGroupId()` or `appendTabGroup()`; never assume `Date.now()` is unique.
-- **Colors.** Group tag colors come from `src/lib/colors.ts`; status colors use the `success` / `warning` / `destructive` tokens.
+- **Colors.** Group tag colors come from `src/lib/colors.ts`; status colors use the `success` / `warning` / `info` / `destructive` tokens; tool category accents use `archive` / `highlight`.
 - **Favicons.** Use `getFaviconUrl()` (Chrome's local endpoint), never a third-party service.
 - **Shortcut hints.** Read them from `useCommandShortcuts()`; never hard-code key hints.
 - **Styling.** Use semantic tokens (`bg-card`, `text-muted-foreground`, `text-destructive`, …) rather than raw palette classes. Use `cva` for variants.

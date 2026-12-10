@@ -237,13 +237,19 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 
 > Never call `enqueue()` from inside a queued operation: it would wait on itself. Inside queued work, use the `*Unlocked` helpers or `updateLibrary()`.
 
+**Guards against a nested call.** Browsers have no async-context API, so production code cannot tell a nested call from a concurrent one. Two guards cover it instead:
+
+- **In tests**, `tests/setup/storageQueueGuard.ts` installs a context tracker (`setStorageQueueContextTracker`) built on Node's `AsyncLocalStorage`. A nested `enqueue()` rejects with `StorageQueueReentrancyError`, so any test that reaches one fails.
+- **In production**, a watchdog logs an error when one operation has held the queue for more than 30 s (`STORAGE_QUEUE_WATCHDOG_MS`), so a hang shows up in the console instead of passing silently.
+
 ### 6.2 Primitives
 
 | Primitive | Purpose |
 |---|---|
 | `safeStorageSet(data)` | `chrome.storage.local.set` that rejects on `runtime.lastError` |
 | `updateLibrary(transform, { snapshot })` | **The bulk-mutation primitive.** Inside the lock it reads the current active and archived lists, runs `transform`, optionally writes a rolling snapshot, and writes the changed lists in one `set`. If `transform` returns `null`, nothing is written. Used by all four tools and by the semantic reorganiser |
-| `removeTabsByRef(groups, refs)` | Pure helper. Removes the referenced tabs, verifying each one by URL (the index is a hint), skips references that no longer match, and prunes empty groups |
+| `removeTabsByRef(groups, refs)` | Pure helper. Removes the referenced tabs, verifying each one by URL (the index is a hint), skips references that no longer match, and prunes empty groups. Also returns an `undo` record: each affected group's metadata and position, and each removed tab with its index |
+| `restoreRemovedTabs(undo)` | Targeted undo for `removeTabsByRef`. Inside the lock it puts each tab back at its index (or at the end if the group is now shorter), recreates a pruned group at its old position, restores into the Archive if the group moved there, and leaves every other change untouched |
 | `mutateGroupById(id, fn)` (internal) | Finds a group in **either** list and updates it. Used by rename, colour, tab delete, reorder, add, batch delete and `setGroupTabs` (undo) |
 | `updateGroups(transform)` | Atomic read-modify-write of the active list |
 | `appendTabGroup` / `generateUniqueGroupId` | Collision-free group ids |
