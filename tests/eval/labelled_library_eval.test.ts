@@ -100,6 +100,51 @@ export function scoreResult(tabs: LabelledTab[], result: ClusteringResult): Scor
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 
+/**
+ * Words a good name for each labelled topic contains (whole words, any case).
+ * Written for this sample library; a name made of a site name ("Google",
+ * "Typescriptlang") matches none of them.
+ */
+const NAME_WORDS: Record<string, string[]> = {
+  python: ['python', 'programming'],
+  cooking: ['recipe', 'recipes', 'cooking', 'food', 'baking', 'bread', 'vegetarian', 'pasta', 'curry'],
+  japan_trip: ['japan', 'tokyo', 'kyoto', 'travel', 'japanese'],
+  investing: ['investing', 'fund', 'funds', 'finance', 'money', 'stock', 'saving', 'budget'],
+  running: ['running', 'marathon', 'fitness', 'training', 'run'],
+  ml_papers: ['language models', 'machine learning', 'ai', 'artificial intelligence', 'research papers', 'deep learning', 'neural'],
+  renovation: ['home improvement', 'diy', 'floor', 'flooring', 'renovation', 'tile', 'paint', 'bathroom'],
+  gardening: ['garden', 'gardening', 'plants', 'vegetable', 'grow', 'house plants'],
+  piano: ['piano', 'music'],
+  photography: ['photography', 'photo', 'camera', 'cameras', 'lens', 'lenses'],
+  frontend: ['css', 'react', 'typescript', 'javascript', 'frontend', 'web development', 'html'],
+  kubernetes: ['kubernetes', 'devops', 'docker'],
+  astronomy: ['astronomy', 'space', 'telescope', 'stars', 'star'],
+  boardgames: ['board game', 'board games', 'games'],
+  career: ['interview', 'interviews', 'career', 'job', 'resume', 'resumes'],
+  spanish: ['spanish', 'language learning'],
+};
+
+/** Share of topics (by majority label, noise excluded) with a fitting name. */
+export function scoreNames(tabs: LabelledTab[], result: ClusteringResult): { score: number; misses: string[] } {
+  const labelOf = new Map<string, string>();
+  for (const t of tabs) labelOf.set(`${t.url}\u0000${t.title}`, t.topic ?? NOISE);
+  let judged = 0;
+  const misses: string[] = [];
+  for (const c of result.clusters) {
+    const counts = new Map<string, number>();
+    for (const tab of c.tabs) {
+      const l = labelOf.get(`${tab.url}\u0000${tab.title}`) ?? NOISE;
+      counts.set(l, (counts.get(l) ?? 0) + 1);
+    }
+    const [majority] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (majority === NOISE) continue;
+    judged++;
+    const name = ` ${c.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+    if (!NAME_WORDS[majority].some((w) => name.includes(` ${w} `))) misses.push(`${c.name} (${majority})`);
+  }
+  return { score: judged ? 1 - misses.length / judged : 1, misses };
+}
+
 describe('Labelled sample library evaluation', () => {
   it('groups the sample library into topics with high precision', async () => {
     const lib = JSON.parse(fs.readFileSync(path.resolve('tests/eval/fixtures/labelled_library.json'), 'utf-8'));
@@ -134,6 +179,7 @@ describe('Labelled sample library evaluation', () => {
     // 2. Scores at each granularity.
     console.log('\nLevel     | Topics | Precision | Coverage | Completeness | Noise placed | Suggested | Suggestion accuracy');
     const report: Record<string, Scores> = {};
+    let nameScore = 0;
     for (const level of GRANULARITY_LEVELS) {
       const start = Date.now();
       const result = clusterTabs(items, { similarityThreshold: level.threshold });
@@ -145,6 +191,9 @@ describe('Labelled sample library evaluation', () => {
       if (level.threshold === DEFAULT_SIMILARITY_THRESHOLD) {
         console.log('\nBalanced topics:');
         for (const c of result.clusters) console.log(`  - [${c.tabs.length}] ${c.name}`);
+        const names = scoreNames(tabs, result);
+        nameScore = names.score;
+        console.log(`\nFitting names: ${pct(names.score)}; misses: ${names.misses.join(', ') || 'none'}`);
       }
     }
 
@@ -162,7 +211,7 @@ describe('Labelled sample library evaluation', () => {
 
     const outDir = path.resolve('eval_results');
     fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, 'labelled_library.json'), JSON.stringify({ report, small }, null, 2));
+    fs.writeFileSync(path.join(outDir, 'labelled_library.json'), JSON.stringify({ report, nameScore, small }, null, 2));
 
     // Quality bars at the default (Balanced) level.
     const balanced = report.balanced;
@@ -170,5 +219,6 @@ describe('Labelled sample library evaluation', () => {
     expect(balanced.coverage).toBeGreaterThanOrEqual(0.65);
     expect(balanced.noisePlaced).toBeLessThanOrEqual(0.25);
     expect(balanced.suggestionAccuracy).toBeGreaterThanOrEqual(0.7);
+    expect(nameScore, 'share of topics with a fitting name').toBeGreaterThanOrEqual(0.85);
   }, 600_000);
 });

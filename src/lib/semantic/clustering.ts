@@ -45,7 +45,8 @@ import {
 import { computeCosineSimilarity, l2Normalize } from './similarity';
 import { normalizeTab } from './normalization';
 import { generateGroupName } from './naming';
-import { extractTabTerms, nameTopicsByKeywords } from './topicNaming';
+import { extractTabTerms, keywordNames as nameByKeywords } from './topicNaming';
+import { chooseTopicNames, nearestTopicLabels, uniqueTopicNames } from './topicLabelMatch';
 import { REFERENCE_MEAN_LATIN, REFERENCE_MEAN_ARABIC } from './referenceVectors';
 
 /**
@@ -546,11 +547,17 @@ export function clusterTabs(
     }).filter((g) => g.length >= minSize);
     const keywordNames =
       groups.length > 0
-        ? nameTopicsByKeywords(
+        ? nameByKeywords(
             distinct.map((d) => extractTabTerms(d.meta.cleanTitle || d.tab.title || '', d.meta.domain)),
             groups
           )
         : [];
+    const centredCentroids = groups.map((members) => computeClusterCentroid(members.map((i) => centred[i])));
+    const chosenNames = chooseTopicNames(
+      keywordNames,
+      // Only each topic's closest general topic: the next ones are often wrong.
+      centredCentroids.map((c) => nearestTopicLabels(c, 1))
+    );
 
     interface Topic {
       members: number[];
@@ -569,15 +576,15 @@ export function clusterTabs(
         for (const pos of copyPositions.get(d)!) placed.add(pos);
       }
       const centroid = computeClusterCentroid(embeddings);
-      // 6. Naming. The phrase-based namer is slow on large groups, so it only
-      // runs when no keyword is shared widely enough.
+      // 6. Naming: shared keywords, or the closest general topic name. The
+      // phrase-based namer is slow on large groups, so it only runs when
+      // neither fits.
       const name =
-        keywordNames[g] ??
-        generateGroupName(tabs, metas, { clusterCentroid: centroid, tabEmbeddings: embeddings }).name;
+        chosenNames[g] ?? generateGroupName(tabs, metas, { clusterCentroid: centroid, tabEmbeddings: embeddings }).name;
       const metrics = computePurityMetrics(embeddings, centroid, tabs);
       return {
         members,
-        centredCentroid: computeClusterCentroid(members.map((i) => centred[i])),
+        centredCentroid: centredCentroids[g],
         cluster: {
           id: '',
           name,
@@ -595,7 +602,9 @@ export function clusterTabs(
         b.cluster.tabs.length - a.cluster.tabs.length ||
         distinct[a.members[0]].originalIndex - distinct[b.members[0]].originalIndex
     );
+    const names = uniqueTopicNames(topics.map((t) => t.cluster.name));
     topics.forEach((t, rank) => {
+      t.cluster.name = names[rank];
       t.cluster.id = `semantic-group-${rank + 1}-${distinct[t.members[0]].originalIndex}`;
       t.cluster.color = topicColor(t.members.map((i) => distinct[i].meta.domain), rank);
       clusters.push(t.cluster);

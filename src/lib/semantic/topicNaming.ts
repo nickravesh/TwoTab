@@ -26,8 +26,11 @@ const STOPWORDS = new Set(
     'guide guides review reviews tutorial tutorials step tips explained introduction complete beginner beginners ' +
     'ultimate simple easy part full video videos watch search result results google bing youtube reddit github ' +
     'release releases download downloads com www http https org net html amp untitled login sign app apps ' +
-    // Spanish, German, French
+    // Spanish, German, French: function words and generic how-to words
     'de la el los las y en para con por un una del al le les des et du der die das und mit für zu ein eine im am wie ' +
+    'cómo como qué que paso gratis mejor mejores sobre más ' +
+    'richtig man was ist sind nicht auch oder aber tipps anleitung einfach ' +
+    'comment pour avec dans sur une gratuit meilleur ' +
     // Persian: conjunctions and generic shop / site words
     'و در به از که این با را برای تا یا آن یک های ها می هم بر ' +
     'دانلود خرید قیمت آموزش رایگان بهترین سایت جستجو جستجوی مدل اینچی فروشگاه صفحه اصلی مناسب اصل ' +
@@ -38,7 +41,7 @@ const STOPWORDS = new Set(
 const PERSIAN = /[؀-ۿ]/;
 const WORD = /[A-Za-zÀ-ɏ][A-Za-z0-9À-ɏ+#'-]*|[؀-ۿ‌]+/g;
 
-function stem(word: string): string {
+export function stem(word: string): string {
   if (PERSIAN.test(word) || word.length <= 4) return word;
   if (word.endsWith('ies') && word.length - 3 >= 4) return `${word.slice(0, -3)}y`;
   if (word.endsWith('ing') && word.length - 3 >= 4) return word.slice(0, -3);
@@ -95,11 +98,22 @@ function display(spellings: Map<string, number>): string {
     .join(' ');
 }
 
+/** A keyword name, and the share of the topic's tabs that use its main term. */
+export interface KeywordName {
+  name: string;
+  share: number;
+}
+
 /**
  * Names each topic (a list of indices into `tabs`) after its most distinctive
  * keywords among all of `tabs`. Null when none is shared widely enough.
  */
 export function nameTopicsByKeywords(tabs: TabTerms[], topics: number[][]): Array<string | null> {
+  return keywordNames(tabs, topics).map((k) => k?.name ?? null);
+}
+
+/** As nameTopicsByKeywords, with how widely each name is shared. */
+export function keywordNames(tabs: TabTerms[], topics: number[][]): Array<KeywordName | null> {
   const n = tabs.length;
   const df = new Map<string, number>();
   for (const terms of tabs) for (const key of terms.keys()) df.set(key, (df.get(key) ?? 0) + 1);
@@ -143,6 +157,9 @@ export function nameTopicsByKeywords(tabs: TabTerms[], topics: number[][]): Arra
       .find((k) => !labelWords.includes(k) && shared(k, 0.3) && score(k) >= 0.6 * score(first));
 
     const name = display(spellings.get(label)!);
-    return second ? `${name} & ${display(spellings.get(second)!)}` : name;
+    return {
+      name: second ? `${name} & ${display(spellings.get(second)!)}` : name,
+      share: (topicDf.get(label) ?? 0) / size,
+    };
   });
 }
