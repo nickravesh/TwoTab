@@ -2,7 +2,7 @@
 // TwoTab Intelligent Tab Grouping — First-Use Consent Dialog
 // =============================================================================
 // Features:
-// 1. Transparent disclosure of ~90 MB one-time model download
+// 1. Transparent disclosure of the one-time model download (~23 MB)
 // 2. Privacy: inference is on-device; the only request is the model download
 //    from huggingface.co (no tab data is sent); works offline afterwards
 // 3. Clear user opt-in before acquiring model weights
@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Sparkles, ShieldCheck, Download, HardDrive, Wifi } from 'lucide-react';
+import { MODEL_DOWNLOAD_SIZE_LABEL } from '@/lib/semantic/constants';
 
 interface ConsentDialogProps {
   open: boolean;
@@ -52,9 +53,9 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
           <div className="flex items-start gap-3 p-3 rounded-xl bg-muted/40 border border-border/60">
             <HardDrive className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
-              <span className="font-semibold text-foreground text-xs">~90 MB One-Time Download</span>
+              <span className="font-semibold text-foreground text-xs">{MODEL_DOWNLOAD_SIZE_LABEL} One-Time Download</span>
               <p className="text-muted-foreground text-[11px] leading-normal">
-                Downloads the official FP32 ONNX model (<code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[10px] border border-border/60">Xenova/all-MiniLM-L6-v2</code>) from <strong>huggingface.co</strong> into your browser&apos;s local cache. You can remove it later in Settings.
+                Downloads the compact (8-bit) ONNX model (<code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[10px] border border-border/60">Xenova/all-MiniLM-L6-v2</code>) from <strong>huggingface.co</strong> into your browser&apos;s local cache. You can remove it later in Settings.
               </p>
             </div>
           </div>

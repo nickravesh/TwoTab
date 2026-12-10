@@ -25,7 +25,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       );
 
       expect(screen.getByText('Enable Intelligent Tab Grouping')).toBeDefined();
-      expect(screen.getByText(/~90 MB One-Time Download/i)).toBeDefined();
+      expect(screen.getByText(/~23 MB One-Time Download/i)).toBeDefined();
       expect(screen.getByText(/100% Local & Private/i)).toBeDefined();
       expect(screen.getByText(/Works Offline/i)).toBeDefined();
 
@@ -257,8 +257,8 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       expect(screen.getByText('Django & Python Web Development')).toBeDefined();
       expect(screen.getByText('PostgreSQL Database Optimization')).toBeDefined();
       expect(screen.getByText('Django Authentication')).toBeDefined();
-      expect(screen.getByText(/Ungrouped Tabs \(\d+ tabs?\)/i)).toBeDefined();
-      expect(screen.getByText(/Saved together in a grey "Ungrouped Tabs" group/i)).toBeDefined();
+      expect(screen.getByText(/Not grouped \(\d+ tabs?\)/i)).toBeDefined();
+      expect(screen.getByText(/These stay in the collections they are in now/i)).toBeDefined();
     });
 
     it('allows in-place renaming of a proposed cluster group', async () => {
@@ -297,9 +297,9 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         expect(handleApply).toHaveBeenCalledWith(
           expect.arrayContaining([
             expect.objectContaining({ name: 'Custom Python Backend Suite' }),
-          ]),
-          mockUngrouped
+          ])
         );
+        expect(handleApply.mock.calls[0]).toHaveLength(1);
       });
     });
 
@@ -330,9 +330,9 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         expect(handleApply).toHaveBeenCalledWith(
           expect.arrayContaining([
             expect.objectContaining({ name: 'Flushed Without Enter' }),
-          ]),
-          mockUngrouped
+          ])
         );
+        expect(handleApply.mock.calls[0]).toHaveLength(1);
       });
     });
 
@@ -434,7 +434,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText('Ungrouped Tabs (1 tab)')).toBeDefined();
+      expect(screen.getByText('Not grouped (1 tab)')).toBeDefined();
 
       // Exclude "Django Authentication" (first tab of cluster-1)
       fireEvent.click(screen.getAllByTitle('Exclude from group')[0]);
@@ -442,7 +442,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       // Only one tab would remain, so the whole cluster dissolves: both its
       // tabs join the single pre-existing ungrouped tab.
       expect(screen.queryByText('Django & Python Web Development')).toBeNull();
-      expect(screen.getByText('Ungrouped Tabs (3 tabs)')).toBeDefined();
+      expect(screen.getByText('Not grouped (3 tabs)')).toBeDefined();
       expect(screen.getByText('PostgreSQL Database Optimization')).toBeDefined();
       expect(screen.getByRole('button', { name: 'Apply Grouping (1 group)' })).toBeDefined();
     });
@@ -476,7 +476,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       fireEvent.click(screen.getAllByTitle('Exclude from group')[1]);
 
       expect(screen.getByText('2 tabs included')).toBeDefined();
-      expect(screen.getByText('Ungrouped Tabs (2 tabs)')).toBeDefined();
+      expect(screen.getByText('Not grouped (2 tabs)')).toBeDefined();
       // The excluded tab now has a "Move to" control, i.e. it lives in the ungrouped shelf.
       const excludedRow = screen.getByText('Python Library').parentElement!.parentElement!;
       expect(within(excludedRow).getByRole('button', { name: /Move to/i })).toBeDefined();
@@ -486,10 +486,13 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (1 group)' }));
       await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
 
-      const [appliedClusters, appliedUngrouped] = handleApply.mock.calls[0];
+      // Only the groups are sent: the excluded tab is simply not in any of
+      // them, so it stays in its current collection.
+      const [appliedClusters] = handleApply.mock.calls[0];
+      expect(handleApply.mock.calls[0]).toHaveLength(1);
       expect(appliedClusters).toHaveLength(1);
       expect(appliedClusters[0].tabs.map((t: Tab) => t.title)).toEqual(['Python Tutorial', 'Python Glossary']);
-      expect(appliedUngrouped.map((t: Tab) => t.title)).toEqual(['Radiohead Spotify', 'Python Library']);
+      expect(screen.getByText('Not grouped (2 tabs)')).toBeDefined();
     });
 
     describe('granularity presets', () => {
@@ -532,7 +535,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         expect(screen.queryByText('Django & Python Web Development')).toBeNull();
         expect(screen.getByText('No confident groups found')).toBeDefined();
         expect(screen.getByText('Found 0 semantic groups across 4 tabs')).toBeDefined();
-        expect(screen.getByText('Ungrouped Tabs (4 tabs)')).toBeDefined();
+        expect(screen.getByText('Not grouped (4 tabs)')).toBeDefined();
 
         fireEvent.click(screen.getByRole('button', { name: 'Broad Themes' }));
 
@@ -540,7 +543,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         expect(screen.getByText('Found 2 semantic groups across 4 tabs')).toBeDefined();
         expect(screen.queryByText('No confident groups found')).toBeNull();
         expect(screen.getAllByText('2 tabs included')).toHaveLength(2);
-        expect(screen.queryByText(/^Ungrouped Tabs/)).toBeNull();
+        expect(screen.queryByText(/^Not grouped/)).toBeNull();
         expect(screen.getByText('Kubernetes pod scheduling guide')).toBeDefined();
         expect(screen.getByText('Sourdough bread hydration ratios')).toBeDefined();
       });
@@ -847,7 +850,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       // Web Frameworks should no longer be a cluster
       expect(screen.queryByText('Web Frameworks')).toBeNull();
       // All its tabs are now in Ungrouped
-      expect(screen.getByText(/Ungrouped Tabs \(3 tabs\)/i)).toBeDefined();
+      expect(screen.getByText(/Not grouped \(3 tabs\)/i)).toBeDefined();
     });
 
     it('allows moving an ungrouped tab into an existing group', async () => {
@@ -870,17 +873,16 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Web Frameworks' }));
 
       await waitFor(() => expect(screen.getByText('3 tabs included')).toBeDefined());
-      expect(screen.queryByText(/^Ungrouped Tabs/)).toBeNull();
+      expect(screen.queryByText(/^Not grouped/)).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (1 group)' }));
       await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
-      const [appliedClusters, appliedUngrouped] = handleApply.mock.calls[0];
+      const [appliedClusters] = handleApply.mock.calls[0];
       expect(appliedClusters[0].tabs.map((t: Tab) => t.title)).toEqual([
         'React Documentation',
         'Next.js Framework',
         'Vue.js Progressive Framework',
       ]);
-      expect(appliedUngrouped).toEqual([]);
     });
   });
 });

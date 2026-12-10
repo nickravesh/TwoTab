@@ -23,6 +23,12 @@ import { safeStorageSet } from '../storage';
 export const SCAN_CACHE_STORAGE_KEY = 'twotab_semantic_scan_cache';
 export const SCAN_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
+/**
+ * Bumped whenever stored embeddings stop being comparable with new ones.
+ * 2: the model switched to 8-bit quantised weights.
+ */
+export const SCAN_CACHE_VERSION = 2;
+
 export interface SerializedScanItem {
   tab: Tab;
   embedding: number[];
@@ -87,7 +93,7 @@ export async function getCachedSemanticScan(
     const data = await chrome.storage.local.get(SCAN_CACHE_STORAGE_KEY);
     const cached = data[SCAN_CACHE_STORAGE_KEY] as CachedSemanticScan | undefined;
 
-    if (!cached || typeof cached.timestamp !== 'number' || cached.version !== 1) {
+    if (!cached || typeof cached.timestamp !== 'number' || cached.version !== SCAN_CACHE_VERSION) {
       return null;
     }
 
@@ -141,7 +147,7 @@ export async function saveSemanticScanCache(params: {
     }));
 
     const cachePayload: CachedSemanticScan = {
-      version: 1,
+      version: SCAN_CACHE_VERSION,
       timestamp: Date.now(),
       tabsFingerprint: fingerprint,
       clusters,

@@ -274,11 +274,12 @@ Every mutating action reads fresh data and takes a snapshot first. Removing a si
 
 ## 12. Intelligent Grouping (local AI)
 
-**Group Intelligently** reorganises **all active groups** by topic:
+**Group Intelligently** groups related tabs by topic, in the collections you choose:
 
-1. **First use:** a consent dialog explains the ~90 MB download of `Xenova/all-MiniLM-L6-v2` from huggingface.co.
-2. **Analysis:** tabs are embedded on your device in a Web Worker and clustered. Tab data never leaves the device. A run that stops responding fails after 2 minutes instead of hanging.
-3. **Preview:**
+1. **Choose collections:** unnamed collections (saved windows and imports) are selected; collections you named are left alone unless you select them.
+2. **First use:** a consent dialog explains the ~23 MB download of `Xenova/all-MiniLM-L6-v2` from huggingface.co.
+3. **Analysis:** tabs are embedded on your device in a Web Worker and clustered. Tab data never leaves the device. A run that stops responding fails after 2 minutes instead of hanging.
+4. **Preview:**
    - rename or recolor groups;
    - exclude tabs;
    - dissolve groups;
@@ -286,8 +287,8 @@ Every mutating action reads fresh data and takes a snapshot first. Removing a si
    - change granularity;
    - re-scan.
 
-   Ungrouped tabs become an `Ungrouped Tabs` group.
-4. **Apply:** a snapshot is taken first. If your tabs changed since the scan, nothing is changed and you are offered a re-scan. After applying, a toast offers **Undo**.
+   Tabs that fit no group stay in the collections they are in now.
+5. **Apply:** a snapshot is taken first. New groups keep the date of the collections their tabs came from. If your tabs changed since the scan, nothing is changed and you are offered a re-scan. After applying, a toast offers **Undo**.
 
 Results are cached on this device for 24 h. You can remove the model in Settings. Full details are in [semantic_grouping.md](semantic_grouping.md).
 

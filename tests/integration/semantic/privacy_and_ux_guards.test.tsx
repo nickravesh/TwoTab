@@ -42,9 +42,9 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
   });
 
   describe('Feature 17: First-Use Consent Modal (R6)', () => {
-    it('17.1 discloses the ~90 MB download, the model and where it comes from', () => {
+    it('17.1 discloses the ~23 MB download, the model and where it comes from', () => {
       render(<ConsentDialog open onOpenChange={() => {}} onConfirm={() => {}} />);
-      expect(screen.getByText(/~90 MB One-Time Download/i)).toBeDefined();
+      expect(screen.getByText(/~23 MB One-Time Download/i)).toBeDefined();
       expect(screen.getByText('Xenova/all-MiniLM-L6-v2')).toBeDefined();
       expect(screen.getByText('huggingface.co')).toBeDefined();
     });

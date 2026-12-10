@@ -21,8 +21,13 @@ import type {
   IEmbeddingProvider,
 } from './types';
 
-export const MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
+import { MODEL_ID, MODEL_WEIGHTS_FILE, LEGACY_MODEL_WEIGHTS_FILE } from './constants';
+
+export { MODEL_ID };
 const MODEL_CACHE_MARKER = 'all-MiniLM-L6-v2';
+/** True when `url` is the `file` (e.g. "onnx/model.onnx") of this model. */
+const isWeightsUrl = (url: string, file: string) =>
+  url.includes(MODEL_CACHE_MARKER) && url.split('?')[0].endsWith(`/${file}`);
 
 /** A worker that sends no message for this long is treated as hung. */
 export const WORKER_INACTIVITY_TIMEOUT_MS = 120_000;
@@ -41,11 +46,13 @@ function isModelCacheName(name: string): boolean {
 }
 
 /**
- * True only when the model WEIGHTS (an .onnx file of this model) are in
+ * True only when the weights the extension uses (`MODEL_WEIGHTS_FILE`) are in
  * CacheStorage. Config or tokenizer files alone (e.g. from an interrupted
- * first download) do not count, so consent is asked again in that case.
+ * first download) do not count, and neither do the fp32 weights of earlier
+ * versions: using the model would download new weights, so consent is asked
+ * again in those cases.
  */
-export async function checkBrowserModelCache(modelName = MODEL_CACHE_MARKER): Promise<boolean> {
+export async function checkBrowserModelCache(weightsFile = MODEL_WEIGHTS_FILE): Promise<boolean> {
   if (typeof caches === 'undefined') {
     return false;
   }
@@ -55,7 +62,7 @@ export async function checkBrowserModelCache(modelName = MODEL_CACHE_MARKER): Pr
       if (!isModelCacheName(key)) continue;
       const cache = await caches.open(key);
       const reqs = await cache.keys();
-      if (reqs.some((req) => req.url.includes(modelName) && /\.onnx(\?|$)/.test(req.url))) {
+      if (reqs.some((req) => isWeightsUrl(req.url, weightsFile))) {
         return true;
       }
     }
@@ -79,6 +86,27 @@ export async function deleteCachedModel(modelName = MODEL_CACHE_MARKER): Promise
     for (const req of await cache.keys()) {
       if (req.url.includes(modelName) && (await cache.delete(req))) removed++;
     }
+  }
+  return removed;
+}
+
+/**
+ * Removes the fp32 weights (~90 MB) that earlier versions downloaded, once the
+ * quantised model is in use. Returns the number of removed entries.
+ */
+export async function deleteLegacyModelWeights(): Promise<number> {
+  if (typeof caches === 'undefined') return 0;
+  let removed = 0;
+  try {
+    for (const key of await caches.keys()) {
+      if (!isModelCacheName(key)) continue;
+      const cache = await caches.open(key);
+      for (const req of await cache.keys()) {
+        if (isWeightsUrl(req.url, LEGACY_MODEL_WEIGHTS_FILE) && (await cache.delete(req))) removed++;
+      }
+    }
+  } catch (err) {
+    console.warn('[TwoTab AI] Could not remove the old model weights:', err);
   }
   return removed;
 }
@@ -120,7 +148,7 @@ export class SemanticEmbeddingProvider implements IEmbeddingProvider {
   }
 
   public async isModelCached(): Promise<boolean> {
-    return checkBrowserModelCache('all-MiniLM-L6-v2');
+    return checkBrowserModelCache();
   }
 
   public async initialize(
@@ -198,6 +226,8 @@ export class SemanticEmbeddingProvider implements IEmbeddingProvider {
         await this.postWorkerMessage('INIT', { wasmBaseUrl });
         this.state = 'ready';
         console.log('[TwoTab AI] Model pipeline successfully initialized.');
+        // The new weights are loaded, so the old fp32 copy is no longer needed.
+        void deleteLegacyModelWeights();
       } catch (err: any) {
         this.state = 'error';
         this.initPromise = null;

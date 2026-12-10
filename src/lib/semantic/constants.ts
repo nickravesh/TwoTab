@@ -2,6 +2,23 @@
 // TwoTab Intelligent Tab Grouping — Semantic Constants
 // =============================================================================
 
+/** The embedding model, shared by the worker and the page. */
+export const MODEL_ID = 'Xenova/all-MiniLM-L6-v2';
+/**
+ * 8-bit quantised weights (`onnx/model_quantized.onnx`, about 23 MB) instead
+ * of the 90 MB fp32 file: a quarter of the download and memory. Quantised
+ * MiniLM is expected to stay very close to fp32 for sentence similarity;
+ * `npm run eval` measures it on a real export (the clustering thresholds were
+ * tuned with fp32).
+ */
+export const MODEL_DTYPE = 'q8';
+/** The weights file the page checks for before skipping consent. */
+export const MODEL_WEIGHTS_FILE = 'onnx/model_quantized.onnx';
+/** Weights of earlier versions (fp32), removed once the new model is in use. */
+export const LEGACY_MODEL_WEIGHTS_FILE = 'onnx/model.onnx';
+/** Shown wherever the download is described. */
+export const MODEL_DOWNLOAD_SIZE_LABEL = '~23 MB';
+
 /**
  * Universal marketing, telemetry, affiliate, and session query parameter blocklist.
  * 106 exact keys (plus prefix rules) covering major ad networks, tracking platforms, social media,

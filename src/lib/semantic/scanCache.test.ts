@@ -7,6 +7,7 @@ import {
   clearSemanticScanCache,
   SCAN_CACHE_STORAGE_KEY,
   SCAN_CACHE_TTL_MS,
+  SCAN_CACHE_VERSION,
   type CachedSemanticScan,
 } from './scanCache';
 import type { Tab } from '../storage';
@@ -53,7 +54,7 @@ describe('24-Hour Semantic Scan Cache Suite', () => {
 
   /** A valid stored entry for `mockTabs`, with optional overrides. */
   const storedEntry = (overrides: Partial<CachedSemanticScan> | Record<string, unknown> = {}) => ({
-    version: 1,
+    version: SCAN_CACHE_VERSION,
     timestamp: T0,
     tabsFingerprint: computeTabsFingerprint(mockTabs),
     clusters: mockClusters,
@@ -99,7 +100,7 @@ describe('24-Hour Semantic Scan Cache Suite', () => {
     const cached = await getCachedSemanticScan(mockTabs);
 
     expect(cached).not.toBeNull();
-    expect(cached?.version).toBe(1);
+    expect(cached?.version).toBe(SCAN_CACHE_VERSION);
     expect(cached?.timestamp).toBe(T0);
     expect(cached?.clusters).toEqual(mockClusters);
     expect(cached?.ungroupedTabs).toEqual(mockUngrouped);
@@ -135,8 +136,8 @@ describe('24-Hour Semantic Scan Cache Suite', () => {
     expect(cached?.clusters).toEqual(mockClusters);
   });
 
-  it('ignores an entry with an unknown schema version', async () => {
-    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry({ version: 2 }) });
+  it('ignores an entry with an unknown schema version, including one from the old fp32 model', async () => {
+    mock.local.seed({ [SCAN_CACHE_STORAGE_KEY]: storedEntry({ version: 1 }) });
     await expect(getCachedSemanticScan(mockTabs)).resolves.toBeNull();
   });
 

@@ -10,7 +10,7 @@ import {
   type TabGroup,
   type UserPreferences,
 } from '@/lib/storage';
-import { SCAN_CACHE_STORAGE_KEY, LIBRARY_CHANGED_ERROR, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
+import { SCAN_CACHE_STORAGE_KEY, SCAN_CACHE_VERSION, LIBRARY_CHANGED_ERROR, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
 import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
 import { generateDeterministicEmbedding } from '../../../tests/helpers/vectors';
 
@@ -1359,8 +1359,27 @@ describe('<App /> dashboard', () => {
       setupChrome({ tabGroups: AI_GROUPS, archivedGroups: [], recentlyClosed: [] });
     });
 
-    const startGrouping = async () => {
+    /** The "Choose collections" step; returns the dialog. */
+    const openScope = async () => {
       fireEvent.click(await screen.findByRole('button', { name: /Group Intelligently/ }));
+      const dialog = await screen.findByRole('dialog');
+      within(dialog).getByText('Choose collections to organize');
+      return dialog;
+    };
+    /** Confirms the scope dialog, first ticking every collection when `all`. */
+    const confirmScope = async (all = true) => {
+      const dialog = (await screen.findByText('Choose collections to organize')).closest('[role="dialog"]') as HTMLElement;
+      if (all) {
+        for (const box of within(dialog).getAllByRole('checkbox') as HTMLInputElement[]) {
+          if (!box.checked) fireEvent.click(box);
+        }
+      }
+      fireEvent.click(within(dialog).getByRole('button', { name: /Organize/ }));
+    };
+    // AI_GROUPS are named collections, so they are ticked here explicitly.
+    const startGrouping = async () => {
+      await openScope();
+      await confirmScope();
     };
     const applyButton = () => screen.findByRole('button', { name: /^Apply Grouping/ });
 
@@ -1372,7 +1391,7 @@ describe('<App /> dashboard', () => {
       const apply = await applyButton();
       expect(apply.textContent).toContain('Apply Grouping (2 groups)');
       expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(1);
-      expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toMatchObject({ version: 1, targetGroupIds: [11, 12] });
+      expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toMatchObject({ version: SCAN_CACHE_VERSION, targetGroupIds: [11, 12] });
 
       fireEvent.click(apply);
 
@@ -1404,7 +1423,7 @@ describe('<App /> dashboard', () => {
       await startGrouping();
       const consent = await screen.findByRole('dialog');
       within(consent).getByText('Enable Intelligent Tab Grouping');
-      within(consent).getByText(/~90 MB One-Time Download/i);
+      within(consent).getByText(/~23 MB One-Time Download/i);
       expect(ai.provider.initialize).not.toHaveBeenCalled();
 
       fireEvent.click(within(consent).getByRole('button', { name: /Download & Enable/ }));
@@ -1475,7 +1494,9 @@ describe('<App /> dashboard', () => {
       expect(mock.local.tabGroups).toEqual(changed);
       expect(mock.local.snapshots).toEqual([]);
 
+      // Re-scan starts again from "Choose collections".
       fireEvent.click(screen.getByRole('button', { name: 'Re-scan' }));
+      await confirmScope();
 
       await applyButton();
       expect(ai.provider.generateEmbeddings).toHaveBeenCalledTimes(2);
@@ -1490,9 +1511,11 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await groupCard('Lonely');
 
-      await startGrouping();
+      const dialog = await openScope();
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: /Lonely/ }));
 
-      expect((await screen.findByRole('alert')).textContent).toContain('At least 2 saved tabs are needed for intelligent grouping');
+      within(dialog).getByText('Select collections with at least 2 tabs in total.');
+      expect((within(dialog).getByRole('button', { name: /Organize/ }) as HTMLButtonElement).disabled).toBe(true);
       expect(ai.provider.isModelCached).not.toHaveBeenCalled();
       expect(ai.provider.generateEmbeddings).not.toHaveBeenCalled();
     });
@@ -1509,7 +1532,7 @@ describe('<App /> dashboard', () => {
         archivedGroups: [],
         extra: {
           [SCAN_CACHE_STORAGE_KEY]: {
-            version: 1,
+            version: SCAN_CACHE_VERSION,
             timestamp: Date.now() - 60_000,
             tabsFingerprint: computeTabsFingerprint(allTabs),
             clusters,
@@ -1565,6 +1588,42 @@ describe('<App /> dashboard', () => {
       expect(mock.local.tabGroups).toEqual(AI_GROUPS);
     });
 
+    it('offers only unnamed collections by default and leaves named ones untouched', async () => {
+      const trip: TabGroup = { id: 31, date: new Date(now - 5000).toISOString(), name: 'Trip Planning', color: 'red', tabs: [PYTHON_TABS[2], RECIPE_TABS[2]] };
+      const windowGroup: TabGroup = {
+        id: 32,
+        date: new Date(now - 9000).toISOString(),
+        name: 'Window Group',
+        tabs: [PYTHON_TABS[0], RECIPE_TABS[0], PYTHON_TABS[1], RECIPE_TABS[1], { title: 'Local weather forecast', url: 'https://weather.example/today' }],
+      };
+      setupChrome({ tabGroups: [trip, windowGroup], archivedGroups: [] });
+      render(<App />);
+      await groupCard('Trip Planning');
+
+      const dialog = await openScope();
+      expect((within(dialog).getByRole('checkbox', { name: /Window Group/ }) as HTMLInputElement).checked).toBe(true);
+      expect((within(dialog).getByRole('checkbox', { name: /Trip Planning/ }) as HTMLInputElement).checked).toBe(false);
+      within(dialog).getByText('5 tabs from 1 collection');
+      await confirmScope(false);
+
+      const apply = await applyButton();
+      // Only the Window Group was analysed.
+      expect(ai.provider.generateEmbeddings.mock.calls[0][0]).toHaveLength(5);
+      fireEvent.click(apply);
+      await screen.findByText('Intelligent grouping applied.');
+
+      const stored = mock.local.tabGroups;
+      // The named collection is exactly as it was.
+      expect(stored.find((g) => g.id === 31)).toEqual(trip);
+      // The tab that fit no group stays in its collection, which keeps its id and date.
+      expect(stored.find((g) => g.id === 32)).toEqual({ ...windowGroup, tabs: [windowGroup.tabs[4]] });
+      // New groups keep the date of the collection their tabs came from.
+      const created = stored.filter((g) => g.id !== 31 && g.id !== 32);
+      expect(created.map((g) => g.tabs.length).sort()).toEqual([2, 2]);
+      for (const g of created) expect(g.date).toBe(windowGroup.date);
+      expect(urls(stored).sort()).toEqual(urls([trip, windowGroup]).sort());
+    });
+
     it('closes the preview without changes when Cancel is clicked', async () => {
       render(<App />);
       await groupCard('Morning Tabs');
@@ -1585,7 +1644,7 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await openSettings();
 
-      await screen.findByText('Downloaded (~90 MB). Used only by Intelligent Grouping.');
+      await screen.findByText('Downloaded (~23 MB). Used only by Intelligent Grouping.');
       ai.checkBrowserModelCache.mockResolvedValue(false);
       fireEvent.click(screen.getByRole('button', { name: /Remove Model/ }));
 

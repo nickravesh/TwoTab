@@ -118,7 +118,7 @@ describe('Embedding worker (embedding.worker.ts)', () => {
       expect(posted).toEqual([{ id: 3, type: 'INIT_SUCCESS' }]);
     });
 
-    it('loads the fp32 MiniLM feature-extraction pipeline once and reports download progress', async () => {
+    it('loads the 8-bit quantised MiniLM feature-extraction pipeline once and reports download progress', async () => {
       pipelineMock.mockImplementation(async (_task: string, _model: string, options: any) => {
         options.progress_callback({ status: 'progress', file: 'onnx/model.onnx', progress: 42 });
         return vi.fn();
@@ -129,7 +129,7 @@ describe('Embedding worker (embedding.worker.ts)', () => {
 
       expect(pipelineMock).toHaveBeenCalledTimes(1);
       expect(pipelineMock).toHaveBeenCalledWith('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
-        dtype: 'fp32',
+        dtype: 'q8',
         progress_callback: expect.any(Function),
       });
       expect(posted).toEqual([

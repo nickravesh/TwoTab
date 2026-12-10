@@ -1,6 +1,6 @@
 # Intelligent Tab Grouping (On-Device Semantic Subsystem)
 
-> Describes the `fix/audit-remediation` branch (v1.17.0 plus the audit fixes).
+> Describes the `feat/grouping-phase1` branch: v1.17.0 plus the audit fixes and Phase 1 of the grouping redesign (choose collections, keep dates and leftovers, quantised model).
 >
 > **Code locations:**
 > - `src/lib/semantic/`
@@ -8,7 +8,7 @@
 > - `src/components/semantic/`
 > - the integration in `src/entrypoints/tabs/App.tsx` (`handleOpenIntelligentGrouping`, `executeIntelligentGrouping`, `handleApplySemanticGrouping`)
 
-Intelligent Grouping reorganises all active saved tabs into topic-based groups. It uses a sentence-embedding model running locally in a Web Worker, deterministic clustering, and lexical group naming. No tab data is sent anywhere. The only network activity is the one-time model download from huggingface.co (see [privacy_and_network.md](privacy_and_network.md)).
+Intelligent Grouping groups related tabs from the collections the user chooses into topic-based groups. Tabs that fit no group stay where they were. It uses a sentence-embedding model running locally in a Web Worker, deterministic clustering, and lexical group naming. No tab data is sent anywhere. The only network activity is the one-time model download from huggingface.co (see [privacy_and_network.md](privacy_and_network.md)).
 
 ---
 
@@ -16,7 +16,8 @@ Intelligent Grouping reorganises all active saved tabs into topic-based groups. 
 
 ```mermaid
 graph LR
-    BTN["Group Intelligently<br/>(Dashboard header)"] --> SC{"24 h scan cache<br/>hit?"}
+    BTN["Group Intelligently<br/>(Dashboard header)"] --> SCOPE["GroupingScopeDialog<br/>choose collections"]
+    SCOPE --> SC{"24 h scan cache<br/>hit?"}
     SC -- yes --> PV
     SC -- no --> MC{"Model in<br/>CacheStorage?"}
     MC -- no --> CD[ConsentDialog]
@@ -30,15 +31,18 @@ graph LR
       NM --> SAVE["saveSemanticScanCache()"]
     end
     SAVE --> PV[GroupingPreviewDialog]
-    PV -- Apply --> RE["applyReorganization()<br/>snapshot → replace tabGroups"]
+    PV -- Apply --> RE["applyReorganization()<br/>snapshot → new groups; leftovers stay"]
 ```
 
-**Scope**
-- Every **active** group is included, regardless of the current search or filter.
+**Scope** (`GroupingScopeDialog.tsx`, `scope.ts`)
+- The first step lists every active collection in two sections:
+  - **Unsorted collections**: no name, or an automatic one (`hasAutomaticName`: "Window Group", "Window 1", "Untitled…", "Imported Tabs", "Ungrouped Tabs" from earlier versions). These are selected by default.
+  - **Your named collections**: left as they are unless the user selects them. A name the user chose is a sign they already organised that collection.
+- Only the selected collections are scanned and changed. The current search or filter does not matter.
 - Archived groups are never touched.
 
 **Guards**
-- With no groups, or fewer than 2 tabs in total, the flow stops with a toast.
+- With no groups the flow stops with a toast. **Organize** stays disabled until the selection holds at least 2 tabs.
 
 **Re-entrancy**
 - The button is disabled while a run is in progress (`aiBusy`).
@@ -51,7 +55,7 @@ graph LR
 |---|---|
 | Library | `@huggingface/transformers` 4.3 (bundles `onnxruntime-web`) |
 | Model | `Xenova/all-MiniLM-L6-v2`, task `feature-extraction`, `pooling: 'mean'`, `normalize: true` |
-| Precision | `dtype: 'fp32'`, unquantised (`onnx/model.onnx`, about 90 MB) |
+| Precision | `dtype: 'q8'`, 8-bit quantised weights (`onnx/model_quantized.onnx`, about 23 MB). Versions before this one used fp32 (`onnx/model.onnx`, about 90 MB) |
 | Output | 384-dimensional unit vectors |
 | Download source | `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (library default host) |
 | Model cache | Browser CacheStorage `transformers-cache` (`env.useBrowserCache = true`, `env.allowLocalModels = false`) |
@@ -103,8 +107,11 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 - It gives `DISPOSE` 1.5 s and then always terminates the worker.
 
 **Model-cached check**
-- `isModelCached()` / `checkBrowserModelCache()` return true only when the model's **`.onnx` weights** are in a `transformers`/`huggingface` CacheStorage cache.
-- Config or tokenizer files alone (for example after an interrupted download) do not count, so consent is asked again.
+- `isModelCached()` / `checkBrowserModelCache()` return true only when the weights the extension uses (**`onnx/model_quantized.onnx`**) are in a `transformers`/`huggingface` CacheStorage cache.
+- Config or tokenizer files alone (for example after an interrupted download) do not count, and neither do the fp32 weights of earlier versions, so consent is asked again before any new download.
+
+**Old weights**
+- After the quantised model loads, `deleteLegacyModelWeights()` removes the fp32 `onnx/model.onnx` that earlier versions downloaded (about 90 MB).
 
 **Removing the model**
 - `deleteCachedModel()` removes every cached file of the model.
@@ -212,28 +219,30 @@ Naming is deterministic and purely lexical: there is no LLM and no extra embeddi
 - Both ask for confirmation if you have made edits.
 - Each group shows a "% Cohesion" badge, the coherence score.
 
-**Ungrouped tabs** are listed as being *saved together in a grey "Ungrouped Tabs" group*, which is what happens on apply.
+**Tabs that fit no group** are listed under **Not grouped**, with the note that they stay in the collections they are in now. That is what happens on apply.
 
-**Applying:** `onApply` resolves to a boolean, and the dialog closes only when the apply succeeded.
+**Applying:** `onApply(editedClusters)` receives only the groups and resolves to a boolean; the dialog closes only when the apply succeeded. Apply is disabled while there is no group.
 
 ---
 
 ## 7. Applying (`reorganizer.ts`)
 
-`applyReorganization({ originalGroups, proposedGroups, ungroupedTabs })` runs as **one storage-queue operation**, through `updateLibrary(…, { snapshot: true })`:
+`applyReorganization({ originalGroups, proposedGroups })` runs as **one storage-queue operation**, through `updateLibrary(…, { snapshot: true })`:
 
-1. **Conflict check.** Every scanned group must still exist with the same tabs (same URLs and titles, in the same order). If anything changed since the scan, nothing is written and the function returns `{ success: false, conflict: true }`. The dashboard then offers **Re-scan**.
-2. **Snapshot.** A rolling snapshot of the current library is written.
-3. **New ids.** Every proposed group gets a new id from `generateUniqueGroupId`. Ids supplied by the caller are ignored.
-4. **Ungrouped Tabs.** If any tabs were left ungrouped, a grey `Ungrouped Tabs` group is added.
-5. **Replace.** The proposed groups are inserted where the first scanned group was, and the other scanned groups are dropped. Groups that were not part of the scan are kept untouched.
+1. **Conflict check.** Every scanned group must still exist with the same tabs (same URLs and titles, in the same order). If anything changed since the scan, nothing is written and the function returns `{ success: false, conflict: true }`. The dashboard then offers **Re-scan**, which starts again from the scope step.
+2. **Plan** (`planReorganization`, pure). Each tab of a proposed group claims one occurrence in the scanned collections: same URL and title, first unclaimed occurrence in library order, so duplicates move one copy at a time.
+   - **Dates:** each new group gets the **newest date** of the collections its tabs came from (the same rule as Bundle Small Groups), so Stale Tabs and date sorting keep working.
+   - **Leftovers:** every unclaimed tab stays in its collection, which keeps its id, name, date, color and position. A collection left empty is removed.
+3. **Snapshot.** A rolling snapshot of the current library is written. With no proposed group nothing is written at all.
+4. **New ids.** Every proposed group gets a new id from `generateUniqueGroupId`. Ids supplied by the caller are ignored.
+5. **Layout.** The new groups are inserted where the first scanned collection was; the scanned collections that still hold tabs follow in their places. Collections that were not part of the scan are untouched.
 
 **After a successful apply**
 - The scan cache is cleared and the dashboard reloads.
 - A toast offers **Undo**, which calls `rollbackReorganization(snapshotTimestamp)` (a restore of the pre-apply snapshot).
 - The pre-apply library also stays available in Settings → Rolling Backups.
 
-Because App passes **all** active groups as `originalGroups`, applying replaces the whole active library. The archive is never touched.
+Only the collections chosen in the scope step are passed as `originalGroups`. Nothing else in the library changes, and the archive is never touched.
 
 ---
 
@@ -248,6 +257,7 @@ Results are cached in `chrome.storage.local` under `twotab_semantic_scan_cache`.
 
 **When it is reused**
 - For 24 h, while the fingerprint of all `url:::title` strings is unchanged.
+- Only while `version` equals `SCAN_CACHE_VERSION` (2). The version was bumped when the model switched to quantised weights, so embeddings from the fp32 model are never mixed with new ones.
 
 **When it is removed**
 - When it is read after it has expired.
@@ -262,10 +272,10 @@ The code comments describe this persistence accurately.
 ## 9. Consent and revocation
 
 **No consent flag is stored.**
-- The ConsentDialog appears whenever the model's `.onnx` weights are not cached.
+- The ConsentDialog appears whenever the quantised weights (`onnx/model_quantized.onnx`) are not cached, including for users who only have the fp32 weights of an earlier version.
 
 **The dialog**
-- States: "~90 MB One-Time Download" from **huggingface.co**, "100% Local & Private", "Works Offline".
+- States: "~23 MB One-Time Download" from **huggingface.co**, "100% Local & Private", "Works Offline".
 - Explains that the model can be removed later.
 
 **Revoking**
@@ -295,7 +305,8 @@ Every semantic suite exercises production code. Clustering and naming tests use 
 | `src/lib/semantic/*.test.ts` | Unit tests per module, including normalisation boundaries (empty, special schemes, long paths, ports, unicode), the second-stage merge and outlier pruning, the provider's error and retry paths, reorganiser conflicts and write failures, and scan-cache expiry |
 | `src/workers/embedding.worker.test.ts` | The worker's INIT / EMBED / DISPOSE protocol, with `@huggingface/transformers` mocked |
 | `src/components/semantic/semanticComponents.test.tsx` | The Consent, Progress and Preview dialogs: rename, colour, exclude, granularity, apply payload, double-apply guard |
-| `src/entrypoints/tabs/App.test.tsx` | The dashboard flow end to end with a fake provider: consent, preview, apply, Undo, conflicts and failures |
+| `src/lib/semantic/scope.test.ts`, `reorganizer.test.ts` | Which names count as automatic; dates, leftovers and duplicate handling of `planReorganization` |
+| `src/entrypoints/tabs/App.test.tsx` | The dashboard flow end to end with a fake provider: choosing collections, consent, preview, apply (named collections untouched, leftovers and dates kept), Undo, conflicts and failures |
 | `tests/integration/semantic/clustering_quality.test.ts` | Production `clusterTabs` on hand-built real-world cases: what must group, what must stay apart, and the expected names |
 | `tests/integration/semantic/corpus_runner.test.ts` | Production `clusterTabs` on an inline ~40-tab corpus. Set `TWOTAB_TEST_VERBOSE=1` to print the grouping |
 | `tests/integration/semantic/privacy_and_ux_guards.test.tsx` | The background never imports semantic code, no model file is committed, and the consent and progress copy stays honest |

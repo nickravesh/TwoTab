@@ -11,3 +11,4 @@ export * from './naming';
 export * from './embeddingProvider';
 export * from './reorganizer';
 export * from './scanCache';
+export * from './scope';

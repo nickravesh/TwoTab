@@ -20,7 +20,7 @@ It has **no accounts, no sync, no analytics and no telemetry**. It makes **no ne
 |---|---|---|---|---|
 | 1 | **Link Health checks**: `HEAD`/`GET` to each saved http(s) URL | Only when you start a scan in Tools → Link Health | Each site sees a request from your browser, under normal extension `fetch` rules | `src/lib/linkHealth.ts`, `background.ts` |
 | 2 | **Connectivity probes**: `https://www.google.com/generate_204`, then `https://1.1.1.1/cdn-cgi/trace` | Only during a Link Health scan (pre-flight, after network-like failures, and every 2 s while offline) | That a check happened, plus your IP address | `linkHealth.ts` (`checkInternetConnectivity`) |
-| 3 | **Hugging Face model download**: `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (~90 MB) | First Intelligent Grouping run, after the consent dialog, which names the host. Repeated only if the model files are missing | Your IP address and user agent. **No tab titles, URLs or embeddings** | Transformers.js inside `src/workers/embedding.worker.ts` |
+| 3 | **Hugging Face model download**: `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (~23 MB) | First Intelligent Grouping run, after the consent dialog, which names the host. Repeated only if the model files are missing | Your IP address and user agent. **No tab titles, URLs or embeddings** | Transformers.js inside `src/workers/embedding.worker.ts` |
 | 4 | **Wayback Machine**: `https://web.archive.org/web/*/<url>` | Only when you click "Wayback" on a broken link; it opens a normal tab | The URL you asked about | `LinkHealthTool.tsx` |
 | 5 | **GitHub** | Only when you click the GitHub card or icon | — | `tabs/App.tsx` |
 

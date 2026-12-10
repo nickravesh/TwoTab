@@ -229,12 +229,13 @@ export const HELP_GUIDES: HelpGuide[] = [
     category: 'organization',
     title: 'Intelligent Tab Grouping (Local AI)',
     badge: 'Local AI',
-    summary: 'Reorganize your active collections by topic with an AI model that runs on your device.',
+    summary: 'Group related tabs from the collections you choose by topic, with an AI model that runs on your device.',
     whatItDoes: 'Groups related tabs together by meaning (titles, sites and paths), even across different websites.',
-    howItWorks: 'TwoTab computes an embedding for each tab with the Xenova/all-MiniLM-L6-v2 model in a Web Worker, then clusters similar tabs. The model (~90 MB) is downloaded once from huggingface.co after you agree; your tab titles and URLs are never sent anywhere.',
-    whatToExpect: 'A preview of the proposed groups that you can rename, recolor and adjust. Nothing changes until you click Apply. Applying replaces all active collections with the new groups (plus "Ungrouped Tabs"); the Archive is not touched.',
+    howItWorks: 'TwoTab computes an embedding for each tab with the Xenova/all-MiniLM-L6-v2 model in a Web Worker, then clusters similar tabs. The model (~23 MB) is downloaded once from huggingface.co after you agree; your tab titles and URLs are never sent anywhere.',
+    whatToExpect: 'A preview of the proposed groups that you can rename, recolor and adjust. Nothing changes until you click Apply. Applying adds the new groups; tabs that fit no group stay in the collections they were in, and every new group keeps the date of the collections its tabs came from. Collections you did not choose, and the Archive, are not touched.',
     steps: [
       'Click "Group Intelligently" in the dashboard toolbar.',
+      'Choose the collections to organize. Unnamed collections (saved windows and imports) are selected; collections you named are left alone unless you select them.',
       'On first use, agree to the one-time model download.',
       'Review the proposal: rename or recolor groups, exclude tabs, or change granularity (Broad, Balanced, Focused).',
       'Click "Apply Grouping", or Cancel to discard. Use "Undo" in the confirmation toast to go back.',
@@ -641,14 +642,14 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     id: 'faq-ai-model-download',
     category: 'organization',
-    question: 'Why does Intelligent Tab Grouping require a one-time ~90 MB download?',
+    question: 'Why does Intelligent Tab Grouping require a one-time ~23 MB download?',
     answer: 'The model is not bundled with the extension, to keep the install small. On first use (after you agree) TwoTab downloads the Xenova/all-MiniLM-L6-v2 model from huggingface.co into the browser cache. After that, grouping works offline.',
     steps: [
       'The model files are kept in your browser cache.',
       'Later runs start from the cache without downloading again.',
       'Remove the model any time in Settings → System & Storage Diagnostics → Remove Model.',
     ],
-    keywords: ['ai', 'download', 'model size', '90mb', 'offline', 'cache', 'weights', 'remove'],
+    keywords: ['ai', 'download', 'model size', '23mb', 'offline', 'cache', 'weights', 'remove'],
   },
   {
     id: 'faq-difference-onetab',

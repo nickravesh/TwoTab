@@ -156,9 +156,10 @@ export interface IEmbeddingProvider {
 // -----------------------------------------------------------------------------
 
 export interface ReorganizationPlan {
+  /** The collections that were scanned, as they were at scan time. */
   originalGroups: TabGroup[];
+  /** The groups to create. Tabs not in any of them stay in their collections. */
   proposedGroups: TabGroup[];
-  ungroupedTabs: Tab[];
 }
 
 export interface ReorganizationResult {

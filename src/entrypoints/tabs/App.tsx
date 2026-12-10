@@ -132,6 +132,7 @@ import { useCommandShortcuts, SHORTCUTS_SETTINGS_URL, EMPTY_SHORTCUTS, type Save
 import { THEME_PALETTES } from '@/lib/theme';
 import {
   ConsentDialog,
+  GroupingScopeDialog,
   ProgressDialog,
   GroupingPreviewDialog,
   type PipelineStage,
@@ -149,6 +150,7 @@ import {
   checkBrowserModelCache,
   type ClusterGroup,
   type ModelDownloadProgress,
+  MODEL_DOWNLOAD_SIZE_LABEL,
 } from '@/lib/semantic';
 
 interface DeleteConfirmState {
@@ -1241,6 +1243,17 @@ function AppContent() {
   const [aiCachedScanTimestamp, setAiCachedScanTimestamp] = useState<number | null>(null);
   const aiCancelledRef = useRef<boolean>(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiScopeOpen, setAiScopeOpen] = useState(false);
+
+  /** Step 1 of Intelligent Grouping: choose which collections to organize. */
+  const openGroupingScope = () => {
+    if (aiBusy) return;
+    if (allDashboardGroups.length === 0) {
+      showMessage('No saved tab groups to organize', 'error');
+      return;
+    }
+    setAiScopeOpen(true);
+  };
   const [aiModelCached, setAiModelCached] = useState<boolean | null>(null);
 
   const handleOpenIntelligentGrouping = async (targetGroups?: TabGroup[], forceFresh = false) => {
@@ -1379,14 +1392,13 @@ function AppContent() {
   };
 
   /** Returns true when applied, so the preview closes only on success. */
-  const handleApplySemanticGrouping = async (
-    editedClusters: ClusterGroup[],
-    ungrouped: Tab[]
-  ): Promise<boolean> => {
-    // Ids are assigned by the reorganizer (unique across the library).
+  const handleApplySemanticGrouping = async (editedClusters: ClusterGroup[]): Promise<boolean> => {
+    // Ids and dates are assigned by the reorganizer: ids are unique across the
+    // library, and each group keeps the newest date of the collections its
+    // tabs came from. Tabs left out of every group stay where they are.
     const proposedGroups: TabGroup[] = editedClusters.map((c) => ({
       id: 0,
-      date: new Date().toISOString(),
+      date: '',
       name: c.name,
       color: c.color,
       tabs: c.tabs,
@@ -1395,7 +1407,6 @@ function AppContent() {
     const result = await applyReorganization({
       originalGroups: aiTargetGroups,
       proposedGroups,
-      ungroupedTabs: ungrouped,
     });
 
     if (result.success) {
@@ -1424,7 +1435,7 @@ function AppContent() {
       setAiPreviewOpen(false);
       showMessage(result.error || 'Your saved tabs changed since this scan.', 'error', {
         label: 'Re-scan',
-        onClick: () => handleOpenIntelligentGrouping(undefined, true),
+        onClick: () => openGroupingScope(),
       });
       return false;
     }
@@ -2370,6 +2381,13 @@ function AppContent() {
       </AlertDialog>
 
       {/* Intelligent Grouping Modals */}
+      <GroupingScopeDialog
+        open={aiScopeOpen}
+        onOpenChange={setAiScopeOpen}
+        groups={allDashboardGroups}
+        onConfirm={(selected) => handleOpenIntelligentGrouping(selected)}
+      />
+
       <ConsentDialog
         open={aiConsentOpen}
         onOpenChange={setAiConsentOpen}
@@ -2879,7 +2897,7 @@ function AppContent() {
               <Button 
                 variant="outline" 
                 size="sm" 
-                onClick={() => handleOpenIntelligentGrouping()} 
+                onClick={() => openGroupingScope()} 
                 disabled={aiBusy}
                 aria-busy={aiBusy}
                 className="btn-spring h-9 gap-1.5 text-xs text-primary hover:text-primary-foreground hover:bg-primary border-primary/40 bg-primary/5 hover:border-primary shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.3)] rounded-lg font-medium transition-all"
@@ -4245,7 +4263,7 @@ function AppContent() {
                         {aiModelCached === null
                           ? 'Checking…'
                           : aiModelCached
-                          ? 'Downloaded (~90 MB). Used only by Intelligent Grouping.'
+                          ? `Downloaded (${MODEL_DOWNLOAD_SIZE_LABEL}). Used only by Intelligent Grouping.`
                           : 'Not downloaded. It is fetched from Hugging Face only after you agree.'}
                       </div>
                     </div>

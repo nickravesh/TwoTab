@@ -41,7 +41,7 @@ Items 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed]
 ### By design (documented, not bugs)
 
 - **Domain Sorter "Auto-Organize"** replaces all active collections. The dialog says so, the confirm button is styled as destructive, and a snapshot is taken first.
-- **Intelligent Grouping** replaces all active collections with the proposal. Undo is offered after applying.
+- **Intelligent Grouping** changes only the collections you choose (unnamed ones by default). Tabs that fit no group stay where they were, and Undo is offered after applying.
 - **The semantic scan cache** stores embeddings in `chrome.storage.local` for 24 h. Expired entries are deleted, and Clear All removes them.
 - **Recently Closed** records every tab you close in the browser, except internal pages and tabs TwoTab closes after saving them.
 - **Inspector restores** always keep the collection. Card restores follow the "After Restore" preference.

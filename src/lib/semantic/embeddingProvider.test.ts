@@ -4,6 +4,7 @@ import {
   getEmbeddingProvider,
   checkBrowserModelCache,
   deleteCachedModel,
+  deleteLegacyModelWeights,
   EmbeddingCancelledError,
   WORKER_INACTIVITY_TIMEOUT_MS,
 } from './embeddingProvider';
@@ -214,12 +215,36 @@ describe('Embedding provider audit remediation', () => {
     await expect(p.generateEmbeddings(['hello'])).rejects.toThrow('Provider is not ready');
   });
 
-  it('counts the model as cached only when its .onnx weights are present', async () => {
-    installCaches({ 'transformers-cache': new FakeCache(['https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/tokenizer.json']) });
+  it('counts the model as cached only when the quantised weights it uses are present', async () => {
+    const base = 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/';
+    installCaches({ 'transformers-cache': new FakeCache([`${base}tokenizer.json`]) });
     expect(await checkBrowserModelCache()).toBe(false);
 
-    installCaches({ 'transformers-cache': new FakeCache(['https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/onnx/model.onnx']) });
+    // The fp32 weights of earlier versions do not count: using the model
+    // would download new weights, so consent must be asked again.
+    installCaches({ 'transformers-cache': new FakeCache([`${base}onnx/model.onnx`]) });
+    expect(await checkBrowserModelCache()).toBe(false);
+
+    installCaches({ 'transformers-cache': new FakeCache([`${base}onnx/model_quantized.onnx`]) });
     expect(await checkBrowserModelCache()).toBe(true);
+  });
+
+  it('deleteLegacyModelWeights removes only the old fp32 weights of this model', async () => {
+    const base = 'https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/';
+    const cache = new FakeCache([
+      `${base}onnx/model.onnx`,
+      `${base}onnx/model_quantized.onnx`,
+      `${base}config.json`,
+      'https://huggingface.co/Other/model/resolve/main/onnx/model.onnx',
+    ]);
+    installCaches({ 'transformers-cache': cache });
+
+    expect(await deleteLegacyModelWeights()).toBe(1);
+    expect(cache.entries.map((e) => e.url)).toEqual([
+      `${base}onnx/model_quantized.onnx`,
+      `${base}config.json`,
+      'https://huggingface.co/Other/model/resolve/main/onnx/model.onnx',
+    ]);
   });
 
   it('deleteCachedModel removes only this model\'s files', async () => {

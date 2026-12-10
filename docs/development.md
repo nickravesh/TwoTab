@@ -123,7 +123,7 @@ TWOTAB_EXPORT=path/to/export.json npm run eval          # a specific export
 ```
 
 - **Input.** `$TWOTAB_EXPORT`, or the newest `twotab-export-*.json` in the repo root (gitignored). Without one, the test is skipped.
-- **Embeddings.** They are cached in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real `Xenova/all-MiniLM-L6-v2` model in Node, which **downloads it from huggingface.co** on first use. A cold run can take minutes.
+- **Embeddings.** They are cached in `.cache/real_world_embeddings_cache.<dtype>.json` (today `q8`, the same weights as the extension), so vectors from different weights are never mixed. Missing embeddings are computed with the real `Xenova/all-MiniLM-L6-v2` model in Node, which **downloads it from huggingface.co** on first use. A cold run can take minutes.
 - **Output.** Results are written to `eval_results/optimized_grouping.json` and compared with `eval_results/baseline_grouping.json`. Both are gitignored.
 - **Assertions.** The quality checks are tuned to the maintainer's own export. On another library, treat a failure as a prompt to inspect the output, not as a bug.
 

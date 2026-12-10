@@ -4,6 +4,7 @@ import path from 'path';
 import { pipeline, env } from '@huggingface/transformers';
 import { normalizeTab, hashString } from '@/lib/semantic/normalization';
 import { clusterTabs } from '@/lib/semantic/clustering';
+import { MODEL_ID, MODEL_DTYPE } from '@/lib/semantic/constants';
 import type { Tab } from '@/lib/storage';
 
 // Configure offline model loading
@@ -45,8 +46,9 @@ export async function getOrComputeRealEmbeddings(
 
   if (missingIndices.length > 0) {
     console.log(`[Eval] Need to compute embeddings for ${missingIndices.length} prompts (${prompts.length - missingIndices.length} cached)...`);
-    const extractor = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
-      dtype: 'fp32',
+    // The same model and weights as the extension.
+    const extractor = await pipeline('feature-extraction', MODEL_ID, {
+      dtype: MODEL_DTYPE,
     });
 
     let doneCount = prompts.length - missingIndices.length;
@@ -117,7 +119,8 @@ describe('Real-World Tab Export Baseline Evaluation', () => {
     console.log(`[Eval] Low-information tabs quarantined: ${lowInfoCount} (${Math.round((lowInfoCount / allTabs.length) * 100)}%)`);
 
     // Step 2: Embeddings
-    const cacheFile = path.resolve(process.cwd(), '.cache/real_world_embeddings_cache.json');
+    // One cache per weights type, so fp32 and q8 vectors are never mixed.
+    const cacheFile = path.resolve(process.cwd(), `.cache/real_world_embeddings_cache.${MODEL_DTYPE}.json`);
     const embeddings = await getOrComputeRealEmbeddings(prompts, cacheFile);
 
     // Step 3: Production Complete-Linkage Clustering & Conceptual Naming

@@ -7,6 +7,7 @@
 // 3. Graceful abort/cancel capability without storage mutation
 // =============================================================================
 
+import { MODEL_DOWNLOAD_SIZE_LABEL } from '@/lib/semantic/constants';
 import React from 'react';
 import {
   Dialog,
@@ -97,7 +98,7 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
         if (file) {
           return `Acquiring ${file} into local cache...`;
         }
-        return 'Acquiring Xenova/all-MiniLM-L6-v2 FP32 ONNX model (~90 MB) into browser cache...';
+        return `Acquiring the Xenova/all-MiniLM-L6-v2 model (${MODEL_DOWNLOAD_SIZE_LABEL}) into browser cache...`;
       }
       case 'loading':
         return 'Compiling single-threaded WebAssembly execution pipeline...';

@@ -65,7 +65,8 @@ export interface GroupingPreviewDialogProps {
   cachedTimestamp?: number | null;
   onRescan?: () => void;
   /** Resolves true when the plan was applied; the dialog stays open otherwise. */
-  onApply: (editedClusters: ClusterGroup[], ungrouped: Tab[]) => Promise<boolean>;
+  /** Tabs not in any edited group stay in their current collections. */
+  onApply: (editedClusters: ClusterGroup[]) => Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -282,7 +283,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
           c.id === editingGroupId ? { ...c, name: editNameValue.trim() } : c
         );
       }
-      const applied = await onApply(clustersToApply, editedUngrouped);
+      const applied = await onApply(clustersToApply);
       if (applied) onOpenChange(false);
     } finally {
       setIsApplying(false);
@@ -747,7 +748,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             </div>
           )}
 
-          {/* Ungrouped Tabs Section: Clean Collapsible Bottom Shelf */}
+          {/* Not grouped: these tabs stay in their current collections */}
           {filteredUngrouped.length > 0 && (
             <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 overflow-hidden transition-all">
               <button
@@ -763,13 +764,13 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     )}
                   />
                   <span className="font-semibold text-foreground/90">
-                    Ungrouped Tabs ({filteredUngrouped.length}{' '}
+                    Not grouped ({filteredUngrouped.length}{' '}
                     {filteredUngrouped.length === 1 ? 'tab' : 'tabs'})
                   </span>
                 </div>
                 <span className="text-[11px] text-muted-foreground flex items-center gap-1.5">
                   <HelpCircle className="w-3.5 h-3.5 text-muted-foreground/70" />
-                  Saved together in a grey "Ungrouped Tabs" group
+                  These stay in the collections they are in now
                 </span>
               </button>
 
@@ -888,17 +889,15 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             <Button
               size="sm"
               onClick={handleConfirmApply}
-              disabled={isApplying || (editedClusters.length === 0 && editedUngrouped.length === 0)}
+              disabled={isApplying || editedClusters.length === 0}
               className="rounded-xl text-xs h-9 px-5 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm"
             >
               <Check className="w-3.5 h-3.5" />
               {isApplying
                 ? 'Applying...'
-                : editedClusters.length > 0
-                ? `Apply Grouping (${editedClusters.length} ${
+                : `Apply Grouping (${editedClusters.length} ${
                     editedClusters.length === 1 ? 'group' : 'groups'
-                  })`
-                : `Apply Grouping (${editedUngrouped.length} ungrouped)`}
+                  })`}
             </Button>
           </div>
         </DialogFooter>

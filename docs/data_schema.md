@@ -77,12 +77,12 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 | Save Active Tab, or a context-menu save of one tab | The tab's title, cut to 35 characters + `...` | active |
 | Context-menu save of several tabs | `Selected Tabs (N)` | active |
 | Inspector Extract | `<source> (Extract)` | same list as the source |
-| Text import without names | `Imported Tabs`, `Imported Group 2`, … | active or archive (TwoTab exports keep their sections) |
+| Text import without names | No name | active or archive (TwoTab exports keep their sections) |
 | Domain consolidate (new collection) | `<Display> (<root domain>)` (as suggested in the dialog) | active |
 | Domain Auto-Organize | `<Display> (<root>)` and `Miscellaneous & Single Links` | active (replaces the list) |
 | Stale "Bundle Small Groups" | `Cold Storage Archive (<Mon YYYY>)` | **archive** |
 | Link Health quarantine | `Broken Links Archive (<Mon D>)` | **archive** |
-| Intelligent Grouping | Generated names, plus `Ungrouped Tabs` | active (replaces the scanned groups) |
+| Intelligent Grouping | Generated names (dated with the newest source collection) | active (inserted where the first chosen collection was; tabs that fit no group stay in their collections) |
 
 ---
 
@@ -168,7 +168,7 @@ type LinkHealthStatus = 'healthy' | 'redirected' | 'protected' | 'broken' | 'unr
 
 ```ts
 interface CachedSemanticScan {
-  version: 1;               // entries with another version are ignored
+  version: 2;               // SCAN_CACHE_VERSION; entries with another version are ignored (1 = fp32 model)
   timestamp: number;
   tabsFingerprint: string;  // non-cryptographic FNV pair over sorted "url:::title" + count
   clusters: ClusterGroup[];

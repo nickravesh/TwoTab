@@ -3,13 +3,15 @@
 // =============================================================================
 // Features:
 // 1. Runs @huggingface/transformers in isolated worker thread
-// 2. Loads Xenova/all-MiniLM-L6-v2 in FP32 ONNX format (onnx/model.onnx)
+// 2. Loads Xenova/all-MiniLM-L6-v2 with 8-bit quantised weights
+//    (onnx/model_quantized.onnx, ~23 MB)
 // 3. Reports fine-grained download/loading progress
 // 4. Sequential (batch size 1) feature extraction with mean pooling & L2 normalization
 // 5. Single-threaded WASM execution (numThreads: 1) for strict MV3 CSP compliance
 // =============================================================================
 
 import { pipeline, env } from '@huggingface/transformers';
+import { MODEL_ID, MODEL_DTYPE } from '../lib/semantic/constants';
 
 // Strict local browser and Chrome Extension MV3 configuration
 env.allowLocalModels = false;
@@ -50,8 +52,8 @@ self.onmessage = async (event: MessageEvent) => {
       }
 
       if (!extractor) {
-        extractor = await pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
-          dtype: 'fp32',
+        extractor = await pipeline('feature-extraction', MODEL_ID, {
+          dtype: MODEL_DTYPE,
           progress_callback: (progress: any) => {
             self.postMessage({ type: 'PROGRESS', payload: progress });
           },
