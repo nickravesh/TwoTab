@@ -43,7 +43,12 @@ graph LR
 
 **Guards**
 - With no groups the flow stops with a toast. **Organize** stays disabled until the selection holds at least 2 tabs.
-- **Organize** is also disabled above `MAX_GROUPING_TABS` (5,000) tabs, with the message "N tabs selected. Choose up to 5,000 at a time." Clustering keeps a similarity for every pair of tabs, about 50 MB at that size.
+- There is no upper limit. From `LARGE_GROUPING_SELECTION` (1,000) tabs the picker adds: "This can take several minutes; you will see progress and can cancel."
+
+**Progress** (`ProgressDialog.tsx`)
+- Embedding shows "x of y tabs" and a bar; clustering shows its percentage and a bar (`role="progressbar"`).
+- For both, once 5 s have passed and at least 3% is done, an estimate from the pace so far is shown ("About 4 minutes left"), with a reminder to keep the TwoTab tab open when it is a minute or more.
+- **Cancel** stops the embedding worker and the clustering worker at once.
 
 **Re-entrancy**
 - The button is disabled while a run is in progress (`aiBusy`).
@@ -154,12 +159,13 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 
 ## 4. Clustering (`clustering.ts`, `clusteringClient.ts`)
 
-The dashboard calls `clusterTabsInBackground(items, options)`. It runs `clusterTabs` in a dedicated module worker (`src/workers/clustering.worker.ts`), so a large library does not freeze the page:
+The dashboard calls `clusterTabsInBackground(items, options, { onProgress, signal })`. It runs `clusterTabs` in a dedicated module worker (`src/workers/clustering.worker.ts`), so a large library does not freeze the page:
 
 - Only titles, URLs and embeddings are posted to the worker, never favicons or other tab data.
 - The worker answers with tab **positions**; the client puts the caller's own tab objects back.
-- A new worker is started for each run and terminated afterwards.
-- Where no worker can run (tests, or a worker that fails to start), `clusterTabs` runs on the page instead, with the same result. The failure is logged.
+- A new worker is started for each run and terminated afterwards. It posts progress (at most once per percent) before its result.
+- Aborting the `signal` terminates the worker at once and rejects with `ClusteringCancelledError`.
+- Where no worker can run (tests, or a worker that fails to start), `clusterTabs` runs on the page instead, with the same result. The failure is logged. An error inside clustering is reported, not retried on the page.
 
 `clusterTabs(items, { similarityThreshold = 0.20, minimumGroupSize = 3 })` is deterministic. It aims for **broad topics** of roughly 3–50 tabs, which suit a library of hundreds of tabs better than many small, tight groups.
 
@@ -172,7 +178,10 @@ The dashboard calls `clusterTabsInBackground(items, options)`. It runs `clusterT
    - The references (`referenceVectors.ts`, generated) are the mean embeddings of the informative tabs of the invented sample library in `tests/eval/fixtures/labelled_library.json`: 185 Latin-script tabs and 18 Arabic-script tabs. Cyrillic and CJK titles have no sample yet and use the Latin reference. The labelled eval checks that the references still match the model.
 4. **Average-linkage agglomerative clustering** on cosine similarity of the centred vectors.
    - Two groups merge while the *average* similarity of all their pairs is at least the threshold. Average linkage tolerates the variety inside a broad topic, which complete linkage (all pairs above the threshold) did not; it chains far less than single linkage.
-   - Implemented with the **nearest-neighbour chain** over a condensed `Float32Array` of pair similarities and the Lance–Williams update, O(n²) time and memory. The dendrogram is then cut at the threshold. A unit test checks it against brute-force average linkage.
+   - Implemented with the **nearest-neighbour chain**, O(n²) time. A unit test checks it against brute-force average linkage.
+   - Up to `PAIR_MATRIX_MAX_TABS` (5,000) different tabs it keeps a condensed `Float32Array` of pair similarities (about 50 MB at 5,000) with the Lance–Williams update, and cuts the dendrogram top-down at the threshold.
+   - Above that, it keeps **one summed vector per group** instead: with unit vectors, the average similarity of two groups is the dot product of their sums divided by both sizes, so memory grows only with the tab count. A group whose nearest neighbour is below the threshold is set aside at once (merging only averages similarities, so it can never reach the threshold again, and no merge above the threshold changes). A unit test checks that both give the same groups.
+   - Measured in Node on synthetic libraries: 1,700 tabs 0.4 s, 5,000 tabs 3.3 s (pair matrix); 10,000 tabs 26 s, 20,000 tabs 108 s (summed vectors). Embedding that many tabs takes longer than clustering them.
    - Groups with fewer than `minimumGroupSize` different tabs are dissolved.
 5. **Suggestions ("Needs a look").** For each informative tab left out, the closest topic centre (centred vectors) is found. When its similarity is at least the threshold, the topic is suggested for that tab and its copies. Suggestions are sorted by score; nothing is moved.
 6. **Naming.** See §5.
@@ -256,7 +265,8 @@ When no word qualifies, the phrase-based namer below is used. It is slow on larg
 - The other ungrouped tabs, with the note that they stay in the collections they are in now. That is what happens on apply.
 
 **Regrouping**
-- **Groups: Broad / Balanced / Focused** regroups the same tabs from the stored embeddings, in the clustering worker. The chosen level is marked with `aria-pressed`; the buttons are disabled and a spinner shows while it runs, and only the latest result is shown. It does not update the cache.
+- **Groups: Broad / Balanced / Focused** regroups the same tabs from the stored embeddings, in the clustering worker. The chosen level is marked with `aria-pressed`; the buttons are disabled while it runs, with a spinner and "Regrouping 45%". Choosing again or closing the dialog stops the run. It does not update the cache.
+- **Not grouped** starts collapsed when it holds more than 100 tabs, so the groups stay in view.
 - **Re-scan** forces a fresh run.
 - Both ask for confirmation if you have made edits (renaming, recolouring, moving or excluding tabs, skipping groups).
 
@@ -347,7 +357,7 @@ Every semantic suite exercises production code. Clustering and naming tests use 
 | Other `src/lib/semantic/*.test.ts` | Normalisation boundaries (empty, special schemes, long paths, ports, unicode), the phrase-based namer, the provider's error and retry paths, reorganiser conflicts and write failures, scan-cache expiry and suggestions |
 | `src/workers/embedding.worker.test.ts` | The embedding worker's INIT / EMBED / DISPOSE protocol, with `@huggingface/transformers` mocked |
 | `src/components/semantic/semanticComponents.test.tsx` | The Consent, Progress and Preview dialogs: rename, colour, exclude, dissolve, keep or skip, Needs a look, Broad / Balanced / Focused, apply payload, double-apply guard |
-| `src/components/semantic/GroupingScopeDialog.test.tsx` | The 5,000-tab limit |
+| `src/components/semantic/GroupingScopeDialog.test.tsx` | No upper limit, and the note for large selections |
 | `src/lib/semantic/scope.test.ts`, `reorganizer.test.ts` | Which names count as automatic; dates, leftovers and duplicate handling of `planReorganization` |
 | `src/entrypoints/tabs/App.test.tsx` | The dashboard flow end to end with a fake provider: choosing collections, consent, preview, apply (named collections untouched, leftovers and dates kept), Undo, conflicts and failures |
 | `tests/integration/semantic/topic_quality.test.ts` | Production `clusterTabs` on an invented mixed library: unrelated tabs on one site stay apart, low-information pages are never placed, distinct subjects stay apart, topics across sites group, and the expected names |

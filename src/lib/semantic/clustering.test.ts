@@ -183,6 +183,15 @@ describe('clusterTabs (topic engine)', () => {
     expect(byFirst('Garden notes one').color).toBe('green'); // rank 3
   });
 
+  it('reports its progress, ending at 100%', () => {
+    const items = [...topicItems(1, PYTHON, 'docs.example.org'), ...topicItems(2, BAKING, 'kitchen.example.com')];
+    const seen: number[] = [];
+    clusterTabs(items, undefined, (f) => seen.push(f));
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen[seen.length - 1]).toBe(1);
+    expect(seen.every((f) => f >= 0 && f <= 1)).toBe(true);
+  });
+
   it('keeps one window of a single topic together (small selections are barely centred)', () => {
     const items = topicItems(4, ['Japan rail pass', 'Kyoto temples guide', 'Tokyo hotels', 'Osaka street food', 'Japan visa'], 'travel.example.com');
     const r = clusterTabs(items);
@@ -299,6 +308,36 @@ describe('averageLinkageClusters', () => {
       );
       expect(averageLinkageClusters(vectors, threshold)).toEqual(bruteForce(vectors, threshold));
     }
+  });
+
+  it('gives the same groups without the pair matrix (used for large libraries)', () => {
+    for (const [n, seed, threshold] of [
+      [12, 2, 0.2],
+      [40, 4, 0.15],
+      [120, 5, 0.1],
+      [300, 6, 0.2],
+    ] as const) {
+      const rand = mulberry32(seed);
+      const centres = Array.from({ length: 8 }, () => Float32Array.from({ length: 24 }, () => rand() * 2 - 1));
+      const vectors = Array.from({ length: n }, (_, i) =>
+        l2Normalize(Float32Array.from(centres[i % 8], (x) => x + 0.9 * (rand() * 2 - 1)))
+      );
+      expect(averageLinkageClusters(vectors, threshold, { lowMemory: true })).toEqual(
+        averageLinkageClusters(vectors, threshold, { lowMemory: false })
+      );
+    }
+    expect(averageLinkageClusters([basis(0), basis(0), basis(1)], 0.5, { lowMemory: true })).toEqual([[0, 1], [2]]);
+  });
+
+  it.each([false, true])('reports progress up to 100%% (lowMemory: %s)', (lowMemory) => {
+    const rand = mulberry32(9);
+    const vectors = Array.from({ length: 60 }, () => l2Normalize(Float32Array.from({ length: 16 }, () => rand() * 2 - 1)));
+    const seen: number[] = [];
+    averageLinkageClusters(vectors, 0.2, { lowMemory, onProgress: (f) => seen.push(f) });
+    expect(seen.length).toBeGreaterThan(5);
+    expect(seen.length).toBeLessThanOrEqual(101); // at most once per percent
+    expect(seen.every((f, i) => i === 0 || f > seen[i - 1])).toBe(true);
+    expect(seen[seen.length - 1]).toBe(1);
   });
 
   it('handles 0, 1 and identical vectors', () => {

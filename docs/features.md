@@ -278,8 +278,8 @@ Every mutating action reads fresh data and takes a snapshot first. Removing a si
 
 1. **Choose collections:** unnamed collections (saved windows and imports) are selected; collections you named are left alone unless you select them.
 2. **First use:** a consent dialog explains the ~23 MB download of `Xenova/all-MiniLM-L6-v2` from huggingface.co.
-   Up to 5,000 tabs can be organised at a time.
-3. **Analysis:** tabs are embedded on your device in a Web Worker and grouped into broad topics in a second worker, so the page stays responsive. A group needs at least 3 tabs on one topic. Tab data never leaves the device. A run that stops responding fails after 2 minutes instead of hanging.
+   There is no limit on how many tabs you choose. From 1,000 tabs the picker says the run can take several minutes.
+3. **Analysis:** tabs are embedded on your device in a Web Worker and grouped into broad topics in a second worker, so the page stays responsive. A group needs at least 3 tabs on one topic. Tab data never leaves the device. Progress is shown with an estimate of the time left, and Cancel stops the run at once. A run that stops responding fails after 2 minutes instead of hanging.
 4. **Preview:**
    - keep or skip each group (all are kept at first; only kept groups are applied);
    - rename or recolor groups;

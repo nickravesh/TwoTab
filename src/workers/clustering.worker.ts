@@ -1,10 +1,11 @@
 // =============================================================================
 // TwoTab Intelligent Tab Grouping — Web Worker for topic clustering
 // =============================================================================
-// Clustering a large library takes a second or more (average linkage is
-// O(n²) in time and memory), so it runs here, off the page's main thread.
-// Only titles, URLs and embeddings come in; the result refers to tabs by their
-// position in the input, and clusteringClient.ts puts the original tabs back.
+// Clustering takes about 2 s for 1,700 tabs and grows with the square of the
+// tab count, so it runs here, off the page's main thread.
+// Only titles, URLs and embeddings come in. It reports progress while it
+// works; the result refers to tabs by their position in the input, and
+// clusteringClient.ts puts the original tabs back.
 // =============================================================================
 
 import { clusterTabs } from '../lib/semantic/clustering';
@@ -20,9 +21,13 @@ self.onmessage = (event: MessageEvent<ClusterRequest>) => {
       position.set(tab, i);
       return { tab, embedding: embeddings[i] };
     });
-    const result = clusterTabs(items, options);
+    const progress = (fraction: number) => {
+      const message: ClusterResponse = { kind: 'progress', fraction };
+      self.postMessage(message);
+    };
+    const result = clusterTabs(items, options, progress);
     const response: ClusterResponse = {
-      ok: true,
+      kind: 'done',
       clusters: result.clusters.map(({ tabs: members, ...rest }) => ({
         ...rest,
         tabIndices: members.map((t) => position.get(t)!),
@@ -32,7 +37,7 @@ self.onmessage = (event: MessageEvent<ClusterRequest>) => {
     };
     self.postMessage(response);
   } catch (err) {
-    const response: ClusterResponse = { ok: false, error: err instanceof Error ? err.message : String(err) };
+    const response: ClusterResponse = { kind: 'error', error: err instanceof Error ? err.message : String(err) };
     self.postMessage(response);
   }
 };

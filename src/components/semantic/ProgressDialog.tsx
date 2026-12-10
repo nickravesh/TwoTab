@@ -4,11 +4,12 @@
 // Features:
 // 1. Honest progress indicators for downloading, loading, embedding, and clustering
 // 2. Clear status messages without fabricated progress percentages
-// 3. Graceful abort/cancel capability without storage mutation
+// 3. A time-left estimate from the measured pace, for long runs
+// 4. Graceful abort/cancel capability without storage mutation
 // =============================================================================
 
 import { MODEL_DOWNLOAD_SIZE_LABEL } from '@/lib/semantic/constants';
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -37,6 +38,17 @@ interface ProgressDialogProps {
   onCancel?: () => void;
 }
 
+/** "About 4 minutes left", from the pace so far; null until there is enough to go on. */
+export function formatTimeLeft(elapsedMs: number, percent: number): string | null {
+  if (elapsedMs < 5000 || percent < 3 || percent >= 100) return null;
+  const leftMs = (elapsedMs * (100 - percent)) / percent;
+  const minutes = Math.round(leftMs / 60000);
+  if (minutes < 1) return 'Less than a minute left';
+  if (minutes < 90) return `About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left`;
+  const hours = Math.round(minutes / 60);
+  return `About ${hours} ${hours === 1 ? 'hour' : 'hours'} left`;
+}
+
 export const ProgressDialog: React.FC<ProgressDialogProps> = ({
   open,
   stage,
@@ -44,6 +56,21 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
   error,
   onCancel,
 }) => {
+  // When the current stage started, for the time-left estimate.
+  const stageStart = useRef<{ stage: PipelineStage; at: number }>({ stage, at: Date.now() });
+  if (stageStart.current.stage !== stage) stageStart.current = { stage, at: Date.now() };
+
+  const percent =
+    (stage === 'downloading' || stage === 'embedding' || stage === 'clustering') &&
+    downloadProgress?.progress !== undefined &&
+    !isNaN(downloadProgress.progress)
+      ? Math.min(100, Math.max(0, downloadProgress.progress))
+      : null;
+  const timeLeft =
+    open && percent !== null && (stage === 'embedding' || stage === 'clustering')
+      ? formatTimeLeft(Date.now() - stageStart.current.at, percent)
+      : null;
+
   const getStageIcon = () => {
     switch (stage) {
       case 'downloading':
@@ -109,7 +136,9 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
         return 'Generating normalized 384-dimensional vector embeddings for tab titles and domains...';
       }
       case 'clustering':
-        return 'Computing cosine similarities and running complete-linkage agglomerative clustering...';
+        return percent !== null
+          ? `Grouping related tabs into topics (${Math.round(percent)}%)...`
+          : 'Grouping related tabs into topics...';
       case 'error':
         return error || 'An unexpected error occurred during semantic analysis.';
       default:
@@ -135,15 +164,26 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
         {stage !== 'error' && (
           <div className="py-2 space-y-2">
             <div className="w-full bg-muted/60 h-2 rounded-full overflow-hidden relative">
-              {(stage === 'downloading' || stage === 'embedding') && downloadProgress?.progress !== undefined ? (
+              {percent !== null ? (
                 <div
-                  className="bg-primary h-full transition-all duration-300 rounded-full"
-                  style={{ width: `${Math.min(100, Math.max(0, downloadProgress.progress))}%` }}
+                  role="progressbar"
+                  aria-label={getStageTitle()}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(percent)}
+                  className="bg-primary h-full transition-all duration-300 motion-reduce:transition-none rounded-full"
+                  style={{ width: `${percent}%` }}
                 />
               ) : (
-                <div className="bg-primary/80 h-full rounded-full w-full animate-pulse" />
+                <div className="bg-primary/80 h-full rounded-full w-full animate-pulse motion-reduce:animate-none" />
               )}
             </div>
+            {timeLeft && (
+              <p className="text-xs text-foreground/80 text-center" aria-live="polite">
+                {timeLeft}
+                {timeLeft !== 'Less than a minute left' && ' · keep this TwoTab tab open until it finishes'}
+              </p>
+            )}
             <p className="text-[11px] text-muted-foreground/80 text-center font-mono">
               {stage === 'downloading'
                 ? 'Downloading model files from Hugging Face • your tabs are not sent'

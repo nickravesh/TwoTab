@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ConsentDialog } from './ConsentDialog';
-import { ProgressDialog } from './ProgressDialog';
+import { ProgressDialog, formatTimeLeft } from './ProgressDialog';
 import { GroupingPreviewDialog } from './GroupingPreviewDialog';
 import type { ClusterGroup } from '@/lib/semantic';
 import type { Tab } from '@/lib/storage';
@@ -148,12 +148,45 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       );
 
       expect(screen.getByText('Discovering Related Tab Groups...')).toBeDefined();
-      expect(screen.getByText(/complete-linkage agglomerative clustering/i)).toBeDefined();
+      expect(screen.getByText('Grouping related tabs into topics...')).toBeDefined();
       expect(screen.getByText(/Running on this device/i)).toBeDefined();
       expect(screen.queryByText('Analysis Failed')).toBeNull();
+      expect(screen.queryByRole('progressbar')).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(handleCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows clustering progress, and the time left once there is enough to go on', () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-03-01T12:00:00Z'));
+      const props = { open: true, stage: 'clustering' as const, error: null, onCancel: vi.fn() };
+      const { rerender } = render(<ProgressDialog {...props} downloadProgress={{ status: 'clustering', progress: 1 }} />);
+
+      expect(screen.getByText('Grouping related tabs into topics (1%)...')).toBeDefined();
+      expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('1');
+      expect(screen.queryByText(/left/)).toBeNull();
+
+      // 25% after 1 minute: about 3 minutes to go.
+      vi.setSystemTime(new Date('2026-03-01T12:01:00Z'));
+      rerender(<ProgressDialog {...props} downloadProgress={{ status: 'clustering', progress: 25 }} />);
+      expect(screen.getByText(/About 3 minutes left/)).toBeDefined();
+      expect(screen.getByText(/keep this TwoTab tab open/)).toBeDefined();
+
+      // A new stage starts its own estimate.
+      rerender(<ProgressDialog {...props} stage="embedding" downloadProgress={{ status: 'embedding', progress: 50 }} />);
+      expect(screen.queryByText(/left/)).toBeNull();
+      vi.useRealTimers();
+    });
+
+    it('formats the time left from the pace so far', () => {
+      expect(formatTimeLeft(4000, 50)).toBeNull(); // too early to tell
+      expect(formatTimeLeft(60_000, 2)).toBeNull(); // too little done
+      expect(formatTimeLeft(60_000, 100)).toBeNull();
+      expect(formatTimeLeft(10_000, 50)).toBe('Less than a minute left');
+      expect(formatTimeLeft(60_000, 50)).toBe('About 1 minute left');
+      expect(formatTimeLeft(10 * 60_000, 20)).toBe('About 40 minutes left');
+      expect(formatTimeLeft(60 * 60_000, 25)).toBe('About 3 hours left');
     });
 
     it('renders error stage with error message and close button', () => {
@@ -590,6 +623,25 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         expect(screen.queryByText(/Re-clustering will recalculate groups from scratch/i)).toBeNull();
         expect(await screen.findByText('Found 0 groups across 6 tabs')).toBeDefined();
       });
+    });
+
+    it('starts a long "Not grouped" list collapsed, so the groups stay in view', () => {
+      const many: Tab[] = Array.from({ length: 150 }, (_, i) => ({ title: `Loose tab ${i}`, url: `https://example.com/${i}` }));
+      render(
+        <GroupingPreviewDialog
+          open={true}
+          onOpenChange={vi.fn()}
+          clusters={mockClusters}
+          ungroupedTabs={many}
+          onApply={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      );
+      const toggle = screen.getByRole('button', { name: /Not grouped \(150 tabs\)/ });
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(screen.queryByText('Loose tab 0')).toBeNull();
+      fireEvent.click(toggle);
+      expect(screen.getByText('Loose tab 0')).toBeDefined();
     });
 
     describe('keeping or skipping groups', () => {

@@ -55,7 +55,7 @@ import {
 } from 'lucide-react';
 import type { Tab, TabGroupColor } from '@/lib/storage';
 import type { ClusterGroup, TopicSuggestion } from '@/lib/semantic/types';
-import { clusterTabsInBackground } from '@/lib/semantic/clusteringClient';
+import { clusterTabsInBackground, ClusteringCancelledError } from '@/lib/semantic/clusteringClient';
 import { DEFAULT_SIMILARITY_THRESHOLD, GRANULARITY_LEVELS } from '@/lib/semantic/constants';
 import { cn } from '@/lib/utils';
 
@@ -109,6 +109,9 @@ const suggestionKey = (tab: { url?: string; title?: string }) => `${tab.url ?? '
 
 const NO_SUGGESTIONS: TopicSuggestion[] = [];
 
+/** "Not grouped" starts expanded only up to this many tabs. */
+const NOT_GROUPED_EXPANDED_MAX = 100;
+
 const getHostInitial = (host: string): string => {
   const clean = host.replace(/^(docs\.|api\.|en\.|m\.)/, '');
   return (clean.charAt(0) || '•').toUpperCase();
@@ -133,7 +136,9 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
   /** Groups the user unticked: shown, but not applied. */
   const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
   const [isRegrouping, setIsRegrouping] = useState(false);
-  const regroupRequest = useRef(0);
+  const [regroupProgress, setRegroupProgress] = useState(0);
+  /** The running regroup, stopped when another starts or the dialog closes. */
+  const regroupAbort = useRef<AbortController | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editNameValue, setEditNameValue] = useState('');
   const [isApplying, setIsApplying] = useState(false);
@@ -151,16 +156,25 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
       setEditedSuggestions(suggestions);
       setSkippedIds(new Set());
       setIsRegrouping(false);
-      regroupRequest.current += 1;
       setEditingGroupId(null);
       setIsApplying(false);
       setGranularity(initialThreshold);
       setSearchQuery('');
       setHasUserEdits(false);
       setPendingGranularity(null);
-      setIsUngroupedExpanded(true);
+      // A long list starts collapsed so the groups stay in view.
+      setIsUngroupedExpanded(ungroupedTabs.length <= NOT_GROUPED_EXPANDED_MAX);
     }
   }, [open, clusters, ungroupedTabs, suggestions, initialThreshold]);
+
+  // Closing the dialog (or unmounting it) stops a regroup still running.
+  useEffect(() => {
+    if (!open) return;
+    return () => {
+      regroupAbort.current?.abort();
+      regroupAbort.current = null;
+    };
+  }, [open]);
 
   // Regroup the same tabs at another granularity (in a background worker).
   // Only the latest request's result is shown.
@@ -168,11 +182,23 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
     setGranularity(newThreshold);
     setPendingGranularity(null);
     if (!items || items.length < 2) return;
-    const request = ++regroupRequest.current;
+    regroupAbort.current?.abort();
+    const request = new AbortController();
+    regroupAbort.current = request;
     setIsRegrouping(true);
+    setRegroupProgress(0);
     try {
-      const result = await clusterTabsInBackground(items, { similarityThreshold: newThreshold });
-      if (request !== regroupRequest.current) return;
+      const result = await clusterTabsInBackground(
+        items,
+        { similarityThreshold: newThreshold },
+        {
+          signal: request.signal,
+          onProgress: (fraction) => {
+            if (regroupAbort.current === request) setRegroupProgress(fraction);
+          },
+        }
+      );
+      if (regroupAbort.current !== request) return;
       setEditedClusters(result.clusters);
       setEditedUngrouped(result.ungroupedTabs);
       setEditedSuggestions(result.suggestions ?? []);
@@ -180,9 +206,12 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
       setEditingGroupId(null);
       setHasUserEdits(false);
     } catch (err) {
-      console.error('[TwoTab AI] Regrouping failed:', err);
+      if (!(err instanceof ClusteringCancelledError)) console.error('[TwoTab AI] Regrouping failed:', err);
     } finally {
-      if (request === regroupRequest.current) setIsRegrouping(false);
+      if (regroupAbort.current === request) {
+        regroupAbort.current = null;
+        setIsRegrouping(false);
+      }
     }
   };
 
@@ -513,7 +542,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 >
                   <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider pl-2 pr-1 flex items-center gap-1">
                     {isRegrouping && <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
-                    Groups:
+                    {isRegrouping && regroupProgress > 0 ? `Regrouping ${Math.round(regroupProgress * 100)}%` : 'Groups:'}
                   </span>
                   {GRANULARITY_LEVELS.map((level) => {
                     const active = Math.abs(granularity - level.threshold) < 1e-6;

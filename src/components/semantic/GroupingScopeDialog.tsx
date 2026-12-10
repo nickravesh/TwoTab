@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Sparkles } from 'lucide-react';
 import { type TabGroup, getRelativeTime } from '@/lib/storage';
 import { defaultGroupingScope, hasAutomaticName } from '@/lib/semantic/scope';
-import { MAX_GROUPING_TABS } from '@/lib/semantic/constants';
+import { LARGE_GROUPING_SELECTION } from '@/lib/semantic/constants';
 
 interface GroupingScopeDialogProps {
   open: boolean;
@@ -103,7 +103,7 @@ export const GroupingScopeDialog: React.FC<GroupingScopeDialogProps> = ({ open, 
   const named = useMemo(() => groups.filter((g) => !hasAutomaticName(g)), [groups]);
   const chosen = useMemo(() => groups.filter((g) => selected.has(g.id)), [groups, selected]);
   const chosenTabs = chosen.reduce((sum, g) => sum + (g.tabs?.length ?? 0), 0);
-  const tooMany = chosenTabs > MAX_GROUPING_TABS;
+  const isLarge = chosenTabs >= LARGE_GROUPING_SELECTION;
 
   const toggle = (id: number) =>
     setSelected((prev) => {
@@ -163,9 +163,9 @@ export const GroupingScopeDialog: React.FC<GroupingScopeDialogProps> = ({ open, 
               ? 'Select at least one collection.'
               : chosenTabs < 2
                 ? 'Select collections with at least 2 tabs in total.'
-                : tooMany
-                  ? `${chosenTabs.toLocaleString()} tabs selected. Choose up to ${MAX_GROUPING_TABS.toLocaleString()} at a time.`
-                  : `${tabsLabel(chosenTabs)} from ${chosen.length} ${chosen.length === 1 ? 'collection' : 'collections'}`}
+                : `${chosenTabs.toLocaleString()} ${chosenTabs === 1 ? 'tab' : 'tabs'} from ${chosen.length} ${
+                    chosen.length === 1 ? 'collection' : 'collections'
+                  }${isLarge ? '. This can take several minutes; you will see progress and can cancel.' : ''}`}
           </p>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} className="rounded-lg text-xs">
@@ -173,7 +173,7 @@ export const GroupingScopeDialog: React.FC<GroupingScopeDialogProps> = ({ open, 
             </Button>
             <Button
               size="sm"
-              disabled={chosenTabs < 2 || tooMany}
+              disabled={chosenTabs < 2}
               onClick={() => {
                 onOpenChange(false);
                 onConfirm(chosen);

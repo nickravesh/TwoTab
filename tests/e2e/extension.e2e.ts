@@ -156,8 +156,12 @@ test.describe('clustering worker', () => {
       };
       const titles = ['Python asyncio', 'Python typing', 'Python packaging', 'Bread starter', 'Bread flour', 'Bread oven'];
       const worker = new Worker(chrome.runtime.getURL(path), { type: 'module' });
+      const progress: number[] = [];
       const response = await new Promise<any>((resolve, reject) => {
-        worker.onmessage = (e) => resolve(e.data);
+        worker.onmessage = (e) => {
+          if (e.data.kind === 'progress') progress.push(e.data.fraction);
+          else resolve(e.data);
+        };
         worker.onerror = (e) => reject(new Error(e.message || 'worker failed to start'));
         worker.postMessage({
           tabs: titles.map((title, i) => ({ title, url: `https://example.com/${i}` })),
@@ -165,10 +169,11 @@ test.describe('clustering worker', () => {
         });
       });
       worker.terminate();
-      return response;
+      return { ...response, progress };
     }, `assets/${file}`);
 
-    expect(result.ok).toBe(true);
+    expect(result.kind).toBe('done');
+    expect(result.progress.at(-1)).toBe(1);
     expect(result.clusters.map((c: { tabIndices: number[] }) => c.tabIndices.sort())).toEqual([
       [0, 1, 2],
       [3, 4, 5],

@@ -1244,6 +1244,8 @@ function AppContent() {
   const [aiTargetGroups, setAiTargetGroups] = useState<TabGroup[]>([]);
   const [aiCachedScanTimestamp, setAiCachedScanTimestamp] = useState<number | null>(null);
   const aiCancelledRef = useRef<boolean>(false);
+  /** Stops the clustering worker when the user cancels. */
+  const aiClusteringAbortRef = useRef<AbortController | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiScopeOpen, setAiScopeOpen] = useState(false);
 
@@ -1352,13 +1354,24 @@ function AppContent() {
       if (aiCancelledRef.current) return;
 
       setAiProgressStage('clustering');
+      setAiDownloadProgress({ status: 'clustering', progress: 0 });
       const items = allTabs.map((tab, idx) => ({
         tab,
         embedding: embeddings[idx],
       }));
 
-      // Runs in a Web Worker so a large library does not freeze the page.
-      const clusteringResult = await clusterTabsInBackground(items);
+      // Runs in a Web Worker so a large library does not freeze the page;
+      // Cancel stops it.
+      const clustering = new AbortController();
+      aiClusteringAbortRef.current = clustering;
+      const clusteringResult = await clusterTabsInBackground(items, undefined, {
+        signal: clustering.signal,
+        onProgress: (fraction) => {
+          if (!aiCancelledRef.current) setAiDownloadProgress({ status: 'clustering', progress: fraction * 100 });
+        },
+      }).finally(() => {
+        if (aiClusteringAbortRef.current === clustering) aiClusteringAbortRef.current = null;
+      });
 
       if (aiCancelledRef.current) return;
 
@@ -2403,6 +2416,7 @@ function AppContent() {
         error={aiErrorMessage}
         onCancel={() => {
           aiCancelledRef.current = true;
+          aiClusteringAbortRef.current?.abort();
           getEmbeddingProvider().terminate();
           setAiProgressOpen(false);
           setAiProgressStage('idle');

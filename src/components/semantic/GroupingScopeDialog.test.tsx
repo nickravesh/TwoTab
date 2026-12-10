@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { GroupingScopeDialog } from './GroupingScopeDialog';
-import { MAX_GROUPING_TABS } from '@/lib/semantic/constants';
+import { LARGE_GROUPING_SELECTION } from '@/lib/semantic/constants';
 import type { TabGroup } from '@/lib/storage';
 
 const collection = (id: number, name: string, tabCount: number): TabGroup => ({
@@ -12,24 +12,24 @@ const collection = (id: number, name: string, tabCount: number): TabGroup => ({
   tabs: Array.from({ length: tabCount }, (_, i) => ({ title: `Tab ${id}-${i}`, url: `https://example.com/${id}/${i}` })),
 });
 
-describe('<GroupingScopeDialog /> tab limit', () => {
-  it(`allows up to ${MAX_GROUPING_TABS} tabs and explains the limit beyond that`, () => {
+describe('<GroupingScopeDialog /> large selections', () => {
+  it('has no upper limit, and says when a selection will take a while', () => {
     const onConfirm = vi.fn();
-    const big = collection(1, 'Window Group', MAX_GROUPING_TABS - 10);
-    const more = collection(2, 'Reading list', 20);
-    render(<GroupingScopeDialog open onOpenChange={vi.fn()} groups={[big, more]} onConfirm={onConfirm} />);
+    const small = collection(1, 'Window Group', LARGE_GROUPING_SELECTION - 10);
+    const huge = collection(2, 'Reading list', 20_000);
+    render(<GroupingScopeDialog open onOpenChange={vi.fn()} groups={[small, huge]} onConfirm={onConfirm} />);
+
+    expect(screen.getByText('990 tabs from 1 collection')).toBeDefined();
+    expect(screen.queryByText(/several minutes/)).toBeNull();
+
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    expect(
+      screen.getByText('20,990 tabs from 2 collections. This can take several minutes; you will see progress and can cancel.')
+    ).toBeDefined();
 
     const organize = screen.getByRole('button', { name: /Organize/ });
     expect(organize).toHaveProperty('disabled', false);
-
-    // Selecting the named collection takes the total over the limit.
-    fireEvent.click(screen.getAllByRole('checkbox')[1]);
-    expect(organize).toHaveProperty('disabled', true);
-    expect(screen.getByText("5,010 tabs selected. Choose up to 5,000 at a time.")).toBeDefined();
-
-    fireEvent.click(screen.getAllByRole('checkbox')[1]);
-    expect(organize).toHaveProperty('disabled', false);
     fireEvent.click(organize);
-    expect(onConfirm).toHaveBeenCalledWith([big]);
+    expect(onConfirm).toHaveBeenCalledWith([small, huge]);
   });
 });

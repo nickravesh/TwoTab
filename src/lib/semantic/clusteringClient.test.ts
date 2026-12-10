@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { clusterTabsInBackground, type ClusterRequest } from './clusteringClient';
+import { clusterTabsInBackground, ClusteringCancelledError, type ClusterRequest } from './clusteringClient';
 import { clusterTabs } from './clustering';
 import { REFERENCE_MEAN_LATIN } from './referenceVectors';
 import { topicEmbedding } from '../../../tests/helpers/vectors';
@@ -19,8 +19,12 @@ const ITEMS = [
   item('Parking permit renewal', null),
 ];
 
-/** Runs the real worker module on this thread, with cloning like a real worker. */
-async function installFakeWorker(behaviour: 'work' | 'fail' = 'work') {
+/**
+ * Runs the real worker module on this thread, with cloning like a real worker.
+ * 'fail': the worker cannot start. 'crash': clustering throws inside it.
+ * 'slow': progress arrives, but the result never does.
+ */
+async function installFakeWorker(behaviour: 'work' | 'fail' | 'crash' | 'slow' = 'work') {
   const posted: unknown[] = [];
   vi.spyOn(self, 'postMessage').mockImplementation((message: unknown) => {
     posted.push(message);
@@ -44,8 +48,18 @@ async function installFakeWorker(behaviour: 'work' | 'fail' = 'work') {
           this.onerror?.({ message: 'Failed to load worker script' } as ErrorEvent);
           return;
         }
-        handler({ data: structuredClone(request) } as MessageEvent);
-        this.onmessage?.({ data: structuredClone(posted.pop()) } as MessageEvent);
+        posted.length = 0;
+        const data = structuredClone(request);
+        if (behaviour === 'crash') data.embeddings = null as never;
+        handler({ data } as MessageEvent);
+        const messages = behaviour === 'slow' ? posted.slice(0, 3).filter((m: any) => m.kind === 'progress') : [...posted];
+        // Deliver one message per task, as a real worker would; a terminated
+        // worker delivers nothing more.
+        messages.forEach((message, i) =>
+          setTimeout(() => {
+            if (!this.terminated) this.onmessage?.({ data: structuredClone(message) } as MessageEvent);
+          }, i)
+        );
       }, 0);
     }
     terminate() {
@@ -90,6 +104,41 @@ describe('clusterTabsInBackground', () => {
     expect(result.ungroupedTabs).toHaveLength(1);
     expect(result.ungroupedTabs[0]).toBe(ITEMS[6].tab);
     expect(result.suggestions).toEqual(expected.suggestions);
+  });
+
+  it('passes progress on, ending at 100%', async () => {
+    await installFakeWorker();
+    const seen: number[] = [];
+    await clusterTabsInBackground(ITEMS, undefined, { onProgress: (f) => seen.push(f) });
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen[seen.length - 1]).toBe(1);
+  });
+
+  it('stops the worker when cancelled', async () => {
+    const workers = await installFakeWorker('slow');
+    const controller = new AbortController();
+    const run = clusterTabsInBackground(ITEMS, undefined, {
+      signal: controller.signal,
+      onProgress: () => controller.abort(),
+    });
+    await expect(run).rejects.toBeInstanceOf(ClusteringCancelledError);
+    expect(workers[0].terminated).toBe(true);
+  });
+
+  it('does not start when already cancelled', async () => {
+    const workers = await installFakeWorker();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(clusterTabsInBackground(ITEMS, undefined, { signal: controller.signal })).rejects.toBeInstanceOf(
+      ClusteringCancelledError
+    );
+    expect(workers).toHaveLength(0);
+  });
+
+  it('reports a failure inside clustering instead of running it again on the page', async () => {
+    const workers = await installFakeWorker('crash');
+    await expect(clusterTabsInBackground(ITEMS)).rejects.toThrow();
+    expect(workers[0].terminated).toBe(true);
   });
 
   it('falls back to this thread when the worker fails', async () => {

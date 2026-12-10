@@ -3,7 +3,8 @@
 // =============================================================================
 // `clusterTabsInBackground` runs `clusterTabs` in a Web Worker
 // (src/workers/clustering.worker.ts) so the page stays responsive while a
-// large library is grouped. The result holds the caller's own tab objects.
+// large library is grouped. It reports progress, can be cancelled, and the
+// result holds the caller's own tab objects.
 //
 // Where no worker can run (tests, or a worker that fails to start), it
 // clusters on this thread instead: same result, just without the offload.
@@ -20,28 +21,62 @@ export interface ClusterRequest {
   options?: ClusteringOptions;
 }
 
-/** Message from the worker: tabs are referred to by input position. */
+/** Messages from the worker: progress, then the result (tabs by input position) or an error. */
 export type ClusterResponse =
+  | { kind: 'progress'; fraction: number }
   | {
-      ok: true;
+      kind: 'done';
       clusters: Array<Omit<ClusterGroup, 'tabs'> & { tabIndices: number[] }>;
       ungroupedIndices: number[];
       suggestions: TopicSuggestion[];
     }
-  | { ok: false; error: string };
+  | { kind: 'error'; error: string };
 
-function runInWorker(items: Array<{ tab: Tab; embedding: Float32Array }>, options?: ClusteringOptions) {
+/** Thrown when a run is cancelled through its AbortSignal. */
+export class ClusteringCancelledError extends Error {
+  constructor() {
+    super('Grouping was cancelled.');
+    this.name = 'ClusteringCancelledError';
+  }
+}
+
+export interface BackgroundClusteringHooks {
+  /** Fraction of the work done, from 0 to 1. */
+  onProgress?: (fraction: number) => void;
+  /** Aborting stops the worker at once. */
+  signal?: AbortSignal;
+}
+
+/** The worker could not run; clustering on this thread is the fallback. */
+class WorkerUnavailableError extends Error {}
+
+function runInWorker(
+  items: Array<{ tab: Tab; embedding: Float32Array }>,
+  options: ClusteringOptions | undefined,
+  hooks: BackgroundClusteringHooks
+) {
   return new Promise<ClusteringResult>((resolve, reject) => {
     const worker = new Worker(new URL('../../workers/clustering.worker.ts', import.meta.url), { type: 'module' });
+    const onAbort = () => {
+      finish();
+      reject(new ClusteringCancelledError());
+    };
     const finish = () => {
       worker.onmessage = null;
       worker.onerror = null;
       worker.terminate();
+      hooks.signal?.removeEventListener('abort', onAbort);
     };
+    hooks.signal?.addEventListener('abort', onAbort);
     worker.onmessage = (event: MessageEvent<ClusterResponse>) => {
-      finish();
       const data = event.data;
-      if (!data.ok) {
+      if (data.kind === 'progress') {
+        hooks.onProgress?.(data.fraction);
+        return;
+      }
+      finish();
+      if (data.kind === 'error') {
+        // Clustering itself failed: running it again on the page would too.
         reject(new Error(data.error));
         return;
       }
@@ -56,7 +91,7 @@ function runInWorker(items: Array<{ tab: Tab; embedding: Float32Array }>, option
     };
     worker.onerror = (event) => {
       finish();
-      reject(new Error(event.message || 'The clustering worker failed to start.'));
+      reject(new WorkerUnavailableError(event.message || 'The clustering worker failed to start.'));
     };
     const request: ClusterRequest = {
       tabs: items.map(({ tab }) => ({ title: tab.title ?? '', url: tab.url ?? '' })),
@@ -70,15 +105,20 @@ function runInWorker(items: Array<{ tab: Tab; embedding: Float32Array }>, option
 /** Groups tabs into topics without blocking the page. */
 export async function clusterTabsInBackground(
   items: Array<{ tab: Tab; embedding: Float32Array }>,
-  options?: ClusteringOptions
+  options?: ClusteringOptions,
+  hooks: BackgroundClusteringHooks = {}
 ): Promise<ClusteringResult> {
+  if (hooks.signal?.aborted) throw new ClusteringCancelledError();
   if (items.length === 0) return { clusters: [], ungroupedTabs: [], suggestions: [] };
   if (typeof Worker !== 'undefined') {
     try {
-      return await runInWorker(items, options);
+      return await runInWorker(items, options, hooks);
     } catch (err) {
+      if (!(err instanceof WorkerUnavailableError)) throw err;
       console.warn('[TwoTab AI] Clustering worker unavailable; grouping on the page instead.', err);
     }
   }
-  return clusterTabs(items, options);
+  const result = clusterTabs(items, options, hooks.onProgress);
+  if (hooks.signal?.aborted) throw new ClusteringCancelledError();
+  return result;
 }

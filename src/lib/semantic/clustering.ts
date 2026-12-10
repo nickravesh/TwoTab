@@ -13,7 +13,9 @@
 //    blended with a reference mean (CENTRING_PRIOR_WEIGHT), so a small
 //    selection about a single topic is not centred away.
 // 4. Average-linkage agglomerative clustering (nearest-neighbour chain, O(n²))
-//    on cosine similarity of the centred vectors, cut at the threshold.
+//    on cosine similarity of the centred vectors, cut at the threshold. Up to
+//    PAIR_MATRIX_MAX_TABS tabs it keeps every pair's similarity; above that it
+//    keeps one summed vector per group instead (same result, little memory).
 //    Groups with fewer than `minimumGroupSize` different tabs are dissolved.
 // 5. Every remaining tab stays where it is. When one is close enough to a
 //    topic's centre, the topic is offered for it ("Needs a look").
@@ -38,6 +40,7 @@ import {
   DEFAULT_SIMILARITY_THRESHOLD,
   DEFAULT_MINIMUM_GROUP_SIZE,
   CENTRING_PRIOR_WEIGHT,
+  PAIR_MATRIX_MAX_TABS,
 } from './constants';
 import { computeCosineSimilarity, l2Normalize } from './similarity';
 import { normalizeTab } from './normalization';
@@ -163,28 +166,65 @@ function dot(a: Float32Array, b: Float32Array): number {
   return s;
 }
 
+/** Calls `onProgress` with a fraction in [0, 1], at most once per percent. */
+function progressReporter(onProgress?: (fraction: number) => void) {
+  let last = -1;
+  return (fraction: number) => {
+    if (!onProgress) return;
+    const pct = Math.floor(Math.min(1, Math.max(0, fraction)) * 100);
+    if (pct > last) {
+      last = pct;
+      onProgress(pct / 100);
+    }
+  };
+}
+
+export interface LinkageOptions {
+  /**
+   * Keep one summed vector per group instead of every pair's similarity.
+   * Default: only above PAIR_MATRIX_MAX_TABS vectors.
+   */
+  lowMemory?: boolean;
+  /** Fraction of the work done, from 0 to 1. */
+  onProgress?: (fraction: number) => void;
+}
+
 /**
  * Average-linkage clustering of unit vectors by cosine similarity, cut at
  * `threshold`: two groups join while the mean similarity over all their
  * cross pairs is at least the threshold. Returns groups of indices, each
  * sorted ascending, in order of their first index.
  *
- * Uses the nearest-neighbour chain algorithm (O(n²) time) with a condensed
- * similarity matrix (n²/2 floats), then cuts the dendrogram top-down so that
- * rounding cannot split a group whose parent was kept.
+ * Uses the nearest-neighbour chain algorithm (O(n²) time). Up to
+ * PAIR_MATRIX_MAX_TABS vectors it keeps a condensed similarity matrix
+ * (n²/2 floats, about 50 MB at 5,000) and cuts the dendrogram top-down, so
+ * rounding cannot split a group whose parent was kept. Above that it uses
+ * `lowMemoryAverageLinkage`, which gives the same groups.
  */
-export function averageLinkageClusters(vectors: Float32Array[], threshold: number): number[][] {
+export function averageLinkageClusters(
+  vectors: Float32Array[],
+  threshold: number,
+  options?: LinkageOptions
+): number[][] {
   const n = vectors.length;
   if (n === 0) return [];
   if (n === 1) return [[0]];
+  if (options?.lowMemory ?? n > PAIR_MATRIX_MAX_TABS) {
+    return lowMemoryAverageLinkage(vectors, threshold, options?.onProgress);
+  }
+  const report = progressReporter(options?.onProgress);
 
-  // Condensed upper triangle: (i, j), i < j.
+  // Condensed upper triangle: (i, j), i < j. Filling it is about half the work.
   const rowStart = new Float64Array(n);
   for (let i = 0; i < n; i++) rowStart[i] = (i * (2 * n - i - 1)) / 2 - i - 1;
   const sims = new Float32Array((n * (n - 1)) / 2);
+  const pairs = (n * (n - 1)) / 2;
+  let filled = 0;
   for (let i = 0; i < n; i++) {
     const base = rowStart[i];
     for (let j = i + 1; j < n; j++) sims[base + j] = dot(vectors[i], vectors[j]);
+    filled += n - 1 - i;
+    report((0.5 * filled) / pairs);
   }
   const at = (i: number, j: number) => (i < j ? rowStart[i] + j : rowStart[j] + i);
 
@@ -238,6 +278,7 @@ export function averageLinkageClusters(vectors: Float32Array[], threshold: numbe
       right.push(nodeOfSlot[drop]);
       height.push(bestSim);
       nodeOfSlot[keep] = n + left.length - 1;
+      report(0.5 + (0.5 * left.length) / (n - 1));
     } else {
       chain.push(best);
     }
@@ -269,6 +310,93 @@ export function averageLinkageClusters(vectors: Float32Array[], threshold: numbe
     }
   }
   return groups.sort((x, y) => x[0] - y[0]);
+}
+
+/**
+ * Average linkage without a pair matrix: memory grows with the number of
+ * tabs, not its square, so any library fits.
+ *
+ * - With unit vectors, the average similarity between two groups is the dot
+ *   product of their summed vectors divided by both sizes, so a group needs
+ *   only its sum.
+ * - A group whose nearest neighbour is below the threshold is set aside at
+ *   once: merging only averages similarities, so it can never reach the
+ *   threshold again, and setting it aside changes no other merge above it.
+ *   Most tabs and finished topics leave early, which keeps large runs fast.
+ *
+ * Gives the same groups as the matrix version (up to floating-point ties).
+ */
+function lowMemoryAverageLinkage(
+  vectors: Float32Array[],
+  threshold: number,
+  onProgress?: (fraction: number) => void
+): number[][] {
+  const n = vectors.length;
+  const dims = vectors[0].length;
+  const report = progressReporter(onProgress);
+  const sums = new Float32Array(n * dims);
+  vectors.forEach((v, i) => sums.set(v, i * dims));
+  const size = new Float64Array(n).fill(1);
+  const active = new Uint8Array(n).fill(1);
+  const members: number[][] = vectors.map((_, i) => [i]);
+  const done: number[] = [];
+
+  const similarity = (a: number, b: number) => {
+    const oa = a * dims;
+    const ob = b * dims;
+    let s = 0;
+    for (let d = 0; d < dims; d++) s += sums[oa + d] * sums[ob + d];
+    return s / (size[a] * size[b]);
+  };
+
+  let remaining = n;
+  let next = 0; // lowest index that may still be active
+  const chain: number[] = [];
+  while (remaining > 0) {
+    if (chain.length === 0) {
+      while (!active[next]) next++;
+      chain.push(next);
+    }
+    const a = chain[chain.length - 1];
+    const prev = chain.length >= 2 ? chain[chain.length - 2] : -1;
+    // Ties go to the previous chain element, which guarantees termination.
+    let best = prev;
+    let bestSim = prev >= 0 ? similarity(a, prev) : -Infinity;
+    for (let k = 0; k < n; k++) {
+      if (!active[k] || k === a) continue;
+      const s = similarity(a, k);
+      if (s > bestSim || best < 0) {
+        bestSim = s;
+        best = k;
+      }
+    }
+
+    if (best < 0 || !(bestSim >= threshold)) {
+      // Nothing is close enough, now or later: this group is final.
+      active[a] = 0;
+      remaining--;
+      done.push(a);
+      chain.pop();
+    } else if (best === prev) {
+      chain.pop();
+      chain.pop();
+      const keep = Math.min(a, prev);
+      const drop = Math.max(a, prev);
+      const ok = keep * dims;
+      const od = drop * dims;
+      for (let d = 0; d < dims; d++) sums[ok + d] += sums[od + d];
+      size[keep] += size[drop];
+      for (const m of members[drop]) members[keep].push(m);
+      members[drop] = [];
+      active[drop] = 0;
+      remaining--;
+    } else {
+      chain.push(best);
+    }
+    report(1 - remaining / n);
+  }
+
+  return done.map((i) => members[i].sort((x, y) => x - y)).sort((x, y) => x[0] - y[0]);
 }
 
 // -----------------------------------------------------------------------------
@@ -364,10 +492,12 @@ interface DistinctItem {
  * - `similarityThreshold`: the topic threshold between centred embeddings
  *   (default 0.20; the preview offers 0.15 / 0.20 / 0.25).
  * - `minimumGroupSize`: different tabs a topic needs (default 3).
+ * - `onProgress`: fraction of the work done, from 0 to 1.
  */
 export function clusterTabs(
   items: Array<{ tab: Tab; embedding: Float32Array }>,
-  options?: ClusteringOptions
+  options?: ClusteringOptions,
+  onProgress?: (fraction: number) => void
 ): ClusteringResult {
   const threshold = options?.similarityThreshold ?? DEFAULT_SIMILARITY_THRESHOLD;
   const minSize = Math.max(1, options?.minimumGroupSize ?? DEFAULT_MINIMUM_GROUP_SIZE);
@@ -410,7 +540,10 @@ export function clusterTabs(
     );
 
     // 4. Average linkage, then dissolve groups that are too small.
-    const groups = averageLinkageClusters(centred, threshold).filter((g) => g.length >= minSize);
+    // Linkage is nearly all the work; naming the topics is the rest.
+    const groups = averageLinkageClusters(centred, threshold, {
+      onProgress: onProgress && ((f) => onProgress(0.95 * f)),
+    }).filter((g) => g.length >= minSize);
     const keywordNames =
       groups.length > 0
         ? nameTopicsByKeywords(
@@ -499,5 +632,6 @@ export function clusterTabs(
   }
 
   const ungroupedTabs = items.filter((_, idx) => !placed.has(idx)).map((item) => item.tab);
+  onProgress?.(1);
   return { clusters, ungroupedTabs, suggestions };
 }

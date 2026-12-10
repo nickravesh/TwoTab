@@ -160,10 +160,17 @@ export const DEFAULT_MINIMUM_GROUP_SIZE = 3;
 export const CENTRING_PRIOR_WEIGHT = 80;
 
 /**
- * The most tabs one run organises. Clustering keeps a similarity for every
- * pair of tabs, which is about 50 MB at this size.
+ * Up to this many different tabs, clustering keeps every pair's similarity
+ * (about 50 MB at this size). Above it, it keeps one summed vector per group
+ * instead: the same groups, with memory that grows only with the tab count.
  */
-export const MAX_GROUPING_TABS = 5000;
+export const PAIR_MATRIX_MAX_TABS = 5000;
+
+/**
+ * From this many tabs, the collection picker says that a run can take
+ * several minutes. There is no upper limit.
+ */
+export const LARGE_GROUPING_SELECTION = 1000;
 
 /** Maximum length of the synthesized semantic text prompt in characters */
 export const MAX_SEMANTIC_PROMPT_LENGTH = 512;
