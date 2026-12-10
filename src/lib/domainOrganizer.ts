@@ -16,6 +16,7 @@ import {
   type TabGroupColor,
   updateLibrary,
   removeTabsByRef,
+  type RemovedTabsUndo,
   generateUniqueGroupId,
   getFaviconUrl,
 } from './storage';
@@ -549,12 +550,12 @@ export async function deleteSingleTabInstance(
   groupId: number,
   tabIndex: number,
   url: string
-): Promise<{ success: boolean; remainingTabsCount: number }> {
+): Promise<{ success: boolean; remainingTabsCount: number; undo?: RemovedTabsUndo }> {
   const outcome = await updateLibrary(({ tabGroups }) => {
     const result = removeTabsByRef(tabGroups, [{ groupId, tabIndex, url }]);
     if (result.removedCount === 0) return null;
     const remaining = result.groups.find((g) => g.id === groupId)?.tabs.length ?? 0;
-    return { next: { tabGroups: result.groups }, result: { success: true, remainingTabsCount: remaining } };
+    return { next: { tabGroups: result.groups }, result: { success: true, remainingTabsCount: remaining, undo: result.undo } };
   }, { snapshot: true });
 
   return outcome ?? { success: false, remainingTabsCount: 0 };

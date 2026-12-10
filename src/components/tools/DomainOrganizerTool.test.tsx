@@ -353,6 +353,23 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     expect((await screen.findByRole('status')).textContent).toContain('Removed "GitHub PRs"');
   });
 
+  it('undoes a single-tab delete (real storage)', async () => {
+    const mock = installChromeMock({ local: { tabGroups: mockTabGroups, archivedGroups: [], _backupSnapshots: [] } });
+    const onDataMutated = vi.fn();
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+
+    fireEvent.click(within(domainCard('github.com')).getAllByTitle('Remove tab from collection')[1]);
+
+    const toast = await screen.findByRole('status');
+    expect(toast.textContent).toContain('Removed "GitHub PRs"');
+    expect(mock.local.tabGroups[0].tabs.map((t) => t.title)).toEqual(['GitHub TwoTab Repo', 'Google Search']);
+
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored "GitHub PRs"'));
+    expect(mock.local.tabGroups).toEqual(mockTabGroups);
+    expect(onDataMutated).toHaveBeenCalledTimes(2);
+  });
+
   it('reports a single tab that no longer exists', async () => {
     vi.spyOn(domainOrganizerLib, 'deleteSingleTabInstance').mockResolvedValue({
       success: false,

@@ -219,17 +219,33 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(res.statusCode).toBe(200);
     });
 
-    it('HEAD timeout: reports "Connection timed out" without a GET retry', async () => {
+    it('HEAD timeout: retries once with GET and uses its answer', async () => {
+      vi.useFakeTimers();
+      // A server that never answers HEAD but serves GET normally.
+      const fetchMock = stubFetch((url: string, init?: RequestInit) =>
+        init?.method === 'HEAD'
+          ? abortableFetch(() => response(200, url), 60_000)(url, init)
+          : Promise.resolve(response(200, url)));
+
+      const pending = checkSingleUrl('https://head-hangs.com', 1000);
+      await vi.advanceTimersByTimeAsync(1000);
+      const res = await pending;
+
+      expect(res).toMatchObject({ status: 'healthy', statusCode: 200 });
+      expect(fetchMock.mock.calls.map((c) => (c[1] as RequestInit).method)).toEqual(['HEAD', 'GET']);
+    });
+
+    it('HEAD and GET both time out: reports "Connection timed out"', async () => {
       vi.useFakeTimers();
       const fetchMock = stubFetch(abortableFetch(() => response(200, 'https://slow.com'), 60_000));
 
       const pending = checkSingleUrl('https://slow.com', 1000);
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(2000);
       const res = await pending;
 
       expect(res).toMatchObject({ status: 'unreachable', error: 'Connection timed out' });
       expect(res.statusCode).toBeUndefined();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it('Unreachable: a refused connection while online is unreachable with the error message', async () => {
@@ -422,6 +438,35 @@ describe('Link Health & Dead Link Inspector Engine', () => {
 
       expect(results['https://cached.com'].status).toBe('broken');
       expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://new.com']);
+    });
+
+    it('forceRefresh re-checks everything but keeps older results until each is replaced', async () => {
+      const old = new Date(Date.now() - 60_000).toISOString();
+      mock.local.seed({ twotab_link_health_cache: {
+        'https://a.com': { url: 'https://a.com', status: 'broken', statusCode: 404, checkedAt: old },
+        'https://b.com': { url: 'https://b.com', status: 'broken', statusCode: 404, checkedAt: old },
+      } });
+      const fetchMock = stubFetch(abortableFetch((url) => response(200, url), 50));
+      const controller = new HealthScanController({ maxGlobalConcurrency: 1 });
+      const progress = vi.fn();
+
+      const scan = controller.scan(
+        [{ url: 'https://a.com', title: 'a' }, { url: 'https://b.com', title: 'b' }],
+        progress,
+        { forceRefresh: true },
+      );
+      await vi.advanceTimersByTimeAsync(60); // a.com rechecked, b.com in flight
+      controller.cancel();
+      await vi.runAllTimersAsync();
+      const results = await scan;
+
+      expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['https://a.com', 'https://b.com']);
+      // a.com was replaced; b.com was never rechecked, so its old result survives.
+      expect(results['https://a.com'].status).toBe('healthy');
+      expect(results['https://b.com']).toMatchObject({ status: 'broken', checkedAt: old });
+      expect(db().twotab_link_health_cache['https://b.com']).toMatchObject({ status: 'broken' });
+      // Progress reports pass only the newest result, never the whole map.
+      for (const call of progress.mock.calls) expect(call.length).toBeLessThanOrEqual(2);
     });
 
     it('pause stops further requests and resume completes the scan', async () => {

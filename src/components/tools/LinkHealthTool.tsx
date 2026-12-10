@@ -9,7 +9,6 @@ import {
   type LinkHealthScanState,
   getLinkHealthCache,
   getLinkHealthScanState,
-  clearLinkHealthCache,
   applyBatchRedirects,
   quarantineBrokenLinks,
   purgeBrokenLinks,
@@ -269,9 +268,9 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     });
   };
 
-  const handleRescanAll = async () => {
-    await clearLinkHealthCache();
-    setResults({});
+  // Re-checks every link. Existing results stay visible (and stay cached) until
+  // each one is replaced, so stopping a re-scan midway never loses data.
+  const handleRescanAll = () => {
     handleStartScan(true);
   };
 
@@ -457,7 +456,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 onClick={handleRescanAll}
                 disabled={progress.isScanning}
                 className="text-xs h-8 gap-1.5"
-                title="Wipe local cache and perform a full fresh network health scan"
+                title="Check every link again. Current results stay visible until each link is rechecked."
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Re-scan All
@@ -494,7 +493,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                   </span>
                 ) : progress.isPaused ? (
                   <span className="flex items-center gap-1.5 text-warning font-semibold">
-                    <Pause className="w-3.5 h-3.5 fill-amber-400" />
+                    <Pause className="w-3.5 h-3.5 fill-warning" />
                     Scan paused at {progress.checked} of {progress.total} {progress.total === 1 ? 'link' : 'links'} ({percentComplete}%)
                   </span>
                 ) : progress.isScanning ? (
@@ -537,11 +536,11 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                   >
                     {progress.isPaused ? (
                       <>
-                        <Play className="w-3 h-3 text-success fill-emerald-400" /> Resume
+                        <Play className="w-3 h-3 text-success fill-success" /> Resume
                       </>
                     ) : (
                       <>
-                        <Pause className="w-3 h-3 text-warning fill-amber-400" /> Pause
+                        <Pause className="w-3 h-3 text-warning fill-warning" /> Pause
                       </>
                     )}
                   </Button>
@@ -595,15 +594,15 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               onClick={() => setActiveFilter(activeFilter === 'redirected' ? 'all' : 'redirected')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'redirected'
-                  ? 'border-blue-500/50 bg-blue-500/15 shadow-sm ring-1 ring-blue-500/30'
+                  ? 'border-info/50 bg-info/15 shadow-sm ring-1 ring-info/30'
                   : 'border-border/60 bg-muted/20 hover:bg-muted/40'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                  <ArrowRight className="w-3.5 h-3.5 text-blue-400" /> Redirects
+                  <ArrowRight className="w-3.5 h-3.5 text-info" /> Redirects
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-blue-500/30 text-blue-400 bg-blue-500/10 font-bold">
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-info/30 text-info bg-info/10 font-bold">
                   {redirectItems.length}
                 </Badge>
               </div>
@@ -655,15 +654,15 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               onClick={() => setActiveFilter(activeFilter === 'unreachable' ? 'all' : 'unreachable')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'unreachable'
-                  ? 'border-purple-500/50 bg-purple-500/15 shadow-sm ring-1 ring-purple-500/30'
+                  ? 'border-highlight/50 bg-highlight/15 shadow-sm ring-1 ring-highlight/30'
                   : 'border-border/60 bg-muted/20 hover:bg-muted/40'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 text-purple-400" /> Unreachable
+                  <AlertTriangle className="w-3.5 h-3.5 text-highlight" /> Unreachable
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-purple-500/30 text-purple-400 bg-purple-500/10 font-bold">
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-highlight/30 text-highlight bg-highlight/10 font-bold">
                   {unreachableItems.length}
                 </Badge>
               </div>
@@ -693,7 +692,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               <Button
                 size="sm"
                 onClick={() => setConfirmAction('update_redirects')}
-                className="h-8 text-xs gap-1.5 bg-blue-600 hover:bg-blue-500 text-white shadow-sm font-medium"
+                className="h-8 text-xs gap-1.5 bg-info hover:bg-info/90 text-info-foreground shadow-sm font-medium"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
                 Update {redirectItems.length} {redirectItems.length === 1 ? 'Redirect' : 'Redirects'}
@@ -800,7 +799,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         <CheckCircle2 className="w-4 h-4 text-success" />
                       )}
                       {item.status === 'redirected' && (
-                        <ArrowRight className="w-4 h-4 text-blue-400" />
+                        <ArrowRight className="w-4 h-4 text-info" />
                       )}
                       {item.status === 'protected' && (
                         <ShieldCheck className="w-4 h-4 text-warning" />
@@ -809,7 +808,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         <XCircle className="w-4 h-4 text-destructive" />
                       )}
                       {item.status === 'unreachable' && (
-                        <AlertTriangle className="w-4 h-4 text-purple-400" />
+                        <AlertTriangle className="w-4 h-4 text-highlight" />
                       )}
                     </div>
 
@@ -837,7 +836,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
                       {/* Redirect Diff / Target URL */}
                       {item.status === 'redirected' && item.finalUrl && (
-                        <div className="flex items-center gap-1.5 text-blue-400 font-mono text-[11px] truncate">
+                        <div className="flex items-center gap-1.5 text-info font-mono text-[11px] truncate">
                           <span>Target:</span>
                           <a
                             href={item.finalUrl}
@@ -870,7 +869,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                           item.status === 'healthy'
                             ? 'border-success/30 text-success bg-success/10'
                             : item.status === 'redirected'
-                            ? 'border-blue-500/30 text-blue-400 bg-blue-500/10'
+                            ? 'border-info/30 text-info bg-info/10'
                             : item.status === 'protected'
                             ? 'border-warning/30 text-warning bg-warning/10'
                             : 'border-destructive/30 text-destructive bg-destructive/10'
@@ -901,7 +900,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         disabled={isPerformingAction}
                         onClick={() => handleSingleRedirect(item.url, item.finalUrl!)}
                         title={`Replace the saved URL with ${item.finalUrl}`}
-                        className="h-7 px-2 text-[11px] gap-1 bg-blue-600 hover:bg-blue-500 text-white font-medium"
+                        className="h-7 px-2 text-[11px] gap-1 bg-info hover:bg-info/90 text-info-foreground font-medium"
                       >
                         Update
                       </Button>
@@ -932,7 +931,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
-              {confirmAction === 'update_redirects' && <ArrowRight className="w-5 h-5 text-blue-400" />}
+              {confirmAction === 'update_redirects' && <ArrowRight className="w-5 h-5 text-info" />}
               {confirmAction === 'quarantine_broken' && <Archive className="w-5 h-5 text-destructive" />}
               {confirmAction === 'purge_broken' && <Trash2 className="w-5 h-5 text-destructive" />}
               {confirmAction === 'update_redirects' && 'Update Redirected URLs?'}
@@ -969,7 +968,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 size="sm"
                 onClick={executeUpdateRedirects}
                 disabled={isPerformingAction}
-                className="text-xs bg-blue-600 hover:bg-blue-500 text-white gap-1.5"
+                className="text-xs bg-info hover:bg-info/90 text-info-foreground gap-1.5"
               >
                 {isPerformingAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Confirm Update ({redirectItems.length})

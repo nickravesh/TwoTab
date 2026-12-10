@@ -4,6 +4,7 @@ import { StaleTabsTool } from './StaleTabsTool';
 import { type TabGroup } from '@/lib/storage';
 import * as staleTabsLib from '@/lib/staleTabs';
 import * as storageLib from '@/lib/storage';
+import { installChromeMock } from '../../../tests/helpers/chromeMock';
 
 const DAY = 24 * 60 * 60 * 1000;
 const GROUP_NAMES = ['Old Summer Vacation', 'Legacy Project Spec', 'Fresh Daily Tabs'];
@@ -337,6 +338,43 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
     expect(deleteTabSpy).toHaveBeenCalledWith(102, 1, 'https://github.com/org/repo');
     expect((await screen.findByRole('status')).textContent).toContain('Tab removed from collection.');
+  });
+
+  it('undoes a single-tab delete, putting the tab back where it was (real storage)', async () => {
+    const mock = installChromeMock({ local: { tabGroups: mockTabGroups, archivedGroups: [], _backupSnapshots: [] } });
+    const onDataMutated = vi.fn();
+    render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+
+    const card = collectionCard('Legacy Project Spec');
+    fireEvent.click(within(card).getByLabelText('Expand collection'));
+    fireEvent.click(within(card).getAllByTitle('Remove tab')[0]);
+
+    const toast = await screen.findByRole('status');
+    expect(toast.textContent).toContain('Tab removed from collection.');
+    expect(mock.local.tabGroups.find((g) => g.id === 102)!.tabs.map((t) => t.title)).toEqual(['Legacy Architecture']);
+
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored the tab'));
+    expect(mock.local.tabGroups).toEqual(mockTabGroups);
+    expect(onDataMutated).toHaveBeenCalledTimes(2);
+  });
+
+  it('undo brings back a collection deleted with its last tab', async () => {
+    const mock = installChromeMock({ local: { tabGroups: mockTabGroups, archivedGroups: [], _backupSnapshots: [] } });
+    render(<StaleTabsTool tabGroups={mockTabGroups} />);
+
+    const card = collectionCard('Old Summer Vacation');
+    fireEvent.click(within(card).getByLabelText('Expand collection'));
+    fireEvent.click(within(card).getByTitle('Remove tab'));
+
+    const toast = await screen.findByRole('status');
+    expect(toast.textContent).toContain('Tab removed and the empty collection deleted.');
+    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([102, 103]);
+
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored the tab and its collection'));
+    expect(mock.local.tabGroups).toEqual(mockTabGroups);
   });
 
   it('reports a pruned collection and a failed single-tab removal', async () => {

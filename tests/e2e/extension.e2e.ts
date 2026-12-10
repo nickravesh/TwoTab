@@ -1,0 +1,138 @@
+// Checks that need a real Chrome (see docs/known_issues.md, "Needs
+// verification in a real browser"). The unit and DOM tests cover the logic;
+// these confirm the browser behaviour it relies on.
+import type { TabGroup } from '../../src/lib/storage';
+import { expect, test, TEST_ORIGIN } from './fixtures';
+
+const STORAGE_LOCK_NAME = 'twotab-storage-write'; // src/lib/storage.ts
+
+test.describe('keyboard commands', () => {
+  // Playwright's key presses bypass Chrome's shortcut handling, so the live
+  // bindings are the reliable check that nothing is reserved.
+  test('a fresh install binds no keys, so Alt+Shift+W/E/S stay free', async ({ openExtensionPage }) => {
+    const page = await openExtensionPage('tabs.html');
+    const commands = await page.evaluate(() => chrome.commands.getAll());
+
+    const saveCommands = commands.filter((c) => c.name?.startsWith('save-'));
+    expect(saveCommands.map((c) => c.name).sort()).toEqual(['save-active-tab', 'save-all-windows', 'save-window']);
+    for (const command of saveCommands) {
+      expect(command.shortcut, `${command.name} should have no key`).toBe('');
+    }
+  });
+});
+
+test.describe('storage write queue', () => {
+  test('a write from a page and a save in the background both survive', async ({ openExtensionPage, openWebPage }) => {
+    await openWebPage('/one');
+    await openWebPage('/two');
+    const dashboard = await openExtensionPage('tabs.html');
+    await dashboard.waitForLoadState('networkidle');
+
+    const pageGroup: TabGroup = {
+      id: 1,
+      date: new Date().toISOString(),
+      name: 'Written by the dashboard',
+      tabs: [{ title: 'Sentinel', url: `${TEST_ORIGIN}/sentinel` }],
+    };
+
+    // The dashboard holds the shared write lock across a slow read-modify-write
+    // while the service worker saves the open tabs. Without a lock shared by
+    // both contexts, one of the two writes would overwrite the other.
+    const saveResult = await dashboard.evaluate(
+      async ({ lockName, group }) => {
+        const pageWrite = navigator.locks.request(lockName, async () => {
+          const { tabGroups = [] } = await chrome.storage.local.get('tabGroups');
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          await chrome.storage.local.set({ tabGroups: [group, ...(tabGroups as unknown[])] });
+        });
+        const save = chrome.runtime.sendMessage({ action: 'saveAllWindows' });
+        const [, result] = await Promise.all([pageWrite, save]);
+        return result;
+      },
+      { lockName: STORAGE_LOCK_NAME, group: pageGroup },
+    );
+    expect(saveResult).toMatchObject({ status: 'success' });
+
+    const groups = (await dashboard.evaluate(() => chrome.storage.local.get('tabGroups'))).tabGroups as TabGroup[];
+    const urls = groups.flatMap((g) => g.tabs.map((t) => t.url));
+    expect(urls).toContain(`${TEST_ORIGIN}/sentinel`);
+    expect(urls).toEqual(expect.arrayContaining([`${TEST_ORIGIN}/one`, `${TEST_ORIGIN}/two`]));
+  });
+});
+
+test.describe('theme', () => {
+  for (const page of ['tabs.html', 'popup.html']) {
+    test(`${page} applies a dark theme before the first paint`, async ({ context, openExtensionPage }) => {
+      const setup = await openExtensionPage('tabs.html');
+      await setup.evaluate(() => localStorage.setItem('twotab_theme_mode', 'midnight'));
+
+      // Records the theme at the moment <body> is created: before that, nothing
+      // can be painted, and the React app has not run yet.
+      await context.addInitScript(() => {
+        const record = () => {
+          const root = document.documentElement;
+          (window as unknown as { themeAtBody: unknown }).themeAtBody = {
+            theme: root.getAttribute('data-theme'),
+            dark: root.classList.contains('dark'),
+          };
+        };
+        new MutationObserver((_, observer) => {
+          if (document.body) {
+            record();
+            observer.disconnect();
+          }
+        }).observe(document, { childList: true, subtree: true });
+      });
+
+      const target = await openExtensionPage(page);
+      const themeAtBody = await target.evaluate(() => (window as unknown as { themeAtBody: unknown }).themeAtBody);
+      expect(themeAtBody).toEqual({ theme: 'midnight', dark: true });
+    });
+  }
+});
+
+test.describe('favicons', () => {
+  test("Chrome's _favicon endpoint serves icons to extension pages", async ({ openExtensionPage }) => {
+    const page = await openExtensionPage('tabs.html');
+    const result = await page.evaluate(async (origin) => {
+      const url = chrome.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(`${origin}/x`)}&size=32`);
+      const response = await fetch(url);
+      // Chrome sends no content type here, so decode it to prove it is an image.
+      const bitmap = await createImageBitmap(await response.blob());
+      return { ok: response.ok, width: bitmap.width };
+    }, TEST_ORIGIN);
+    expect(result.ok).toBe(true);
+    expect(result.width).toBeGreaterThan(0);
+  });
+
+  test('saved tabs show their favicons in the dashboard', async ({ openExtensionPage, openWebPage }) => {
+    await openWebPage('/favicon-a');
+    const dashboard = await openExtensionPage('tabs.html');
+    await dashboard.evaluate(() => chrome.runtime.sendMessage({ action: 'saveAllWindows' }));
+    await dashboard.reload();
+
+    const icons = dashboard.locator('img[src*="/_favicon/"]');
+    await expect(icons.first()).toBeVisible();
+    const loaded = await icons.evaluateAll((imgs) =>
+      (imgs as HTMLImageElement[]).map((img) => img.complete && img.naturalWidth > 0),
+    );
+    expect(loaded.length).toBeGreaterThan(0);
+    expect(loaded.every(Boolean)).toBe(true);
+  });
+});
+
+test.describe('ONNX Runtime files', () => {
+  test('load and compile from the extension origin without web-accessible resources', async ({ openExtensionPage }) => {
+    const page = await openExtensionPage('tabs.html');
+    const result = await page.evaluate(async () => {
+      const base = chrome.runtime.getURL('ort/');
+      const glue = await fetch(`${base}ort-wasm-simd-threaded.asyncify.mjs`);
+      const wasm = await fetch(`${base}ort-wasm-simd-threaded.asyncify.wasm`);
+      // Compiling needs 'wasm-unsafe-eval' in the extension CSP.
+      const module = await WebAssembly.compile(await wasm.arrayBuffer());
+      return { glue: glue.ok, wasm: wasm.ok, exports: WebAssembly.Module.exports(module).length };
+    });
+    expect(result).toMatchObject({ glue: true, wasm: true });
+    expect(result.exports).toBeGreaterThan(0);
+  });
+});

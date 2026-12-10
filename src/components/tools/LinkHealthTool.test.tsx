@@ -395,17 +395,18 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: `https://web.archive.org/web/*/${DEAD}` });
   });
 
-  it('Re-scan All wipes the stored cache and starts a forced scan', async () => {
+  it('Re-scan All starts a forced scan and keeps current results visible and cached', async () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    await screen.findByText(OK);
+    const cachedBefore = mock.local.data[LINK_HEALTH_CACHE_KEY];
 
-    fireEvent.click(await screen.findByRole('button', { name: /Re-scan All/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Re-scan All/i }));
 
     await waitFor(() => {
       expect(sendMessage).toHaveBeenCalledWith({ action: 'startLinkHealthScan', forceRefresh: true }, expect.any(Function));
     });
-    expect(mock.local.data[LINK_HEALTH_CACHE_KEY]).toEqual({});
-    expect(screen.queryByText(OK)).toBeNull();
-    expect(screen.getByText('No links have been evaluated yet')).toBeTruthy();
+    expect(mock.local.data[LINK_HEALTH_CACHE_KEY]).toEqual(cachedBefore);
+    expect(screen.getByText(OK)).toBeTruthy();
   });
 
   it('removes its listeners on unmount', async () => {

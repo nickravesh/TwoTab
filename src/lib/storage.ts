@@ -233,11 +233,18 @@ export async function setUserPreferences(prefs: Partial<UserPreferences>): Promi
 // Where Web Locks are unavailable (unit tests, very old browsers) only the
 // in-context chain applies.
 //
-// IMPORTANT: never call `storageQueue.enqueue()` from inside an operation that
-// is already running in the queue — it would wait on itself and deadlock. Use
-// the `*Unlocked` helpers inside queued operations instead.
+// Never call `storageQueue.enqueue()` from inside an operation that is
+// already running in the queue: it would wait on itself and deadlock. Use the
+// `*Unlocked` helpers inside queued operations instead. Two guards back this up:
+//   - In tests, a context tracker (tests/setup/storageQueueGuard.ts, built on
+//     Node's AsyncLocalStorage) makes a nested enqueue reject immediately with
+//     StorageQueueReentrancyError, so the mistake fails the suite instead of
+//     hanging. Browsers have no equivalent async-context API yet.
+//   - In the browser, a watchdog logs any operation that holds the queue for
+//     longer than STORAGE_QUEUE_WATCHDOG_MS, so a deadlock is never silent.
 
 export const STORAGE_LOCK_NAME = 'twotab-storage-write';
+export const STORAGE_QUEUE_WATCHDOG_MS = 30_000;
 
 interface LockManagerLike {
   request<T>(name: string, callback: () => Promise<T>): Promise<T>;
@@ -252,13 +259,57 @@ function getLockManager(): LockManagerLike | null {
   }
 }
 
+/** Raised when a queued storage operation enqueues another one (a deadlock). */
+export class StorageQueueReentrancyError extends Error {
+  constructor() {
+    super(
+      'storageQueue.enqueue() was called from inside a queued storage operation. ' +
+        'This would deadlock; use the *Unlocked helpers inside queued work.'
+    );
+    this.name = 'StorageQueueReentrancyError';
+  }
+}
+
+/**
+ * Tracks whether code runs inside a queued operation, across awaits. Only
+ * available where the platform can propagate async context (Node in tests).
+ */
+export interface StorageQueueContextTracker {
+  run<T>(operation: () => Promise<T>): Promise<T>;
+  isInsideOperation(): boolean;
+}
+
+let contextTracker: StorageQueueContextTracker | null = null;
+
+/** Installs (or removes, with null) the context tracker. Used by the test setup. */
+export function setStorageQueueContextTracker(tracker: StorageQueueContextTracker | null): void {
+  contextTracker = tracker;
+}
+
 class StorageQueue {
   private tail: Promise<unknown> = Promise.resolve();
 
   enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    if (contextTracker?.isInsideOperation()) {
+      return Promise.reject(new StorageQueueReentrancyError());
+    }
+    const tracked = contextTracker ? () => contextTracker!.run(operation) : operation;
+    const watched = async (): Promise<T> => {
+      const watchdog = setTimeout(() => {
+        console.error(
+          `[TwoTab] A storage operation has held the write queue for over ${STORAGE_QUEUE_WATCHDOG_MS / 1000} s. ` +
+            'If saves have stopped working, a queued operation may be waiting on itself.'
+        );
+      }, STORAGE_QUEUE_WATCHDOG_MS);
+      try {
+        return await tracked();
+      } finally {
+        clearTimeout(watchdog);
+      }
+    };
     const run = (): Promise<T> => {
       const locks = getLockManager();
-      return locks ? locks.request(STORAGE_LOCK_NAME, operation) : operation();
+      return locks ? locks.request(STORAGE_LOCK_NAME, watched) : watched();
     };
     const result = this.tail.then(run, run);
     // Keep the chain alive even when an operation rejects.
@@ -602,7 +653,7 @@ export interface TabRef {
 export function removeTabsByRef(
   groups: TabGroup[],
   refs: TabRef[]
-): { groups: TabGroup[]; removedCount: number; prunedGroupIds: number[] } {
+): { groups: TabGroup[]; removedCount: number; prunedGroupIds: number[]; undo: RemovedTabsUndo } {
   const marked = new Map<number, Set<number>>();
   let removedCount = 0;
 
@@ -624,18 +675,91 @@ export function removeTabsByRef(
   }
 
   const prunedGroupIds: number[] = [];
+  const undo: RemovedTabsUndo = { groups: [] };
   const next: TabGroup[] = [];
-  for (const group of groups) {
+  groups.forEach((group, position) => {
     const taken = marked.get(group.id);
     if (!taken || taken.size === 0) {
       next.push(group);
-      continue;
+      return;
     }
+    const { tabs: _allTabs, ...meta } = group;
+    undo.groups.push({
+      group: meta,
+      position,
+      removed: [...taken].sort((a, b) => a - b).map((index) => ({ index, tab: group.tabs[index] })),
+    });
     const tabs = group.tabs.filter((_, i) => !taken.has(i));
     if (tabs.length === 0) prunedGroupIds.push(group.id);
     else next.push({ ...group, tabs });
-  }
-  return { groups: next, removedCount, prunedGroupIds };
+  });
+  return { groups: next, removedCount, prunedGroupIds, undo };
+}
+
+/**
+ * Exactly what removeTabsByRef took out, so it can be put back. It records
+ * tabs, not a copy of the whole library, so undoing never discards changes
+ * made since (in this page or another one).
+ */
+export interface RemovedTabsUndo {
+  groups: Array<{
+    /** The group as it was, without its tabs (to recreate it if it is gone). */
+    group: Omit<TabGroup, 'tabs'>;
+    /** Its position in the active list at the time. */
+    position: number;
+    /** Removed tabs with their original indices, ascending. */
+    removed: Array<{ index: number; tab: Tab }>;
+  }>;
+}
+
+/**
+ * Puts tabs removed by removeTabsByRef back where they were. A group that
+ * still exists (active or archived) gets each tab back at its original
+ * index (or at the end if the group is shorter now). A group that is gone,
+ * because removing its last tab deleted it, is recreated at its old position.
+ */
+export async function restoreRemovedTabs(undo: RemovedTabsUndo): Promise<{ restoredCount: number }> {
+  const total = undo.groups.reduce((n, g) => n + g.removed.length, 0);
+  if (total === 0) return { restoredCount: 0 };
+
+  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+    const active = [...tabGroups];
+    const archived = [...archivedGroups];
+    let archivedChanged = false;
+    let restoredCount = 0;
+
+    for (const entry of undo.groups) {
+      const tabs = entry.removed.map((r) => r.tab);
+      const insertInto = (list: TabGroup[], i: number) => {
+        const merged = [...list[i].tabs];
+        for (const { index, tab } of entry.removed) {
+          merged.splice(Math.min(index, merged.length), 0, tab);
+        }
+        list[i] = { ...list[i], tabs: merged };
+        restoredCount += tabs.length;
+      };
+
+      const activeIndex = active.findIndex((g) => g.id === entry.group.id);
+      if (activeIndex !== -1) {
+        insertInto(active, activeIndex);
+        continue;
+      }
+      const archivedIndex = archived.findIndex((g) => g.id === entry.group.id);
+      if (archivedIndex !== -1) {
+        insertInto(archived, archivedIndex);
+        archivedChanged = true;
+        continue;
+      }
+      active.splice(Math.min(entry.position, active.length), 0, { ...entry.group, tabs });
+      restoredCount += tabs.length;
+    }
+
+    return {
+      next: archivedChanged ? { tabGroups: active, archivedGroups: archived } : { tabGroups: active },
+      result: { restoredCount },
+    };
+  });
+  return outcome ?? { restoredCount: 0 };
 }
 
 /** Removes a group from the active list only. */

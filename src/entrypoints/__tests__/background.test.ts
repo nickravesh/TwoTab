@@ -14,7 +14,7 @@ vi.hoisted(() => {
 // The real HealthScanController fetches URLs. It is replaced by a controllable
 // fake; everything else in linkHealth (state persistence, isCheckableUrl) is real.
 const linkHealth = vi.hoisted(() => {
-  type Progress = (progress: any, current: any, all: Record<string, any>) => void;
+  type Progress = (progress: any, current?: any) => void;
   class FakeHealthScanController {
     static instances: FakeHealthScanController[] = [];
     tabs: Array<{ url: string; title: string }> = [];
@@ -757,7 +757,7 @@ describe('background service worker', () => {
       expect(controller.scanOptions).toEqual({ forceRefresh: false });
 
       const current = result('https://example.com', 'healthy');
-      controller.onProgress(progress(), current, { 'https://example.com': current });
+      controller.onProgress(progress(), current);
       await flush();
 
       expect(scanState()).toMatchObject({ isScanning: true, total: 2, checked: 1, healthy: 1, velocity: 2.5 });
@@ -766,9 +766,10 @@ describe('background service worker', () => {
           action: 'linkHealthProgress',
           progress: expect.objectContaining({ isScanning: true, checked: 1, total: 2 }),
           currentResult: current,
-          results: { 'https://example.com': current },
         },
       ]);
+      // Progress updates carry only the newest result, never the whole map.
+      expect(sentMessages('linkHealthProgress')[0]).not.toHaveProperty('results');
 
       const finalResults = {
         'https://example.com': current,
@@ -794,9 +795,9 @@ describe('background service worker', () => {
       expect(first.cancel).toHaveBeenCalledTimes(1);
       expect(second.cancel).not.toHaveBeenCalled();
 
-      second.onProgress(progress({ checked: 1 }), null, {});
+      second.onProgress(progress({ checked: 1 }));
       await flush();
-      first.onProgress(progress({ checked: 99 }), null, {});
+      first.onProgress(progress({ checked: 99 }));
       first.finish({ 'https://example.com': result('https://example.com', 'broken') });
       await flush();
 
@@ -831,7 +832,7 @@ describe('background service worker', () => {
 
     it('pause and resume reach the running scan and persist isPaused', async () => {
       await send({ action: 'startLinkHealthScan' });
-      controllers[0].onProgress(progress(), null, {});
+      controllers[0].onProgress(progress());
       await flush();
 
       const paused = await send({ action: 'pauseLinkHealthScan' });
@@ -847,7 +848,7 @@ describe('background service worker', () => {
 
     it('stop cancels the scan, persists a stopped state and ignores its later results', async () => {
       await send({ action: 'startLinkHealthScan' });
-      controllers[0].onProgress(progress(), null, {});
+      controllers[0].onProgress(progress());
       await flush();
       await send({ action: 'pauseLinkHealthScan' });
 

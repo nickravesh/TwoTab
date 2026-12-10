@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
-import { type TabGroup, type TabGroupColor, copyToClipboardSafe } from '@/lib/storage';
+import { type TabGroup, type TabGroupColor, copyToClipboardSafe, restoreRemovedTabs } from '@/lib/storage';
+import { ToolToast, useToolToast } from './ToolToast';
 import {
   getLibraryDomainClusters,
   getDomainOrganizerSummary,
@@ -79,11 +80,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
   const [copiedTabUrl, setCopiedTabUrl] = useState<string | null>(null);
 
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
-  const flashStatus = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
-    setStatusMessage({ text, type });
-    setTimeout(() => setStatusMessage(null), type === 'error' ? 6000 : 4000);
-  };
+  const { toast, show: flashStatus, dismiss: dismissToast } = useToolToast();
 
   // Compute domain clusters
   const clusters = useMemo(() => {
@@ -212,7 +209,20 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     setIsPerformingAction(true);
     try {
       const res = await deleteSingleTabInstance(instance.groupId, instance.tabIndex, instance.url);
-      flashStatus(res.success ? `Removed "${instance.title}"` : 'That tab no longer exists.', res.success ? 'success' : 'info');
+      const undo = res.undo;
+      if (res.success) {
+        flashStatus(`Removed "${instance.title}"`, 'success', {
+          undo: undo
+            ? async () => {
+                await restoreRemovedTabs(undo);
+                if (onDataMutated) onDataMutated();
+                return `Restored "${instance.title}"`;
+              }
+            : undefined,
+        });
+      } else {
+        flashStatus('That tab no longer exists.', 'info');
+      }
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
       console.error('Failed to delete tab:', err);
@@ -309,20 +319,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
   return (
     <div className="flex flex-col h-full space-y-4">
-      {/* Toast Notification */}
-      {statusMessage && (
-        <div
-          role={statusMessage.type === 'error' ? 'alert' : 'status'}
-          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-2xl bg-card border text-foreground flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 duration-200 ${
-            statusMessage.type === 'error' ? 'border-destructive/40 text-destructive' : 'border-primary/40'
-          }`}
-        >
-          <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center">
-            <Sparkles className="w-3 h-3" />
-          </div>
-          <span className="text-xs font-semibold">{statusMessage.text}</span>
-        </div>
-      )}
+      <ToolToast toast={toast} onDismiss={dismissToast} onUndoResult={flashStatus} />
 
       {/* Sleek, Non-Overwhelming Header */}
       <div className="shrink-0 bg-card border border-border/70 p-4 rounded-xl space-y-3 shadow-2xs">

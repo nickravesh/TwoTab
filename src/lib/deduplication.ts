@@ -6,7 +6,7 @@
  * with automatic rolling backup protection.
  */
 
-import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef } from './storage';
+import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo } from './storage';
 
 // =============================================================================
 // 1. Tracking Parameters & Mirror Normalization Constants
@@ -705,13 +705,13 @@ export async function cleanAllDuplicates(
  */
 export async function removeSpecificInstances(
   instancesToRemove: TabRef[]
-): Promise<{ removedCount: number }> {
+): Promise<{ removedCount: number; undo?: RemovedTabsUndo }> {
   if (!instancesToRemove || instancesToRemove.length === 0) return { removedCount: 0 };
 
   const outcome = await updateLibrary(({ tabGroups }) => {
     const result = removeTabsByRef(tabGroups, instancesToRemove);
     if (result.removedCount === 0) return null;
-    return { next: { tabGroups: result.groups }, result: { removedCount: result.removedCount } };
+    return { next: { tabGroups: result.groups }, result: { removedCount: result.removedCount, undo: result.undo } };
   }, { snapshot: true });
 
   return outcome ?? { removedCount: 0 };

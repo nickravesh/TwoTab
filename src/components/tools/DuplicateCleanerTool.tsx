@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLOR_HSL } from '@/lib/colors';
-import { type TabGroup } from '@/lib/storage';
+import { type TabGroup, restoreRemovedTabs, type RemovedTabsUndo } from '@/lib/storage';
+import { ToolToast, useToolToast } from './ToolToast';
 import {
   findDuplicateClusters,
   findDuplicateGroups,
@@ -69,7 +70,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
   const [expandedGroupPairs, setExpandedGroupPairs] = useState<Record<number, boolean>>({});
   const [confirmCleanAllModalOpen, setConfirmCleanAllModalOpen] = useState(false);
   const [confirmMergePair, setConfirmMergePair] = useState<DuplicateGroupPair | null>(null);
-  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const { toast, show: flashStatus, dismiss: dismissToast } = useToolToast();
   const [mergeSwapped, setMergeSwapped] = useState(false);
 
   // Run duplicate analysis
@@ -141,11 +142,6 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
   }, [clusters]);
   const hiddenFuzzyCount = activeFilter === 'fuzzy_title' ? 0 : filteredClusters.length - cleanableClusters.length;
 
-  const flashStatus = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
-    setStatusMessage({ text, type });
-    setTimeout(() => setStatusMessage(null), type === 'error' ? 6000 : 4000);
-  };
-
   const toggleClusterExpanded = (id: string) => {
     setExpandedClusters((prev) => {
       const isCurrentlyExpanded = prev[id] !== false; // default true: open
@@ -196,14 +192,25 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
     }
   };
 
+  /** Builds the toast's Undo action: put the removed copies back, then refresh. */
+  const undoWith = (undo: RemovedTabsUndo) => async () => {
+    const { restoredCount } = await restoreRemovedTabs(undo);
+    if (onDataMutated) onDataMutated();
+    return `Restored ${restoredCount} ${restoredCount === 1 ? 'tab' : 'tabs'}`;
+  };
+
   const handleKeepInstanceOnly = async (cluster: DuplicateCluster, instanceToKeep: any) => {
     const toRemove = cluster.instances
       .filter((inst) => inst !== instanceToKeep)
       .map((inst) => ({ groupId: inst.groupId, tabIndex: inst.tabIndex, url: inst.originalUrl }));
 
     try {
-      const { removedCount } = await removeSpecificInstances(toRemove);
-      flashStatus(`Kept 1 copy in "${instanceToKeep.groupName}", removed ${removedCount} ${removedCount === 1 ? 'other' : 'others'}`);
+      const { removedCount, undo } = await removeSpecificInstances(toRemove);
+      flashStatus(
+        `Kept 1 copy in "${instanceToKeep.groupName}", removed ${removedCount} ${removedCount === 1 ? 'other' : 'others'}`,
+        'success',
+        { undo: undo ? undoWith(undo) : undefined }
+      );
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
       console.error('Failed to keep specific instance:', err);
@@ -213,8 +220,14 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
 
   const handleRemoveSingleInstance = async (instance: any) => {
     try {
-      await removeSpecificInstances([{ groupId: instance.groupId, tabIndex: instance.tabIndex, url: instance.originalUrl }]);
-      flashStatus(`Removed 1 copy from "${instance.groupName}"`);
+      const { removedCount, undo } = await removeSpecificInstances([
+        { groupId: instance.groupId, tabIndex: instance.tabIndex, url: instance.originalUrl },
+      ]);
+      if (removedCount === 0) {
+        flashStatus('That copy no longer exists.', 'info');
+      } else {
+        flashStatus(`Removed 1 copy from "${instance.groupName}"`, 'success', { undo: undo ? undoWith(undo) : undefined });
+      }
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
       console.error('Failed to remove instance:', err);
@@ -244,20 +257,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
 
   return (
     <div className="flex flex-col h-full space-y-4">
-      {/* Toast Notification */}
-      {statusMessage && (
-        <div
-          role={statusMessage.type === 'error' ? 'alert' : 'status'}
-          className={`fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl shadow-2xl bg-card border text-foreground flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom-3 duration-200 ${
-            statusMessage.type === 'error' ? 'border-destructive/40 text-destructive' : 'border-primary/40'
-          }`}
-        >
-          <div className="w-5 h-5 rounded-full bg-primary/15 text-primary flex items-center justify-center">
-            <Sparkles className="w-3 h-3" />
-          </div>
-          <span className="text-xs font-semibold">{statusMessage.text}</span>
-        </div>
-      )}
+      <ToolToast toast={toast} onDismiss={dismissToast} onUndoResult={flashStatus} />
 
       {/* Overview & Quick Clean Card */}
       <Card className="shrink-0 border border-border bg-card/90 shadow-sm overflow-hidden rounded-xl">
@@ -727,7 +727,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                                   </Badge>
                                 )}
                                 {strategy === 'keep_largest' && isRecommendedKeep && (
-                                  <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-purple-500/40 text-purple-600 dark:text-purple-400 font-medium">
+                                  <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-highlight/40 text-highlight font-medium">
                                     Largest Group
                                   </Badge>
                                 )}

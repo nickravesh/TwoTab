@@ -472,7 +472,7 @@ export default defineBackground(() => {
           // Broadcast progress and persist state asynchronously
           controller.scan(
             checkableTabs,
-            (progress, currentRes, allResults) => {
+            (progress, currentRes) => {
               if (activeHealthScanController !== controller) return;
               const scanState: LinkHealthScanState = {
                 isScanning: progress.isScanning,
@@ -496,8 +496,10 @@ export default defineBackground(() => {
                   {
                     action: 'linkHealthProgress',
                     progress: scanState,
+                    // Only the newest result: the page merges it into what it
+                    // shows. The full map is sent once, on completion, so each
+                    // update stays small however large the library is.
                     currentResult: currentRes,
-                    results: allResults,
                   },
                   () => {
                     if (chrome.runtime.lastError) {

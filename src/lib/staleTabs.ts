@@ -16,6 +16,7 @@ import {
   type TabGroupColor,
   updateLibrary,
   removeTabsByRef,
+  type RemovedTabsUndo,
   generateUniqueGroupId,
   getSafeDomain,
 } from './storage';
@@ -427,14 +428,14 @@ export async function deleteSingleStaleTab(
   groupId: number,
   tabIndex: number,
   url: string
-): Promise<{ groupPruned: boolean; remainingTabsCount: number; removed: boolean }> {
+): Promise<{ groupPruned: boolean; remainingTabsCount: number; removed: boolean; undo?: RemovedTabsUndo }> {
   const outcome = await updateLibrary(({ tabGroups }) => {
     const result = removeTabsByRef(tabGroups, [{ groupId, tabIndex, url }]);
     if (result.removedCount === 0) return null;
     const remaining = result.groups.find((g) => g.id === groupId)?.tabs.length ?? 0;
     return {
       next: { tabGroups: result.groups },
-      result: { groupPruned: result.prunedGroupIds.includes(groupId), remainingTabsCount: remaining, removed: true },
+      result: { groupPruned: result.prunedGroupIds.includes(groupId), remainingTabsCount: remaining, removed: true, undo: result.undo },
     };
   }, { snapshot: true });
 

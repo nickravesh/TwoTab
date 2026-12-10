@@ -13,6 +13,7 @@
     "zip": "wxt zip",
     "compile": "tsc --noEmit",
     "test": "tsc --noEmit && vitest run",
+    "test:e2e": "wxt build && playwright test",
     "test:coverage": "vitest run --coverage",
     "eval": "TWOTAB_EVAL=1 vitest run",
     "postinstall": "wxt prepare"
@@ -48,6 +49,7 @@
     "tailwindcss-animate": "^1.0.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@testing-library/react": "^16.3.2",
     "@types/chrome": "^0.2.5",
     "@types/react": "^19.2.18",

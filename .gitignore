@@ -25,3 +25,7 @@ twotab-export-*.json
 .cache/
 eval_results/
 
+
+# Playwright browser tests
+test-results/
+playwright-report/

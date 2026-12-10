@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
-import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain } from '@/lib/storage';
+import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain, restoreRemovedTabs } from '@/lib/storage';
+import { ToolToast, useToolToast } from './ToolToast';
 import {
   calculateAgeInDays,
   formatAgeLabel,
@@ -33,7 +34,6 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Check,
-  CheckCircle2,
   ShieldCheck,
   Trash2,
   Layers,
@@ -68,7 +68,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
   // Loading & status feedback
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'info' | 'error' } | null>(null);
+  const { toast, show: showFeedback, dismiss: dismissToast } = useToolToast();
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   // Modals state
@@ -174,14 +174,6 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
     () => bundleCandidates.reduce((acc, g) => acc + g.tabCount, 0),
     [bundleCandidates]
   );
-
-  // Notification helper
-  const showFeedback = (text: string, type: 'success' | 'info' | 'error' = 'success') => {
-    setStatusMessage({ text, type });
-    setTimeout(() => {
-      setStatusMessage((current) => (current?.text === text ? null : current));
-    }, 4500);
-  };
 
   // Expand / collapse all
   const allAreExpanded = useMemo(() => {
@@ -312,12 +304,20 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
     setIsPerformingAction(true);
     try {
       const res = await deleteSingleStaleTab(groupId, tabIndex, url);
+      const undo = res.undo;
+      const undoAction = undo
+        ? async () => {
+            await restoreRemovedTabs(undo);
+            if (onDataMutated) onDataMutated();
+            return res.groupPruned ? 'Restored the tab and its collection' : 'Restored the tab';
+          }
+        : undefined;
       if (!res.removed) {
         showFeedback('That tab no longer exists.', 'info');
       } else if (res.groupPruned) {
-        showFeedback('Tab removed and the empty collection deleted.');
+        showFeedback('Tab removed and the empty collection deleted.', 'success', { undo: undoAction });
       } else {
-        showFeedback('Tab removed from collection.');
+        showFeedback('Tab removed from collection.', 'success', { undo: undoAction });
       }
       if (onDataMutated) onDataMutated();
     } catch (err) {
@@ -386,8 +386,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
         <CardContent className="p-4 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center shrink-0 shadow-xs">
-                <Archive className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+              <div className="w-9 h-9 rounded-xl bg-archive/15 border border-archive/30 flex items-center justify-center shrink-0 shadow-xs">
+                <Archive className="w-4 h-4 text-archive" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
@@ -534,7 +534,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
           {/* Helper tip for scattered small groups */}
           {impactSummary.scatteredSmallGroupsCount >= 2 && (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-purple-500/10 border border-purple-500/20 text-[11px] text-purple-700 dark:text-purple-300">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-highlight/10 border border-highlight/20 text-[11px] text-highlight">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -556,7 +556,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                   );
                   setBundleModalOpen(true);
                 }}
-                className="h-6 px-2 text-[10px] gap-1 text-purple-700 dark:text-purple-300 border-purple-500/30 hover:bg-purple-500/20 font-medium shrink-0"
+                className="h-6 px-2 text-[10px] gap-1 text-highlight border-highlight/30 hover:bg-highlight/20 font-medium shrink-0"
               >
                 <Layers className="w-3 h-3" />
                 <span>Bundle Small Groups</span>
@@ -569,27 +569,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       {/* ========================================================================= */}
       {/* 3. Feedback notification toast                                            */}
       {/* ========================================================================= */}
-      {statusMessage && (
-        <div
-          role={statusMessage.type === 'error' ? 'alert' : 'status'}
-          className={`shrink-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs shadow-xs animate-in fade-in duration-200 ${
-            statusMessage.type === 'error'
-              ? 'bg-destructive/10 border-destructive/30 text-destructive'
-              : 'bg-primary/10 border-primary/25 text-foreground'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
-            <span>{statusMessage.text}</span>
-          </div>
-          <button
-            onClick={() => setStatusMessage(null)}
-            className="text-muted-foreground hover:text-foreground text-[11px] underline ml-2"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
+      <ToolToast toast={toast} onDismiss={dismissToast} onUndoResult={showFeedback} />
 
       {/* ========================================================================= */}
       {/* 4. Action Ribbon & Selection Bar                                          */}
@@ -674,7 +654,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
             size="sm"
             onClick={() => setArchiveModalTarget(selectedGroupsList)}
             disabled={selectedGroupsList.length === 0}
-            className="h-7 px-3.5 text-xs gap-1.5 bg-orange-600 hover:bg-orange-700 text-white font-medium shadow-xs"
+            className="h-7 px-3.5 text-xs gap-1.5 bg-archive hover:bg-archive/90 text-archive-foreground font-medium shadow-xs"
           >
             <Archive className="w-3 h-3" />
             <span>Move {selectedGroupsList.length} to Archive</span>
@@ -785,7 +765,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                     {group.tabCount <= 2 && (
                       <Badge
                         variant="outline"
-                        className="text-[9px] px-1.5 py-0 h-4 text-purple-600 dark:text-purple-400 border-purple-500/30 bg-purple-500/10 font-medium shrink-0 hidden md:inline-flex"
+                        className="text-[9px] px-1.5 py-0 h-4 text-highlight border-highlight/30 bg-highlight/10 font-medium shrink-0 hidden md:inline-flex"
                       >
                         Small (1–2 tabs)
                       </Badge>
@@ -835,7 +815,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                       variant="outline"
                       size="sm"
                       onClick={() => setArchiveModalTarget([group])}
-                      className="h-6 px-2 text-[11px] gap-1 text-orange-600 dark:text-orange-400 border-orange-500/30 hover:bg-orange-500/10"
+                      className="h-6 px-2 text-[11px] gap-1 text-archive border-archive/30 hover:bg-archive/10"
                       title="Move this collection to Archive"
                     >
                       <Archive className="w-3 h-3" />
@@ -938,7 +918,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
         <DialogContent className="sm:max-w-[450px] bg-card border border-border">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Archive className="w-4 h-4 text-orange-500" />
+              <Archive className="w-4 h-4 text-archive" />
               <span>
                 Move {archiveModalTarget?.length}{' '}
                 {archiveModalTarget?.length === 1 ? 'Collection' : 'Collections'} to Archive?
@@ -988,7 +968,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               size="sm"
               onClick={handleArchiveConfirm}
               disabled={isPerformingAction}
-              className="text-xs h-8 bg-orange-600 hover:bg-orange-700 text-white font-medium"
+              className="text-xs h-8 bg-archive hover:bg-archive/90 text-archive-foreground font-medium"
             >
               {isPerformingAction ? 'Moving...' : 'Confirm & Move to Archive'}
             </Button>
@@ -1001,7 +981,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
         <DialogContent className="sm:max-w-[450px] bg-card border border-border">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-              <Layers className="w-4 h-4 text-purple-500" />
+              <Layers className="w-4 h-4 text-highlight" />
               <span>Bundle Small Collections into One</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
@@ -1042,8 +1022,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               </div>
             </div>
 
-            <div className="rounded-lg bg-purple-500/10 border border-purple-500/20 p-2.5 text-[11px] text-muted-foreground space-y-1">
-              <p className="font-medium text-purple-700 dark:text-purple-300">
+            <div className="rounded-lg bg-highlight/10 border border-highlight/20 p-2.5 text-[11px] text-muted-foreground space-y-1">
+              <p className="font-medium text-highlight">
                 Safe consolidation guarantee:
               </p>
               <p>
@@ -1070,7 +1050,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               size="sm"
               onClick={handleBundleConfirm}
               disabled={isPerformingAction}
-              className="text-xs h-8 bg-purple-600 hover:bg-purple-700 text-white font-medium"
+              className="text-xs h-8 bg-highlight hover:bg-highlight/90 text-highlight-foreground font-medium"
             >
               {isPerformingAction ? 'Bundling...' : 'Bundle into 1 Collection'}
             </Button>

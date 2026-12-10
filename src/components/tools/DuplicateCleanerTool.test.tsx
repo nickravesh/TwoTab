@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { DuplicateCleanerTool } from './DuplicateCleanerTool';
 import { type TabGroup } from '@/lib/storage';
 import * as deduplicationLib from '@/lib/deduplication';
+import { installChromeMock } from '../../../tests/helpers/chromeMock';
 
 const GROUP_NAMES = ['Work Research', 'Duplicate Group'];
 
@@ -275,6 +276,38 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
       { groupId: 101, tabIndex: 2, url: 'https://vitejs.dev/guide/?utm_source=nav' },
     ]);
     expect((await screen.findByRole('status')).textContent).toContain('Kept 1 copy in "Duplicate Group", removed 1 other');
+  });
+
+  it('undoes removing a copy (real storage)', async () => {
+    const mock = installChromeMock({ local: { tabGroups: mockTabGroups, archivedGroups: [], _backupSnapshots: [] } });
+    const onDataMutated = vi.fn();
+    render(<DuplicateCleanerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+
+    fireEvent.click(within(instanceRow('GitHub Documentation', 'Duplicate Group')).getByTitle('Delete only this tab copy immediately'));
+
+    const toast = await screen.findByRole('status');
+    expect(toast.textContent).toContain('Removed 1 copy from "Duplicate Group"');
+    expect(mock.local.tabGroups[1].tabs).toHaveLength(2);
+
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored 1 tab'));
+    expect(mock.local.tabGroups).toEqual(mockTabGroups);
+    expect(onDataMutated).toHaveBeenCalledTimes(2);
+  });
+
+  it('undoes "Keep this instead", restoring every removed copy (real storage)', async () => {
+    const mock = installChromeMock({ local: { tabGroups: mockTabGroups, archivedGroups: [], _backupSnapshots: [] } });
+    render(<DuplicateCleanerTool tabGroups={mockTabGroups} />);
+
+    fireEvent.click(within(instanceRow('GitHub Documentation', 'Duplicate Group')).getByRole('button', { name: /Keep this instead/i }));
+
+    const toast = await screen.findByRole('status');
+    expect(toast.textContent).toContain('removed 1 other');
+    expect(mock.local.tabGroups[0].tabs.map((t) => t.url)).not.toContain('https://docs.github.com/en');
+
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored 1 tab'));
+    expect(mock.local.tabGroups).toEqual(mockTabGroups);
   });
 
   it('shows an error toast when removing a copy fails', async () => {

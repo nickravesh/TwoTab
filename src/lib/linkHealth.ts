@@ -374,20 +374,25 @@ export async function checkSingleUrl(
       if (parentSignal?.aborted) {
         throw headErr;
       }
-      // If HEAD fails due to timeout or abort, classify as unreachable/timeout
-      if (
-        headErr.name === 'AbortError' ||
-        (headErr.message && headErr.message.includes('aborted'))
-      ) {
-        return {
-          url,
-          status: 'unreachable',
-          error: 'Connection timed out',
-          checkedAt,
-        };
+      const headTimedOut =
+        headErr.name === 'AbortError' || (headErr.message && headErr.message.includes('aborted'));
+      // Some servers never answer HEAD. Before calling the link unreachable,
+      // give it one GET with the same timeout; any other HEAD failure also
+      // falls back to GET.
+      try {
+        result = await runFetch('GET');
+      } catch (getErr: any) {
+        if (parentSignal?.aborted) throw getErr;
+        if (headTimedOut && (getErr.name === 'AbortError' || (getErr.message && getErr.message.includes('aborted')))) {
+          return {
+            url,
+            status: 'unreachable',
+            error: 'Connection timed out',
+            checkedAt,
+          };
+        }
+        throw getErr;
       }
-      // Fallback to GET
-      result = await runFetch('GET');
     }
 
     const { response, finalUrl } = result;
@@ -780,7 +785,8 @@ export class HealthScanController {
 
   public async scan(
     tabs: Array<{ url: string; title: string; groupId?: number }>,
-    onProgress: (progress: HealthScanProgress, currentResult: LinkHealthResult, allResults: Record<string, LinkHealthResult>) => void,
+    /** `currentResult` is the link just checked; absent for state-only updates. */
+    onProgress: (progress: HealthScanProgress, currentResult?: LinkHealthResult) => void,
     options?: ScanOptions
   ): Promise<Record<string, LinkHealthResult>> {
     this.isCancelled = false;
@@ -800,17 +806,26 @@ export class HealthScanController {
     const total = checkableUrls.length;
     const results: Record<string, LinkHealthResult> = {};
 
-    // 1. Pre-fill from cache if not forcing refresh
-    const cache = options?.forceRefresh ? {} : await getLinkHealthCache();
+    // 1. Pre-fill from the cache. A normal scan reuses cached results; a
+    // forced refresh re-checks every link but keeps the previous results as
+    // a fallback, so nothing is lost if the refresh is stopped part-way.
+    const cache = await getLinkHealthCache();
+    const previous: Record<string, LinkHealthResult> = {};
     const pendingUrls: string[] = [];
 
     for (const url of checkableUrls) {
-      if (cache[url] && !options?.forceRefresh) {
-        results[url] = cache[url];
-      } else {
+      if (!cache[url]) {
         pendingUrls.push(url);
+      } else if (options?.forceRefresh) {
+        previous[url] = cache[url];
+        pendingUrls.push(url);
+      } else {
+        results[url] = cache[url];
       }
     }
+
+    /** Fresh results over the previous ones: what the UI shows and the cache keeps. */
+    const merged = (): Record<string, LinkHealthResult> => ({ ...previous, ...results });
 
     let checked = Object.keys(results).length;
     let healthyCount = 0;
@@ -835,7 +850,7 @@ export class HealthScanController {
     const startTime = Date.now();
     const cachedCount = checked;
 
-    const reportProgress = (currentRes: LinkHealthResult) => {
+    const reportProgress = (currentRes?: LinkHealthResult) => {
       const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
       // Links per second actually checked (cache hits are not network work).
       const velocity = Number(((checked - cachedCount) / elapsedSec).toFixed(1));
@@ -853,17 +868,13 @@ export class HealthScanController {
           isWaitingForNetwork: this.isWaitingForNetwork,
           velocity,
         },
-        currentRes,
-        results
+        currentRes
       );
     };
 
-    // Initial progress report for cached items
+    // Initial progress report for cached items (the page already shows them).
     if (checked > 0) {
-      const firstRes = Object.values(results)[0];
-      if (firstRes) {
-        reportProgress(firstRes);
-      }
+      reportProgress();
     }
 
     let saveCounter = 0;
@@ -916,7 +927,7 @@ export class HealthScanController {
 
           saveCounter++;
           if (saveCounter % 20 === 0) {
-            saveLinkHealthCache(results).catch(() => {});
+            saveLinkHealthCache(merged()).catch(() => {});
           }
         } catch (err: any) {
           if (this.isCancelled) break;
@@ -946,12 +957,8 @@ export class HealthScanController {
                 this.isWaitingForNetwork = true;
                 this.limiter.pause();
 
-                reportProgress({
-                  url,
-                  status: 'unreachable',
-                  error: 'Waiting for internet connection...',
-                  checkedAt: new Date().toISOString(),
-                });
+                // State-only update: the link has not been checked yet.
+                reportProgress();
 
                 // Start auto-recovery watcher
                 this.startNetworkRecoveryWatcher(() => {
@@ -984,9 +991,10 @@ export class HealthScanController {
     await Promise.all(workers);
 
     // Final cache persistence
-    await saveLinkHealthCache(results);
+    const finalResults = merged();
+    await saveLinkHealthCache(finalResults);
 
-    return results;
+    return finalResults;
   }
 
   private startNetworkRecoveryWatcher(onRecovered: () => void): void {
