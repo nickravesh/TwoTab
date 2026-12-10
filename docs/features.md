@@ -293,7 +293,24 @@ Every mutating action reads fresh data and takes a snapshot first. Removing a si
    Tabs in no kept group stay in the collections they are in now.
 5. **Apply:** a snapshot is taken first. New groups keep the date of the collections their tabs came from. If your tabs changed since the scan, nothing is changed and you are offered a re-scan. After applying, a toast offers **Undo**.
 
-Results are cached on this device for 24 h. You can remove the model in Settings. Full details are in [semantic_grouping.md](semantic_grouping.md).
+Each tab is analysed once and the result kept on this device, so later runs only analyse new tabs. Topics with no clear keyword are named after a general topic ("Personal Finance", "Gardening"). You can remove the model, and with it the stored analysis, in Settings. Full details are in [semantic_grouping.md](semantic_grouping.md).
+
+### Sorting new tabs
+
+Once the model is on your device, the dashboard notices windows you saved since you last sorted and offers to sort their tabs into your **named** collections:
+
+- **Sort new tabs** shows each suggested move, grouped by destination, with where the tab is now. Untick any you want to keep where they are; tabs that fit nowhere stay.
+- **Move** takes a snapshot first, and a toast offers **Undo**.
+- **Not now** hides the offer until you save again. Turn it off in Settings → **Offer to sort new tabs**.
+
+The model is never downloaded for this: the offer only appears after you have used another AI feature.
+
+### Search by meaning
+
+The sparkles button in the search box (dashboard and Archive) also finds tabs **related** to what you type, even when they share no words with it: "stargazing" finds a telescope guide. Word matches are always shown too, and collections with the closest matches come first.
+
+- The first time, it asks before downloading the model, then analyses your saved tabs once (a status line shows progress and can cancel; word search works meanwhile).
+- Click the button again to turn it off. The choice is remembered.
 
 ---
 

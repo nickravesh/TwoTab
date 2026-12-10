@@ -1,12 +1,14 @@
 # Intelligent Tab Grouping (On-Device Semantic Subsystem)
 
-> Describes the `feat/grouping-phase2` branch: v1.17.0 plus the audit fixes, Phase 1 of the grouping redesign (choose collections, keep dates and leftovers, quantised model) and Phase 2 (broad topics, "Needs a look", keep or skip each group, clustering in a worker).
+> Describes the `feat/grouping-phase3` branch: v1.17.0 plus the audit fixes, Phase 1 of the grouping redesign (choose collections, keep dates and leftovers, quantised model), Phase 2 (broad topics, "Needs a look", keep or skip each group, clustering in a worker) and Phase 3 (stored analysis, general topic names, sorting new tabs, search by meaning).
 >
 > **Code locations:**
 > - `src/lib/semantic/`
 > - `src/workers/embedding.worker.ts`, `src/workers/clustering.worker.ts`
 > - `src/components/semantic/`
 > - the integration in `src/entrypoints/tabs/App.tsx` (`handleOpenIntelligentGrouping`, `executeIntelligentGrouping`, `handleApplySemanticGrouping`)
+
+The same on-device model powers three features: **Intelligent Grouping** (below), **sorting new tabs** (§10) and **search by meaning** (§11). Each tab is analysed once and the result kept on the device (§8).
 
 Intelligent Grouping groups related tabs from the collections the user chooses into broad topics, each of which becomes a group. Tabs that fit no topic stay where they were; those that probably belong to one are offered under "Needs a look". It uses a sentence-embedding model running locally in a Web Worker, deterministic clustering in a second worker, and keyword-based group naming. No tab data is sent anywhere. The only network activity is the one-time model download from huggingface.co (see [privacy_and_network.md](privacy_and_network.md)).
 
@@ -24,10 +26,11 @@ graph LR
     CD --> RUN
     MC -- yes --> RUN
     subgraph RUN [executeIntelligentGrouping]
-      INIT["provider.initialize()<br/>worker INIT"] --> NORM["normalizeTab()<br/>semantic prompt"]
-      NORM --> EMB["worker EMBED<br/>384-d vectors"]
-      EMB --> CL["clusterTabsInBackground()<br/>clustering worker: centred<br/>average linkage, 0.20"]
-      CL --> NM["nameTopicsByKeywords()"]
+      NORM["normalizeTab()<br/>semantic prompt"] --> ST{"stored analysis<br/>(IndexedDB)"}
+      ST -- missing tabs only --> EMB["provider.initialize()<br/>worker EMBED, 384-d"]
+      EMB --> ST
+      ST --> CL["clusterTabsInBackground()<br/>clustering worker: centred<br/>average linkage, 0.20"]
+      CL --> NM["keyword names,<br/>general names for weak ones"]
       NM --> SAVE["saveSemanticScanCache()"]
     end
     SAVE --> PV[GroupingPreviewDialog]
@@ -212,7 +215,7 @@ The earlier engine used complete linkage at 0.70 with a minimum of 2 tabs, follo
 
 ## 5. Naming (`topicNaming.ts`, `naming.ts`)
 
-Naming is deterministic and purely lexical: there is no LLM and no extra embedding calls.
+Naming is deterministic: there is no LLM and no extra model calls. Each topic first gets a keyword name; a topic whose keywords are weak can then be named after a general topic instead (below).
 
 ### Topic keywords (`topicNaming.ts`)
 
@@ -225,7 +228,22 @@ A broad topic rarely has one phrase all its tabs share, so it is named after the
 - A second word is added ("Tokyo & Japan") when at least 30% of the topic uses it and it scores at least 0.6 of the first.
 - The most common original spelling is shown ("macOS", "CSS"); lower-case words are capitalised.
 
-When no word qualifies, the phrase-based namer below is used. It is slow on large topics (about 7 s in total on the real export), so it runs only as this fallback. Names of small or mixed topics can still be weak ("Online", "Map"); better naming is planned separately.
+When no word qualifies, the phrase-based namer below is used. It is slow on large topics (about 7 s in total on the real export), so it runs only as this fallback.
+
+### General topic names (`topicLabels.ts`, `topicLabelMatch.ts`)
+
+A list of 300 general, neutral topic names ("Personal Finance", "HTML and CSS", "Gardening", …) ships with **precomputed embeddings** (`topicLabelVectors.ts`, int8 with one scale, about 150 KB of source). Each name was embedded as `Title: <name>.`, the same form as a tab, by `scripts/generate-topic-label-vectors.ts`; rerun it after changing the list. A fingerprint of the list is stored with the vectors, and if they do not match, general names are switched off with a console warning, so a stale file never gives wrong names.
+
+For each topic, the general name nearest to its centred centroid replaces the keyword name only when all of these hold:
+
+- the keyword name is weak: its word is used by fewer than half the topic's tabs (`STRONG_KEYWORD_SHARE` 0.5);
+- the score (centred cosine) is at least `TOPIC_LABEL_MIN_SCORE` (0.45);
+- it shares no word stem with the keyword name ("Python" stays "Python", not "Python Programming");
+- no other topic scores higher for the same general name: each one names at most one topic.
+
+Repeated names are then numbered ("Spanish", "Spanish 2").
+
+On the labelled sample, names that fit their topic rose from 68% to 92%. On a large real library about 1 in 11 names changed, most for the better, and repeated names disappeared. Names can still be weak for mixed topics.
 
 ### Phrase-based namer (`naming.ts`)
 
@@ -295,7 +313,19 @@ Only the collections chosen in the scope step are passed as `originalGroups`. No
 
 ---
 
-## 8. Scan cache (`scanCache.ts`)
+## 8. Stored analysis (`embeddingStore.ts`) and scan cache (`scanCache.ts`)
+
+### Stored analysis
+
+Each tab's embedding is kept in **IndexedDB** (database `twotab-embeddings`, store `vectors`), keyed by the tab's semantic prompt (its normalised title and URL text, §3). `resolveEmbeddings(prompts, computeMissing)` reads what is stored and asks the model only for the rest, so later runs, sorting and search only analyse new tabs, and the model is not even loaded when nothing is missing.
+
+- The `meta` store holds the format (`model id | dtype | 384`). If it differs, for example after a model change, all stored embeddings are dropped.
+- Vectors of the wrong length or with non-finite values are never stored.
+- After each Intelligent Grouping run, embeddings of tabs no longer in the library (active or archived) are pruned.
+- **Clear All Data** and **Remove Model** empty it.
+- If IndexedDB fails, everything works as before, only slower: the model computes every embedding.
+
+### Scan cache
 
 Results are cached in `chrome.storage.local` under `twotab_semantic_scan_cache`.
 
@@ -322,18 +352,54 @@ The code comments describe this persistence accurately.
 
 **No consent flag is stored.**
 - The ConsentDialog appears whenever the quantised weights (`onnx/model_quantized.onnx`) are not cached, including for users who only have the fp32 weights of an earlier version.
+- Turning on search by meaning shows the same dialog with its own title. Sorting new tabs is only offered once the model is on the device, so it never downloads it.
 
 **The dialog**
 - States: "~23 MB One-Time Download" from **huggingface.co**, "100% Local & Private", "Works Offline".
 - Explains that the model can be removed later.
 
 **Revoking**
-- Settings → System & Storage Diagnostics → **Remove Model** deletes the cached model files.
-- The next run asks for consent again.
+- Settings → System & Storage Diagnostics → **Remove Model** deletes the cached model files and the stored analysis, and turns search by meaning off.
+- The next use asks for consent again.
 
 ---
 
-## 10. Unused but shipped code
+## 10. Sorting new tabs (`tabSorting.ts`, `SortNewTabsBanner.tsx`, `SortTabsDialog.tsx`)
+
+When windows were saved since the last sort, the dashboard offers to sort their tabs into the user's **named** collections.
+
+**When it is offered** (all must hold):
+- the model is already on the device (it is never downloaded for this);
+- **Offer to sort new tabs** is on in Settings (the default);
+- at least one collection with an automatic name ("Window Group", a date, …) was saved after the marker `twotab_sorted_through`;
+- at least one named collection with 2 or more tabs exists to sort into.
+
+The marker is set to the current time the first time it is read, so collections saved before the feature existed never count as new. It moves forward after sorting, after **Not now**, after Intelligent Grouping is applied, and when nothing fitted.
+
+**How tabs are matched**
+- Every tab of the new collections and of the destinations is centred per writing system (§4).
+- A destination is represented by the centroid of its tabs.
+- A tab is proposed for the destination it scores highest with, when the score is at least `SORT_MIN_SCORE` (0.30). Low-information tabs always stay.
+
+On the labelled sample (5 random 70/30 splits): 98% of proposed moves are right, 67% of the tabs that fit a destination are found, no unrelated tab is moved, and nothing goes into collections that mix topics.
+
+**Review and apply**
+- The dialog lists the moves by destination, each with its origin and a checkbox (all ticked), with Select all / none per destination. Tabs that stay are listed in a collapsed section.
+- **Move** takes a snapshot and moves the ticked tabs inside one storage transaction. A tab is found by its index, or by URL if the collection changed; moves whose tab or destination is gone are skipped. Collections left empty are removed.
+- A toast reports the result and offers **Undo**.
+
+## 11. Search by meaning (`meaningSearch.ts`, `MeaningSearchStatus.tsx`)
+
+The sparkles button in the search box (dashboard and Archive) turns search by meaning on or off. The setting is remembered.
+
+- **First use:** if the model is not on the device, the consent dialog asks first.
+- **Preparing:** every saved tab, active and archived, is analysed through the stored analysis (§8), so only new tabs need the model. A status line under the header shows progress and has **Cancel**, which turns the feature off. Word search works meanwhile. A failure is shown there with **Try again**.
+- **Searching:** from 2 characters, the query is embedded as `Title: <query>.` (debounced) and compared with every tab, both centred per writing system. Tabs scoring at least `MEANING_SEARCH_MIN_SCORE` (0.25) match, in addition to the usual word matches.
+- **Order:** collections are ranked by their best match (a word match counts as the best possible), then by the chosen sort.
+
+On the labelled sample (32 queries), a minimum of 0.25 returns about 85% relevant tabs and half of all relevant ones; 0.35 would be 99% relevant but find under a third. The search index lives in memory and is rebuilt when the library changes.
+
+## 12. Unused but shipped code
 
 One function is implemented and tested but **not called** in production:
 
@@ -345,7 +411,7 @@ The unused visualisations (`SemanticConstellation`, `VectorSpectrum`, `CohesionR
 
 ---
 
-## 11. Tests
+## 13. Tests
 
 Every semantic suite exercises production code. Clustering and naming tests use deterministic synthetic vectors from `tests/helpers/vectors.ts`, so they run without the real model. `topicEmbedding` adds the shared component real embeddings have (the Latin reference mean), so centring behaves as it does on real data.
 
@@ -358,12 +424,17 @@ Every semantic suite exercises production code. Clustering and naming tests use 
 | `src/workers/embedding.worker.test.ts` | The embedding worker's INIT / EMBED / DISPOSE protocol, with `@huggingface/transformers` mocked |
 | `src/components/semantic/semanticComponents.test.tsx` | The Consent, Progress and Preview dialogs: rename, colour, exclude, dissolve, keep or skip, Needs a look, Broad / Balanced / Focused, apply payload, double-apply guard |
 | `src/components/semantic/GroupingScopeDialog.test.tsx` | No upper limit, and the note for large selections |
+| `src/lib/semantic/embeddingStore.test.ts` | Stored analysis: reuse, only missing tabs computed, format change, invalid vectors, prune, clear, failures degrade |
+| `src/lib/semantic/topicLabelMatch.test.ts` | The shipped label vectors match the list; nearest labels; every rule for replacing a keyword name; numbering repeated names |
+| `src/lib/semantic/tabSorting.test.ts`, `src/components/semantic/SortTabsDialog.test.tsx` | Matching new tabs to destinations, applying moves when collections changed, which collections are new or destinations, the marker; the review dialog |
+| `src/lib/semantic/meaningSearch.test.ts`, `src/lib/sortingAndFiltering.test.ts` | The search index; word and meaning matches together, ranked by best match |
 | `src/lib/semantic/scope.test.ts`, `reorganizer.test.ts` | Which names count as automatic; dates, leftovers and duplicate handling of `planReorganization` |
-| `src/entrypoints/tabs/App.test.tsx` | The dashboard flow end to end with a fake provider: choosing collections, consent, preview, apply (named collections untouched, leftovers and dates kept), Undo, conflicts and failures |
+| `src/entrypoints/tabs/App.test.tsx` | The dashboard flow end to end with a fake provider: choosing collections, consent, preview, apply (named collections untouched, leftovers and dates kept), Undo, conflicts and failures; reuse of stored analysis; sorting new tabs (offer, Not now, move, Undo, when it stays quiet); search by meaning (consent, preparing, results, off, failure) |
+| `tests/e2e/embedding-store.e2e.ts` | In real Chrome: the stored analysis in IndexedDB persists, is reused, pruned and cleared |
 | `tests/integration/semantic/topic_quality.test.ts` | Production `clusterTabs` on an invented mixed library: unrelated tabs on one site stay apart, low-information pages are never placed, distinct subjects stay apart, topics across sites group, and the expected names |
 | `tests/integration/semantic/privacy_and_ux_guards.test.tsx` | The background never imports semantic code, no model file is committed, and the consent and progress copy stays honest |
 | `tests/e2e/extension.e2e.ts` | In real Chrome: the built clustering worker starts from the extension origin and groups tabs |
-| `tests/eval/labelled_library_eval.test.ts` | Opt-in: precision, coverage and suggestion accuracy on the labelled sample library with **real** embeddings, at every level (`npm run eval`) |
+| `tests/eval/labelled_library_eval.test.ts` | Opt-in: precision, coverage, suggestion accuracy and fitting names on the labelled sample library with **real** embeddings, at every level, and sorting new tabs on random splits (`npm run eval`) |
 | `tests/eval/real_world_export_eval.test.ts` | Opt-in: sanity checks and timing on a real export (`npm run eval`) |
 
 See [development.md](development.md#real-world-semantic-evaluation) for how to run them.

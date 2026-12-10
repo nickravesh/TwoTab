@@ -60,11 +60,13 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 
 ### 🧠 Intelligent Grouping (on-device AI)
 - Groups saved tabs by topic using `Xenova/all-MiniLM-L6-v2` embeddings, computed locally in a Web Worker with WebAssembly.
-- Finds broad topics with deterministic clustering (in a second worker) and names them after their distinctive keywords.
+- Finds broad topics with deterministic clustering (in a second worker) and names them after their distinctive keywords, or after a general topic when no keyword stands out.
 - You choose which collections to organise; named collections are left alone by default, and tabs that fit no group stay where they are.
 - An editable preview comes before anything is applied: keep or skip each group, choose Broad, Balanced or Focused groups, and review the tabs that **need a look** (those that might belong to a group).
 - A snapshot is taken first, and Undo is offered afterwards. TwoTab refuses to apply if your tabs changed since the scan.
-- The ~23 MB model (8-bit) is downloaded once from Hugging Face after you consent. Tab data never leaves the device.
+- **Sort new tabs:** after you save windows, suggests which of your named collections their tabs belong in. You review every move, and can undo it.
+- **Search by meaning:** the search box can also find related tabs that share no words with your search.
+- The ~23 MB model (8-bit) is downloaded once from Hugging Face after you consent. Each tab is analysed once and the result kept on your device. Tab data never leaves the device.
 
 ### 📦 Import, Export & Backups
 - **Export:** JSON (full fidelity), Markdown, HTML bookmarks, CSV and OneTab text. Download a file or copy to the clipboard.
@@ -85,7 +87,7 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 - Your library is stored only in your browser (`chrome.storage.local`). There are no accounts, servers, analytics or telemetry.
 - TwoTab goes online only when you ask it to:
   - Link Health contacts the saved websites;
-  - the first use of Intelligent Grouping downloads the AI model from Hugging Face.
+  - the first use of an AI feature downloads the AI model from Hugging Face.
 
   No tab data is sent in either case. Favicons come from Chrome itself, and no web fonts are loaded.
 - Details: [docs/privacy_and_network.md](docs/privacy_and_network.md).

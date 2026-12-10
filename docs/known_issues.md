@@ -33,7 +33,7 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | # | Sev | Issue | Notes |
 |---|---|---|---|
 | 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
-| 3 | 🟡 | **Group names are keyword-based** | Most topics get a clear name ("Python", "Tokyo & Japan"), but small or mixed ones can get a weak one ("Online", "Map"). The fallback phrase namer's heuristics are tuned to the author's own export. Better naming is planned separately |
+| 3 | 🟡 | **Names of mixed topics can still be weak** | Most topics get a clear keyword name ("Python", "Tokyo & Japan"), and weak ones are now named after a general topic when one fits well. Topics that mix several subjects can still get a vague name ("Online"), or one taken from a common foreign word |
 | 8 | 🟡 | **The Arabic-script reference mean comes from only 18 sample tabs, and Cyrillic and CJK have none** (they use the Latin one) | Centring only leans on the reference for small selections. More non-Latin sample tabs, or a multilingual model, would improve small Persian, Russian or Japanese selections |
 
 Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed).
@@ -43,6 +43,8 @@ Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues 
 - **Domain Sorter "Auto-Organize"** replaces all active collections. The dialog says so, the confirm button is styled as destructive, and a snapshot is taken first.
 - **Intelligent Grouping** changes only the collections you choose (unnamed ones by default). Tabs that fit no group stay where they were, and Undo is offered after applying.
 - **The semantic scan cache** stores embeddings in `chrome.storage.local` for 24 h. Expired entries are deleted, and Clear All removes them.
+- **The stored AI analysis** keeps each tab's embedding in IndexedDB with no expiry, so tabs are analysed only once. Clear All Data and Remove Model empty it.
+- **Sorting new tabs** is only offered once the model is on the device, and only into collections you named.
 - **Recently Closed** records every tab you close in the browser, except internal pages and tabs TwoTab closes after saving them.
 - **Inspector restores** always keep the collection. Card restores follow the "After Restore" preference.
 

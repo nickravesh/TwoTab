@@ -30,6 +30,7 @@ This page lists every piece of persisted state TwoTab creates, and every file fo
 | `twotab_link_health_cache` | Link Health | `Record<url, LinkHealthResult>`. Read TTL: 7 days, or 6 h for transient results |
 | `twotab_link_health_scan_state` | Background scan | `LinkHealthScanState` |
 | `twotab_semantic_scan_cache` | Intelligent Grouping | `CachedSemanticScan` with a 24 h TTL. **Includes embeddings.** Deleted when it expires |
+| `twotab_sorted_through` | Sorting new tabs | Epoch ms. Collections with automatic names saved after it are offered for sorting. Set to "now" when first read |
 | `_emergencyBackup` | *Legacy (before the fix).* No longer written | Removed by Clear All Data |
 
 ### Other storage
@@ -38,6 +39,8 @@ This page lists every piece of persisted state TwoTab creates, and every file fo
 |---|---|---|---|
 | `chrome.storage.session` (falls back to `local`) | `tab_<tabId>` | Background | `{ title, url }` for each open tab |
 | `localStorage` (extension origin) | `twotab_theme_mode` | `theme.ts` | Theme mirror. Read first, and read by `public/theme-init.js` |
+| IndexedDB `twotab-embeddings` | store `vectors`, key = semantic prompt | `embeddingStore.ts` | `Float32Array(384)` per analysed tab. Emptied by Clear All Data and Remove Model |
+| IndexedDB `twotab-embeddings` | store `meta`, key `format` | `embeddingStore.ts` | `model id \| dtype \| 384`. A different value drops all stored vectors |
 | | `twotab_ui_scale` | Dashboard and popup | `compact` / `standard` / `large` (read by `theme-init.js`) |
 | | `twotab_oled` | Dashboard and popup | `'true'` / `'false'` (read by `theme-init.js`) |
 | | `twotab_sidebar_collapsed` | Dashboard | `'true'` / `'false'`. Mirrors `UserPreferences.sidebarCollapsed` |

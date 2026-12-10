@@ -10,6 +10,7 @@ import type { ClusteringResult } from '@/lib/semantic/types';
 import type { Tab } from '@/lib/storage';
 import { getOrComputeRealEmbeddings } from './embeddings';
 import { proposeTabMoves, SORT_MIN_SCORE } from '@/lib/semantic/tabSorting';
+import { MeaningIndex, meaningQueryPrompt, MEANING_SEARCH_MIN_SCORE } from '@/lib/semantic/meaningSearch';
 
 /**
  * Measures Intelligent Grouping on an invented, labelled library
@@ -279,5 +280,52 @@ describe('Labelled sample library evaluation', () => {
     expect(recall).toBeGreaterThanOrEqual(0.5);
     expect(noiseMoved).toBeLessThanOrEqual(0.05);
     expect(mixed).toBeLessThanOrEqual(0.05);
+  }, 600_000);
+
+  it('finds tabs by meaning, mostly relevant ones', async () => {
+    const lib = JSON.parse(fs.readFileSync(path.resolve('tests/eval/fixtures/labelled_library.json'), 'utf-8'));
+    const tabs: LabelledTab[] = lib.groups.flatMap((g: { tabs: LabelledTab[] }) => g.tabs);
+    const prompts = tabs.map((t) => normalizeTab(t).semanticPrompt);
+    const embeddings = await getOrComputeRealEmbeddings(prompts, path.resolve(`.cache/labelled_embeddings.${MODEL_DTYPE}.json`));
+    // Two plain-language queries per topic, mostly without the tabs' own words.
+    const queries: Array<[string, string]> = [
+      ['python programming', 'python'], ['pandas dataframe', 'python'],
+      ['recipes for dinner', 'cooking'], ['baking bread', 'cooking'],
+      ['trip to japan', 'japan_trip'], ['travel itinerary asia', 'japan_trip'],
+      ['saving for retirement', 'investing'], ['index funds', 'investing'],
+      ['marathon training', 'running'], ['jogging', 'running'],
+      ['transformer papers', 'ml_papers'], ['deep learning research', 'ml_papers'],
+      ['bathroom renovation', 'renovation'], ['fix my house', 'renovation'],
+      ['growing vegetables', 'gardening'], ['plants', 'gardening'],
+      ['learn piano', 'piano'], ['classical music sheet', 'piano'],
+      ['camera lens', 'photography'], ['taking better photos', 'photography'],
+      ['css layout', 'frontend'], ['react hooks', 'frontend'],
+      ['kubernetes', 'kubernetes'], ['container orchestration', 'kubernetes'],
+      ['stargazing', 'astronomy'], ['planets and galaxies', 'astronomy'],
+      ['board games', 'boardgames'], ['family game night', 'boardgames'],
+      ['job interview', 'career'], ['resume tips', 'career'],
+      ['learn spanish', 'spanish'], ['spanish grammar', 'spanish'],
+    ];
+    const queryEmbeddings = await getOrComputeRealEmbeddings(
+      queries.map(([q]) => meaningQueryPrompt(q)),
+      path.resolve(`.cache/labelled_queries.${MODEL_DTYPE}.json`)
+    );
+    const index = new MeaningIndex(tabs.map((t, i) => ({ key: prompts[i], text: t.title, embedding: embeddings[i] })));
+    const topicOf = new Map(tabs.map((t, i) => [prompts[i], t.topic]));
+
+    let precision = 0;
+    let recall = 0;
+    queries.forEach(([query, topic], j) => {
+      const hits = [...index.search(queryEmbeddings[j], query).keys()];
+      const relevant = tabs.filter((t) => t.topic === topic).length;
+      const good = hits.filter((k) => topicOf.get(k) === topic).length;
+      precision += hits.length ? good / hits.length : 1;
+      recall += good / relevant;
+    });
+    precision /= queries.length;
+    recall /= queries.length;
+    console.log(`Search by meaning (min score ${MEANING_SEARCH_MIN_SCORE}): ${pct(precision)} relevant, ${pct(recall)} of relevant tabs found`);
+    expect(precision).toBeGreaterThanOrEqual(0.8);
+    expect(recall).toBeGreaterThanOrEqual(0.4);
   }, 600_000);
 });

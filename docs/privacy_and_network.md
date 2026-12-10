@@ -41,13 +41,14 @@ The full list of storage keys is in [data_schema.md](data_schema.md).
 
 - **Semantic scan cache** (`twotab_semantic_scan_cache`): every tab's title, URL and **384-dimensional embedding**, kept for at most 24 h.
   - It is deleted when read after expiry, after Apply, by Clear All Data, and when you remove the model.
+- **Stored AI analysis** (IndexedDB `twotab-embeddings`): each analysed tab's normalised title and URL text, with its 384-dimensional embedding, so tabs are analysed only once. Embeddings of tabs you no longer have are pruned after each Intelligent Grouping run. It is emptied by Clear All Data and by Remove Model, and deleted on uninstall.
 - **Link Health cache**: the status of each checked URL, for 7 days (6 h for transient failures).
 - **Recently Closed**: tabs you close in the browser, except internal pages and tabs TwoTab closes after saving them. It holds up to your configured limit.
 - **`chrome.storage.session` tab cache**: the title and URL of each open tab, while the browser is running.
 - **Rolling snapshots**: up to 10 copies of your library.
 - **"Clear All Data"** removes:
   - active groups, archived groups and Recently Closed;
-  - the Link Health and semantic caches.
+  - the Link Health and semantic caches, and the stored AI analysis.
 
   It keeps preferences, the theme and the snapshots, so the deletion can be undone. To remove everything, uninstall the extension.
 - **AI model files** stay in CacheStorage until you click Settings → System & Storage Diagnostics → **Remove Model**, or uninstall.

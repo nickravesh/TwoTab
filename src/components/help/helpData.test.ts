@@ -193,6 +193,17 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       expect(searchHelpContent('needs a look', 'all').faqs.map((f) => f.id)).toContain('faq-ai-tabs-not-grouped');
     });
 
+    it('documents sorting new tabs and search by meaning with their UI terms', () => {
+      const sort = HELP_GUIDES.find((g) => g.id === 'sort-new-tabs')!;
+      expect(sort.steps?.join(' ')).toContain('"Sort new tabs"');
+      expect(sort.steps?.join(' ')).toContain('"Not now"');
+      expect(sort.proTip).toContain('"Offer to sort new tabs"');
+      const search = HELP_GUIDES.find((g) => g.id === 'search-by-meaning')!;
+      expect(search.howItWorks).toMatch(/never sent anywhere/);
+      expect(searchHelpContent('search by meaning', 'all').guides.map((g) => g.id)).toContain('search-by-meaning');
+      expect(searchHelpContent('sort new tabs', 'all').guides.map((g) => g.id)).toContain('sort-new-tabs');
+    });
+
     it('explains in the FAQ that grouping runs locally and never uploads tabs', () => {
       const faq = FAQ_ITEMS.find((f) => f.id === 'faq-ai-privacy');
       expect(faq).not.toBeUndefined();
