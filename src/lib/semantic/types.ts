@@ -100,17 +100,31 @@ export interface ClusterGroup {
   metrics?: ClusterPurityMetrics;
 }
 
+/**
+ * A tab that fits no topic well enough to be placed automatically, but is
+ * close to one: the preview lists it under "Needs a look" with this topic
+ * offered. Tabs are identified by URL and title (copies share a suggestion).
+ */
+export interface TopicSuggestion {
+  url: string;
+  title: string;
+  clusterId: string;
+  /** Similarity to the topic's centre, between centred embeddings. */
+  score: number;
+}
+
 export interface ClusteringResult {
   clusters: ClusterGroup[];
+  /** Tabs in no topic. They stay in the collections they are in. */
   ungroupedTabs: Tab[];
+  /** Topics offered for some of the ungrouped tabs. */
+  suggestions?: TopicSuggestion[];
 }
 
 export interface ClusteringOptions {
-  similarityThreshold?: number; // Default 0.70
-  minimumGroupSize?: number;    // Default 2
-  enableInformationTiering?: boolean; // Default true
-  lowInformationThreshold?: number;   // Default 0.35
-  enableSecondStageMerge?: boolean;   // Default true
+  similarityThreshold?: number; // Default DEFAULT_SIMILARITY_THRESHOLD (0.20, centred)
+  minimumGroupSize?: number;    // Default 3 different tabs
+  enableInformationTiering?: boolean; // Default true: low-information tabs are never placed
   deduplicateTabs?: boolean;          // Default true
 }
 

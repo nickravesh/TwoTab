@@ -1,85 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import { pipeline, env } from '@huggingface/transformers';
-import { normalizeTab, hashString } from '@/lib/semantic/normalization';
+import { normalizeTab } from '@/lib/semantic/normalization';
 import { clusterTabs } from '@/lib/semantic/clustering';
-import { MODEL_ID, MODEL_DTYPE } from '@/lib/semantic/constants';
+import { MODEL_DTYPE } from '@/lib/semantic/constants';
+import { getOrComputeRealEmbeddings } from './embeddings';
 import type { Tab } from '@/lib/storage';
-
-// Configure offline model loading
-env.allowLocalModels = false;
-
-interface CachedEmbedding {
-  prompt: string;
-  vector: number[];
-}
-
-export async function getOrComputeRealEmbeddings(
-  prompts: string[],
-  cacheFilePath: string,
-  onProgress?: (done: number, total: number) => void
-): Promise<Float32Array[]> {
-  const cacheDir = path.dirname(cacheFilePath);
-  if (!fs.existsSync(cacheDir)) {
-    fs.mkdirSync(cacheDir, { recursive: true });
-  }
-
-  let cache: Record<string, CachedEmbedding> = {};
-  if (fs.existsSync(cacheFilePath)) {
-    try {
-      cache = JSON.parse(fs.readFileSync(cacheFilePath, 'utf-8'));
-    } catch {
-      cache = {};
-    }
-  }
-
-  const hashes = prompts.map((p) => hashString(p));
-  const missingIndices: number[] = [];
-
-  for (let i = 0; i < prompts.length; i++) {
-    const h = hashes[i];
-    if (!cache[h] || !cache[h].vector || cache[h].vector.length !== 384) {
-      missingIndices.push(i);
-    }
-  }
-
-  if (missingIndices.length > 0) {
-    console.log(`[Eval] Need to compute embeddings for ${missingIndices.length} prompts (${prompts.length - missingIndices.length} cached)...`);
-    // The same model and weights as the extension.
-    const extractor = await pipeline('feature-extraction', MODEL_ID, {
-      dtype: MODEL_DTYPE,
-    });
-
-    let doneCount = prompts.length - missingIndices.length;
-    for (let m = 0; m < missingIndices.length; m++) {
-      const idx = missingIndices[m];
-      const p = prompts[idx];
-      const h = hashes[idx];
-
-      const output = await extractor(p, { pooling: 'mean', normalize: true });
-      const flat = Array.from(output.data.slice(0, 384)) as number[];
-      cache[h] = { prompt: p, vector: flat };
-
-      if (output && typeof (output as any).dispose === 'function') {
-        (output as any).dispose();
-      }
-
-      doneCount++;
-      if (m % 100 === 0 || m === missingIndices.length - 1) {
-        onProgress?.(doneCount, prompts.length);
-        console.log(`[Eval] Progress: ${doneCount} / ${prompts.length} (${Math.round((doneCount / prompts.length) * 100)}%)`);
-      }
-    }
-
-    fs.writeFileSync(cacheFilePath, JSON.stringify(cache));
-    console.log(`[Eval] Saved updated embeddings cache to ${cacheFilePath}`);
-  } else {
-    console.log(`[Eval] All ${prompts.length} embeddings loaded from cache.`);
-  }
-
-  return hashes.map((h) => new Float32Array(cache[h].vector));
-}
 
 /**
  * The export to evaluate: $TWOTAB_EXPORT, or the newest twotab-export-*.json
@@ -97,8 +23,9 @@ function findExportFile(): string | null {
 
 /**
  * Real-data evaluation. Runs only via `npm run eval` (see vitest.config.ts).
- * The quality assertions below are tuned to the maintainer's own export:
- * on another library, treat failures as signals to inspect, not as bugs.
+ * The checks below are broad sanity bars; quality is measured on the labelled
+ * sample library (labelled_library_eval.test.ts) and by reading the topics
+ * printed here.
  */
 describe('Real-World Tab Export Baseline Evaluation', () => {
   it('runs complete real-world export (1,679 tabs) through production pipeline', async (ctx) => {
@@ -130,10 +57,7 @@ describe('Real-World Tab Export Baseline Evaluation', () => {
     }));
 
     const startTime = Date.now();
-    const clusteringResult = clusterTabs(items, {
-      similarityThreshold: 0.70,
-      minimumGroupSize: 2,
-    });
+    const clusteringResult = clusterTabs(items);
     const elapsedMs = Date.now() - startTime;
 
     console.log(`[Eval] Clustering completed in ${elapsedMs}ms`);
@@ -209,31 +133,18 @@ describe('Real-World Tab Export Baseline Evaluation', () => {
       console.log(`  - [${g.tabCount} tabs] "${g.name}" (minSim: ${g.metrics?.minPairwiseSimilarity?.toFixed(2)}, meanSim: ${g.metrics?.meanPairwiseSimilarity?.toFixed(2)}, domainDiv: ${g.metrics?.domainDiversity?.toFixed(2)})`);
     }
 
-    // Quality assertions
+    // Sanity checks for the topic engine. The export is the maintainer's own
+    // library, so these are broad: inspect the printed topics for quality.
     expect(clusteringResult.clusters.length).toBeGreaterThan(0);
-
-    // 1. Defragmentation assertion: Hermes Agent is consolidated into a single group >= 10 tabs
-    const hermesGroups = clusteringResult.clusters.filter((c) => c.name.toLowerCase() === 'hermes agent');
-    expect(hermesGroups).toHaveLength(1);
-    expect(hermesGroups[0].tabs.length).toBeGreaterThanOrEqual(10);
-
-    // 2. Multi-domain grab-bag rejection: Ctb cluster disbanded
-    const ctbGroup = clusteringResult.clusters.find((c) => c.name.toLowerCase() === 'ctb');
-    expect(ctbGroup).toBeUndefined();
-
-    // 3. Generic page-type quarantine: Pricing cluster disbanded
-    const pricingGroup = clusteringResult.clusters.find((c) => c.name.toLowerCase() === 'pricing');
-    expect(pricingGroup).toBeUndefined();
-
-    // 4. Canonical naming, checked only when the export contains these groups.
-    const annasGroup = clusteringResult.clusters.find((c) => c.name.toLowerCase().includes('anna'));
-    if (annasGroup) {
-      expect(annasGroup.name).toBe("Anna's Archive");
-    }
-    const appleGroup = clusteringResult.clusters.find((c) => c.name.toLowerCase().includes('apple id'));
-    if (appleGroup) {
-      expect(appleGroup.name).not.toBe('Apple ID Without');
-      expect(appleGroup.name).toBe('Apple ID');
-    }
+    const informative = normalizedMetas.filter((m) => !m.isLowInformation).length;
+    // Most informative tabs find a topic (the old engine placed about 25%).
+    expect(totalTabsInGroups / informative).toBeGreaterThanOrEqual(0.6);
+    // No catch-all topic.
+    const largest = Math.max(...groupSizes);
+    expect(largest / allTabs.length).toBeLessThan(0.1);
+    // Fast enough to re-cluster when the granularity changes.
+    expect(elapsedMs).toBeLessThan(20_000);
+    const suggestions = clusteringResult.suggestions ?? [];
+    console.log(`[Eval] Needs a look: ${suggestions.length} suggestions`);
   }, 180000);
 });

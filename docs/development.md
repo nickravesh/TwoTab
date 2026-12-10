@@ -63,7 +63,7 @@ WXT, Vite and esbuild strip types without checking them. The project's quality r
 | `src/entrypoints/__tests__/dormant.test.ts` | Dormant page sanitising and wake behaviour |
 | `src/entrypoints/{popup,tabs}/App.test.tsx` | The mounted popup and dashboard, driven like a user: saves, restores, import/export, backups, Intelligent Grouping apply/undo |
 | `src/components/**/*.test.tsx` | Inspector, Tools, Help and semantic component tests |
-| `tests/integration/semantic/` | Production `clusterTabs` and naming on synthetic corpora, plus privacy and UX guards |
+| `tests/integration/semantic/` | Production `clusterTabs` and naming on an invented mixed library, plus privacy and UX guards |
 | `tests/eval/` | Real-data evaluation. Excluded from `npm test`; run with `npm run eval` |
 | `tests/helpers/` | Shared test code: `chromeMock.ts`, `vectors.ts`, `fixtures.ts` |
 | `tests/setup/` | Vitest setup: `storageQueueGuard.ts` makes a nested `storageQueue.enqueue()` fail the test |
@@ -78,7 +78,7 @@ WXT, Vite and esbuild strip types without checking them. The project's quality r
 
 Call it in `beforeEach`. `vitest.config.ts` sets `unstubGlobals: true`, so the global (and anything else stubbed with `vi.stubGlobal`) is removed after every test.
 
-**Synthetic embeddings.** `tests/helpers/vectors.ts` generates deterministic 384-d unit vectors with controlled cosine similarity, so clustering and naming tests run without the real model.
+**Synthetic embeddings.** `tests/helpers/vectors.ts` generates deterministic 384-d unit vectors with controlled cosine similarity, so clustering and naming tests run without the real model. Use `topicEmbedding` for anything that goes through `clusterTabs`: it adds the shared component real embeddings have, which the topic engine's centring removes. Plain random vectors lack it and come out of centring closer together than real unrelated tabs.
 
 **Quality rules.**
 - Tests exercise production code and assert user-visible results or stored state, not just that a mock was called. A test must be able to fail when the behaviour breaks.
@@ -115,7 +115,17 @@ npx playwright test                  # re-run against the existing build
 
 ### Real-world semantic evaluation
 
-`tests/eval/real_world_export_eval.test.ts` runs the full pipeline on a real TwoTab export. It is an evaluation, not a unit test, so `npm test` never runs it.
+Two evaluations use **real** embeddings from the extension's own model, run in Node. They are evaluations, not unit tests, so `npm test` never runs them; `npm run eval` runs both.
+
+**Labelled sample library** (`tests/eval/labelled_library_eval.test.ts`)
+
+- **Input.** `tests/eval/fixtures/labelled_library.json`: 221 invented tabs (16 topics and 24 unrelated tabs, in English, Persian, Spanish and German), each labelled with its topic. It contains no real user's data, so it is committed.
+- **What it measures.** For Broad, Balanced and Focused: precision (of the tab pairs placed together, the share that belong together), coverage (topic tabs placed in some group), completeness, unrelated tabs placed, and how often a "Needs a look" suggestion is right. It also checks that small selections (one window about one subject) still form their topics.
+- **Bars.** At Balanced: precision ≥ 85%, coverage ≥ 65%, unrelated tabs placed ≤ 25%, suggestion accuracy ≥ 70%.
+- **Reference vectors.** It checks that `src/lib/semantic/referenceVectors.ts` still matches the model's mean embedding of the sample library, and prints new values when it does not (after a model change).
+- **Embeddings** are cached in `.cache/labelled_embeddings.<dtype>.json`; a cold run downloads the model from huggingface.co. The scores are written to `eval_results/labelled_library.json`.
+
+**Real export** (`tests/eval/real_world_export_eval.test.ts`) runs the full pipeline on a real TwoTab export.
 
 ```bash
 npm run eval                                            # newest twotab-export-*.json in the repo root
@@ -125,7 +135,7 @@ TWOTAB_EXPORT=path/to/export.json npm run eval          # a specific export
 - **Input.** `$TWOTAB_EXPORT`, or the newest `twotab-export-*.json` in the repo root (gitignored). Without one, the test is skipped.
 - **Embeddings.** They are cached in `.cache/real_world_embeddings_cache.<dtype>.json` (today `q8`, the same weights as the extension), so vectors from different weights are never mixed. Missing embeddings are computed with the real `Xenova/all-MiniLM-L6-v2` model in Node, which **downloads it from huggingface.co** on first use. A cold run can take minutes.
 - **Output.** Results are written to `eval_results/optimized_grouping.json` and compared with `eval_results/baseline_grouping.json`. Both are gitignored.
-- **Assertions.** The quality checks are tuned to the maintainer's own export. On another library, treat a failure as a prompt to inspect the output, not as a bug.
+- **Assertions.** Sanity checks that hold for any sizeable library: most informative tabs are grouped, no topic holds more than 10% of the tabs, and clustering finishes within 20 s. Inspect the output for quality.
 
 ---
 

@@ -136,3 +136,43 @@ test.describe('ONNX Runtime files', () => {
     expect(result.exports).toBeGreaterThan(0);
   });
 });
+
+test.describe('clustering worker', () => {
+  test('starts from the extension origin and groups tabs off the page thread', async ({ openExtensionPage }) => {
+    const { readdirSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const file = readdirSync(resolve('.output/chrome-mv3/assets')).find((f) => /^clustering\.worker-.*\.js$/.test(f));
+    expect(file, 'the build should contain the clustering worker').toBeTruthy();
+
+    const page = await openExtensionPage('tabs.html');
+    const result = await page.evaluate(async (path) => {
+      // Two topics of three tabs, as unit vectors in their own directions.
+      const vec = (dim: number, jitter: number) => {
+        const v = new Float32Array(384);
+        v[dim] = 1;
+        v[100 + jitter] = 0.3;
+        const n = Math.hypot(...v);
+        return v.map((x) => x / n);
+      };
+      const titles = ['Python asyncio', 'Python typing', 'Python packaging', 'Bread starter', 'Bread flour', 'Bread oven'];
+      const worker = new Worker(chrome.runtime.getURL(path), { type: 'module' });
+      const response = await new Promise<any>((resolve, reject) => {
+        worker.onmessage = (e) => resolve(e.data);
+        worker.onerror = (e) => reject(new Error(e.message || 'worker failed to start'));
+        worker.postMessage({
+          tabs: titles.map((title, i) => ({ title, url: `https://example.com/${i}` })),
+          embeddings: titles.map((_, i) => vec(i < 3 ? 0 : 1, i)),
+        });
+      });
+      worker.terminate();
+      return response;
+    }, `assets/${file}`);
+
+    expect(result.ok).toBe(true);
+    expect(result.clusters.map((c: { tabIndices: number[] }) => c.tabIndices.sort())).toEqual([
+      [0, 1, 2],
+      [3, 4, 5],
+    ]);
+    expect(result.clusters.map((c: { name: string }) => c.name)).toEqual(['Python', 'Bread']);
+  });
+});

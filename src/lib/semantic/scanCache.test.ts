@@ -93,6 +93,26 @@ describe('24-Hour Semantic Scan Cache Suite', () => {
     ).not.toBe(fpOriginal);
   });
 
+  it('keeps the suggested groups for ungrouped tabs, and stores none when there are none', async () => {
+    const suggestions = [{ url: mockTabs[2].url, title: mockTabs[2].title, clusterId: 'c1', score: 0.23 }];
+    await saveSemanticScanCache({
+      tabs: mockTabs,
+      clusters: mockClusters,
+      ungroupedTabs: mockUngrouped,
+      suggestions,
+      items: mockItems,
+    });
+    expect((await getCachedSemanticScan(mockTabs))?.suggestions).toEqual(suggestions);
+
+    await save();
+    expect((await getCachedSemanticScan(mockTabs))?.suggestions).toEqual([]);
+  });
+
+  it('ignores a scan stored by the earlier grouping engine', async () => {
+    mock.local.data[SCAN_CACHE_STORAGE_KEY] = storedEntry({ version: 2 });
+    expect(await getCachedSemanticScan(mockTabs)).toBeNull();
+  });
+
   it('saves scan result and retrieves it, including targetGroupIds, within 24 hours', async () => {
     await save([101, 102]);
 

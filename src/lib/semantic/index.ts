@@ -7,6 +7,7 @@ export * from './constants';
 export * from './normalization';
 export * from './similarity';
 export * from './clustering';
+export * from './clusteringClient';
 export * from './naming';
 export * from './embeddingProvider';
 export * from './reorganizer';

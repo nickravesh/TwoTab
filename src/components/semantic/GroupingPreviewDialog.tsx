@@ -8,13 +8,14 @@ import { TAB_GROUP_COLORS } from '@/lib/colors';
 // Philosophy: "Simple on the surface, thoughtful underneath."
 // 1. Spacious, breathable responsive card deck with real whitespace (gap-5 / gap-6).
 // 2. High-legibility tab cards: full titles, real favicons, domain summaries.
-// 3. Meaningful AI insight: subtle semantic cohesion score and domain breakdown.
+// 3. Each group can be kept or skipped; only kept groups are applied.
 // 4. Effortless 2-way controls: inline rename, quick exclude (✕), dissolve, color picker.
-// 5. Reversible ungrouped shelf: 1-click "Move to" and "New Group".
-// 6. Fast, responsive search and in-memory granularity adjustment.
+// 5. "Needs a look": tabs that may belong to a group, with one-click "Add to".
+// 6. Reversible ungrouped shelf: 1-click "Move to" and "New Group".
+// 7. Search, and Broad / Balanced / Focused regrouping in a background worker.
 // =============================================================================
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -49,10 +50,13 @@ import {
   ChevronRight,
   Clock,
   RotateCcw,
+  Loader2,
+  Plus,
 } from 'lucide-react';
 import type { Tab, TabGroupColor } from '@/lib/storage';
-import type { ClusterGroup } from '@/lib/semantic/types';
-import { clusterTabs } from '@/lib/semantic/clustering';
+import type { ClusterGroup, TopicSuggestion } from '@/lib/semantic/types';
+import { clusterTabsInBackground } from '@/lib/semantic/clusteringClient';
+import { DEFAULT_SIMILARITY_THRESHOLD, GRANULARITY_LEVELS } from '@/lib/semantic/constants';
 import { cn } from '@/lib/utils';
 
 export interface GroupingPreviewDialogProps {
@@ -60,12 +64,17 @@ export interface GroupingPreviewDialogProps {
   onOpenChange: (open: boolean) => void;
   clusters: ClusterGroup[];
   ungroupedTabs: Tab[];
+  /** Groups proposed for some of the ungrouped tabs, shown under "Needs a look". */
+  suggestions?: TopicSuggestion[];
   items?: Array<{ tab: Tab; embedding: Float32Array }>;
   initialThreshold?: number;
   cachedTimestamp?: number | null;
   onRescan?: () => void;
-  /** Resolves true when the plan was applied; the dialog stays open otherwise. */
-  /** Tabs not in any edited group stay in their current collections. */
+  /**
+   * Called with the groups the user kept. Resolves true when the plan was
+   * applied; the dialog stays open otherwise. Tabs in no kept group stay in
+   * their current collections.
+   */
   onApply: (editedClusters: ClusterGroup[]) => Promise<boolean>;
   onCancel: () => void;
 }
@@ -96,6 +105,10 @@ const getSafeHost = (url?: string): string => {
   }
 };
 
+const suggestionKey = (tab: { url?: string; title?: string }) => `${tab.url ?? ''}\n${tab.title ?? ''}`;
+
+const NO_SUGGESTIONS: TopicSuggestion[] = [];
+
 const getHostInitial = (host: string): string => {
   const clean = host.replace(/^(docs\.|api\.|en\.|m\.)/, '');
   return (clean.charAt(0) || '•').toUpperCase();
@@ -106,8 +119,9 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
   onOpenChange,
   clusters,
   ungroupedTabs,
+  suggestions = NO_SUGGESTIONS,
   items,
-  initialThreshold = 0.70,
+  initialThreshold = DEFAULT_SIMILARITY_THRESHOLD,
   cachedTimestamp,
   onRescan,
   onApply,
@@ -115,6 +129,11 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 }) => {
   const [editedClusters, setEditedClusters] = useState<ClusterGroup[]>([]);
   const [editedUngrouped, setEditedUngrouped] = useState<Tab[]>([]);
+  const [editedSuggestions, setEditedSuggestions] = useState<TopicSuggestion[]>([]);
+  /** Groups the user unticked: shown, but not applied. */
+  const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
+  const [isRegrouping, setIsRegrouping] = useState(false);
+  const regroupRequest = useRef(0);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [editNameValue, setEditNameValue] = useState('');
   const [isApplying, setIsApplying] = useState(false);
@@ -129,6 +148,10 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
     if (open) {
       setEditedClusters(clusters.map((c) => ({ ...c })));
       setEditedUngrouped([...ungroupedTabs]);
+      setEditedSuggestions(suggestions);
+      setSkippedIds(new Set());
+      setIsRegrouping(false);
+      regroupRequest.current += 1;
       setEditingGroupId(null);
       setIsApplying(false);
       setGranularity(initialThreshold);
@@ -137,22 +160,40 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
       setPendingGranularity(null);
       setIsUngroupedExpanded(true);
     }
-  }, [open, clusters, ungroupedTabs, initialThreshold]);
+  }, [open, clusters, ungroupedTabs, suggestions, initialThreshold]);
 
-  // Dynamic In-Memory Re-clustering on Granularity Change
-  const applyGranularity = (newThreshold: number) => {
+  // Regroup the same tabs at another granularity (in a background worker).
+  // Only the latest request's result is shown.
+  const applyGranularity = async (newThreshold: number) => {
     setGranularity(newThreshold);
     setPendingGranularity(null);
-    if (items && items.length >= 2) {
-      const result = clusterTabs(items, {
-        similarityThreshold: newThreshold,
-        minimumGroupSize: 2,
-      });
+    if (!items || items.length < 2) return;
+    const request = ++regroupRequest.current;
+    setIsRegrouping(true);
+    try {
+      const result = await clusterTabsInBackground(items, { similarityThreshold: newThreshold });
+      if (request !== regroupRequest.current) return;
       setEditedClusters(result.clusters);
       setEditedUngrouped(result.ungroupedTabs);
+      setEditedSuggestions(result.suggestions ?? []);
+      setSkippedIds(new Set());
       setEditingGroupId(null);
       setHasUserEdits(false);
+    } catch (err) {
+      console.error('[TwoTab AI] Regrouping failed:', err);
+    } finally {
+      if (request === regroupRequest.current) setIsRegrouping(false);
     }
+  };
+
+  const toggleKeepGroup = (clusterId: string) => {
+    setSkippedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(clusterId)) next.delete(clusterId);
+      else next.add(clusterId);
+      return next;
+    });
+    setHasUserEdits(true);
   };
 
   const handleGranularitySelect = (newThreshold: number) => {
@@ -277,9 +318,9 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
     if (isApplying) return;
     setIsApplying(true);
     try {
-      let clustersToApply = editedClusters;
+      let clustersToApply = keptClusters;
       if (editingGroupId && editNameValue.trim()) {
-        clustersToApply = editedClusters.map((c) =>
+        clustersToApply = keptClusters.map((c) =>
           c.id === editingGroupId ? { ...c, name: editNameValue.trim() } : c
         );
       }
@@ -289,6 +330,8 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
       setIsApplying(false);
     }
   };
+
+  const keptClusters = editedClusters.filter((c) => !skippedIds.has(c.id));
 
   const totalTabsCount =
     editedClusters.reduce((sum, c) => sum + c.tabs.length, 0) + editedUngrouped.length;
@@ -316,6 +359,113 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
         t.url.toLowerCase().includes(cleanSearch)
     );
   }, [editedUngrouped, cleanSearch]);
+
+  // "Needs a look": ungrouped tabs with a suggested group that still exists.
+  const suggestedGroup = useMemo(() => {
+    const byId = new Map(editedClusters.map((c) => [c.id, c]));
+    const map = new Map<string, ClusterGroup>();
+    for (const s of editedSuggestions) {
+      const key = suggestionKey(s);
+      const target = byId.get(s.clusterId);
+      if (target && !map.has(key)) map.set(key, target);
+    }
+    return map;
+  }, [editedClusters, editedSuggestions]);
+  const needsALook = filteredUngrouped.filter((t) => suggestedGroup.has(suggestionKey(t)));
+  const notGrouped = filteredUngrouped.filter((t) => !suggestedGroup.has(suggestionKey(t)));
+
+  /** One ungrouped tab, with "Add to" when a group is suggested and "Move to" for any group. */
+  const renderUngroupedRow = (tab: Tab, idx: number, suggested?: ClusterGroup) => {
+    const host = getSafeHost(tab.url);
+    const initial = getHostInitial(host);
+    return (
+      <div
+        key={idx}
+        className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 rounded-lg group/un transition-colors"
+      >
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
+          {(tab as { favIconUrl?: string }).favIconUrl ? (
+            <img
+              src={(tab as { favIconUrl?: string }).favIconUrl}
+              alt=""
+              className="w-4 h-4 shrink-0 rounded-sm object-contain"
+              onError={(e) => {
+                (e.target as HTMLImageElement).style.display = 'none';
+              }}
+            />
+          ) : (
+            <span className="w-4 h-4 shrink-0 rounded-full bg-muted/80 text-[8px] font-bold font-mono flex items-center justify-center text-foreground/80">
+              {initial}
+            </span>
+          )}
+          <span
+            dir="auto"
+            className="truncate flex-1 font-medium"
+            style={{ unicodeBidi: 'plaintext' }}
+            title={tab.title || tab.url}
+          >
+            {tab.title || tab.url || 'Untitled Tab'}
+          </span>
+          <span className="text-[10px] font-mono text-muted-foreground/70 shrink-0 px-1.5 py-0.5 rounded bg-muted/40">
+            {host}
+          </span>
+        </div>
+
+        <div className="opacity-70 group-hover/un:opacity-100 focus-within:opacity-100 transition-opacity shrink-0 flex items-center gap-1">
+          {suggested && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleAssignTabToGroup(tab, suggested.id)}
+              className="h-6 px-2 text-[11px] gap-1 rounded-md font-medium max-w-[220px]"
+              title={`Add to ${suggested.name}`}
+            >
+              <Plus className="w-3 h-3 shrink-0" />
+              <span className="truncate">Add to {suggested.name}</span>
+            </Button>
+          )}
+          {editedClusters.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-[11px] gap-1 text-primary hover:bg-primary/10 rounded-md font-medium"
+                >
+                  <span>Move to</span>
+                  <ChevronDown className="w-2.5 h-2.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="p-1.5 min-w-[160px] max-h-48 overflow-y-auto custom-scrollbar">
+                {editedClusters.map((c) => {
+                  const cSwatch =
+                    COLOR_SWATCHES.find((s) => s.color === c.color) || COLOR_SWATCHES.find((s) => s.color === 'blue')!;
+                  return (
+                    <DropdownMenuItem
+                      key={c.id}
+                      onClick={() => handleAssignTabToGroup(tab, c.id)}
+                      className="text-xs py-1.5 cursor-pointer truncate flex items-center gap-2"
+                    >
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cSwatch.hex }} />
+                      <span className="truncate">{c.name}</span>
+                    </DropdownMenuItem>
+                  );
+                })}
+                <DropdownMenuSeparator className="my-1" />
+                <DropdownMenuItem
+                  onClick={() => handleCreateGroupFromTab(tab)}
+                  className="text-xs py-1.5 cursor-pointer text-primary font-medium flex items-center gap-1.5"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  <span>New Group</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -345,8 +495,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   )}
                 </div>
                 <DialogDescription className="text-xs text-muted-foreground truncate mt-0.5">
-                  Found {editedClusters.length}{' '}
-                  {editedClusters.length === 1 ? 'semantic group' : 'semantic groups'} across{' '}
+                  Found {editedClusters.length} {editedClusters.length === 1 ? 'group' : 'groups'} across{' '}
                   {totalTabsCount} {totalTabsCount === 1 ? 'tab' : 'tabs'}
                 </DialogDescription>
               </div>
@@ -356,30 +505,40 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             <div className="flex items-center gap-2.5 shrink-0">
               {/* Granularity Pill Selector */}
               {items && items.length >= 2 && (
-                <div className="hidden md:flex items-center gap-1 p-0.5 rounded-full bg-muted/60 border border-border/50 text-xs shadow-sm">
-                  <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider pl-2 pr-1">
-                    Granularity:
+                <div
+                  role="group"
+                  aria-label="Group size"
+                  aria-busy={isRegrouping}
+                  className="hidden md:flex items-center gap-1 p-0.5 rounded-full bg-muted/60 border border-border/50 text-xs shadow-sm"
+                >
+                  <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider pl-2 pr-1 flex items-center gap-1">
+                    {isRegrouping && <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+                    Groups:
                   </span>
-                  {[
-                    { value: 0.64, label: 'Broad', ariaLabel: 'Broad Themes' },
-                    { value: 0.70, label: 'Balanced', ariaLabel: 'Balanced' },
-                    { value: 0.76, label: 'Focused', ariaLabel: 'Tight & Focused' },
-                  ].map((tier) => (
-                    <button
-                      key={tier.value}
-                      type="button"
-                      aria-label={tier.ariaLabel}
-                      onClick={() => handleGranularitySelect(tier.value)}
-                      className={cn(
-                        'px-2.5 py-1 rounded-full text-[11px] font-medium transition-all',
-                        Math.abs(granularity - tier.value) < 0.02
-                          ? 'bg-card text-foreground font-semibold shadow-sm'
-                          : 'text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      {tier.label}
-                    </button>
-                  ))}
+                  {GRANULARITY_LEVELS.map((level) => {
+                    const active = Math.abs(granularity - level.threshold) < 1e-6;
+                    return (
+                      <button
+                        key={level.id}
+                        type="button"
+                        aria-pressed={active}
+                        title={level.description}
+                        disabled={isRegrouping}
+                        onClick={() => handleGranularitySelect(level.threshold)}
+                        className={cn(
+                          'px-2.5 py-1 rounded-full text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait',
+                          active
+                            ? 'bg-card text-foreground font-semibold shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        {level.label}
+                      </button>
+                    );
+                  })}
+                  <span className="sr-only" aria-live="polite">
+                    {isRegrouping ? 'Regrouping…' : ''}
+                  </span>
                 </div>
               )}
 
@@ -485,12 +644,12 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 <Sparkles className="w-6 h-6" />
               </div>
               <p className="text-sm font-semibold text-foreground">
-                {searchQuery ? 'No matching groups found' : 'No confident groups found'}
+                {searchQuery ? 'No matching groups found' : 'No groups found'}
               </p>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                 {searchQuery
                   ? `No tabs or groups match "${searchQuery}". Try clearing your search.`
-                  : 'The analyzed tabs did not reach the semantic similarity threshold to form groups. All tabs remain safely preserved.'}
+                  : 'No three or more of these tabs share a topic closely enough. Try Broad for wider groups. Nothing changes until you apply.'}
               </p>
               {searchQuery && (
                 <Button
@@ -538,17 +697,30 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     )
                   : cluster.tabs;
                 const visibleTabs = displayTabs.length > 0 ? displayTabs : cluster.tabs;
+                const kept = !skippedIds.has(cluster.id);
 
                 return (
                   <div
                     key={cluster.id}
-                    className="flex flex-col h-[380px] overflow-hidden rounded-2xl border border-border/45 dark:border-border/70 hover:border-primary/40 card-surface-elevated shadow-apple-card hover:shadow-apple-card-hover transition-all duration-200 group/card"
+                    data-skipped={!kept || undefined}
+                    className={cn(
+                      'flex flex-col h-[380px] overflow-hidden rounded-2xl border border-border/45 dark:border-border/70 hover:border-primary/40 card-surface-elevated shadow-apple-card hover:shadow-apple-card-hover transition-all duration-200 group/card',
+                      !kept && 'opacity-60 border-dashed'
+                    )}
                   >
                     {/* Card Tier 1: Fixed Header */}
                     <div className="shrink-0 p-3.5 border-b border-border/30 dark:border-border/30 bg-muted/20 dark:bg-muted/20 backdrop-blur-xs space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         {/* Title & Accent */}
                         <div className="flex items-center gap-2.5 flex-1 min-w-0 mr-1">
+                          <input
+                            type="checkbox"
+                            checked={kept}
+                            onChange={() => toggleKeepGroup(cluster.id)}
+                            aria-label={`Keep group ${cluster.name}`}
+                            title={kept ? 'Untick to skip this group' : 'Tick to keep this group'}
+                            className="w-4 h-4 rounded border-border accent-primary cursor-pointer shrink-0"
+                          />
                           <span
                             className="w-1.5 h-5 rounded-full shrink-0 shadow-sm"
                             style={{ backgroundColor: swatch.hex }}
@@ -600,7 +772,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                           )}
                         </div>
 
-                        {/* Right: Badge, Dissolve & More Options */}
+                        {/* Right: Badge & More Options */}
                         <div className="flex items-center gap-1.5 shrink-0">
                           <Badge
                             variant="outline"
@@ -608,17 +780,6 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                           >
                             {tabCount} {tabCount === 1 ? 'tab' : 'tabs'}
                           </Badge>
-
-                          {/* Quick Dissolve Action */}
-                          <button
-                            type="button"
-                            onClick={() => handleDissolveGroup(cluster.id)}
-                            className="p-1 rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition-colors"
-                            title="Dissolve group into ungrouped"
-                            aria-label="Dissolve group into ungrouped"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
 
                           {/* More Options / Color Picker */}
                           <DropdownMenu>
@@ -666,17 +827,9 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                         </div>
                       </div>
 
-                      {/* Subtle Semantic Context Strip */}
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground/80 font-mono pt-0.5">
-                        <span className="truncate mr-2">
-                          {topDomains.map(([d]) => d).join(' · ')}
-                        </span>
-                        {typeof cluster.coherenceScore === 'number' && cluster.coherenceScore > 0 && (
-                          <span className="shrink-0 flex items-center gap-1 font-semibold text-primary px-1.5 py-0.5 rounded bg-primary/10 text-[10px]">
-                            <Sparkles className="w-2.5 h-2.5" />
-                            {Math.round(cluster.coherenceScore * 100)}% Cohesion
-                          </span>
-                        )}
+                      {/* Where the tabs come from */}
+                      <div className="text-[11px] text-muted-foreground/80 font-mono pt-0.5 truncate">
+                        {topDomains.map(([d]) => d).join(' · ')}
                       </div>
                     </div>
 
@@ -736,9 +889,11 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     {/* Card Tier 3: Fixed Footer */}
                     <div className="shrink-0 bg-muted/15 dark:bg-card/95 border-t border-border/30 dark:border-border/30 px-3.5 py-2.5 flex justify-between items-center text-[11px] text-muted-foreground backdrop-blur-xs">
                       <span>
-                        {cleanSearch && visibleTabs.length !== tabCount
-                          ? `${visibleTabs.length} of ${tabCount} tabs match`
-                          : `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'} included`}
+                        {!kept
+                          ? 'Skipped: these tabs stay where they are'
+                          : cleanSearch && visibleTabs.length !== tabCount
+                            ? `${visibleTabs.length} of ${tabCount} tabs match`
+                            : `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'} included`}
                       </span>
                       <span className="text-muted-foreground/60 text-[10px]">Hover ✕ to exclude</span>
                     </div>
@@ -748,12 +903,33 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             </div>
           )}
 
+          {/* Needs a look: tabs that may belong to one of the groups */}
+          {needsALook.length > 0 && (
+            <section
+              aria-labelledby="needs-a-look-heading"
+              className="rounded-2xl border border-border/80 bg-card/60 overflow-hidden"
+            >
+              <div className="flex items-center justify-between gap-3 p-4 pb-2 text-xs">
+                <h3 id="needs-a-look-heading" className="font-semibold text-foreground/90">
+                  Needs a look ({needsALook.length} {needsALook.length === 1 ? 'tab' : 'tabs'})
+                </h3>
+                <span className="text-[11px] text-muted-foreground">
+                  These might belong to a group. Add the ones that fit; the rest stay where they are.
+                </span>
+              </div>
+              <div className="px-4 pb-4 space-y-1.5 max-h-72 overflow-y-auto custom-scrollbar">
+                {needsALook.map((tab, idx) => renderUngroupedRow(tab, idx, suggestedGroup.get(suggestionKey(tab))))}
+              </div>
+            </section>
+          )}
+
           {/* Not grouped: these tabs stay in their current collections */}
-          {filteredUngrouped.length > 0 && (
+          {notGrouped.length > 0 && (
             <div className="rounded-2xl border border-dashed border-border/80 bg-muted/10 overflow-hidden transition-all">
               <button
                 type="button"
                 onClick={() => setIsUngroupedExpanded(!isUngroupedExpanded)}
+                aria-expanded={isUngroupedExpanded}
                 className="w-full flex items-center justify-between p-4 text-xs text-muted-foreground hover:text-foreground transition-colors text-left"
               >
                 <div className="flex items-center gap-2.5">
@@ -764,8 +940,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     )}
                   />
                   <span className="font-semibold text-foreground/90">
-                    Not grouped ({filteredUngrouped.length}{' '}
-                    {filteredUngrouped.length === 1 ? 'tab' : 'tabs'})
+                    Not grouped ({notGrouped.length} {notGrouped.length === 1 ? 'tab' : 'tabs'})
                   </span>
                 </div>
                 <span className="text-[11px] text-muted-foreground flex items-center gap-1.5">
@@ -776,94 +951,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 
               {isUngroupedExpanded && (
                 <div className="px-4 pb-4 pt-1 border-t border-border/40 space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar">
-                  {filteredUngrouped.map((tab, idx) => {
-                    const host = getSafeHost(tab.url);
-                    const initial = getHostInitial(host);
-
-                    return (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/40 rounded-lg group/un transition-colors"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-                          {(tab as { favIconUrl?: string }).favIconUrl ? (
-                            <img
-                              src={(tab as { favIconUrl?: string }).favIconUrl}
-                              alt=""
-                              className="w-4 h-4 shrink-0 rounded-sm object-contain"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).style.display = 'none';
-                              }}
-                            />
-                          ) : (
-                            <span className="w-4 h-4 shrink-0 rounded-full bg-muted/80 text-[8px] font-bold font-mono flex items-center justify-center text-foreground/80">
-                              {initial}
-                            </span>
-                          )}
-                          <span
-                            dir="auto"
-                            className="truncate flex-1 font-medium"
-                            style={{ unicodeBidi: 'plaintext' }}
-                            title={tab.title || tab.url}
-                          >
-                            {tab.title || tab.url || 'Untitled Tab'}
-                          </span>
-                          <span className="text-[10px] font-mono text-muted-foreground/70 shrink-0 px-1.5 py-0.5 rounded bg-muted/40">
-                            {host}
-                          </span>
-                        </div>
-
-                        {/* Reversible Assignment Dropdown */}
-                        <div className="opacity-70 group-hover/un:opacity-100 transition-opacity shrink-0 flex items-center gap-1">
-                          {editedClusters.length > 0 && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 px-2 text-[11px] gap-1 text-primary hover:bg-primary/10 rounded-md font-medium"
-                                >
-                                  <span>Move to</span>
-                                  <ChevronDown className="w-2.5 h-2.5" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent
-                                align="end"
-                                className="p-1.5 min-w-[160px] max-h-48 overflow-y-auto custom-scrollbar"
-                              >
-                                {editedClusters.map((c) => {
-                                  const cSwatch =
-                                    COLOR_SWATCHES.find((s) => s.color === c.color) ||
-                                    COLOR_SWATCHES.find((s) => s.color === 'blue')!;
-                                  return (
-                                    <DropdownMenuItem
-                                      key={c.id}
-                                      onClick={() => handleAssignTabToGroup(tab, c.id)}
-                                      className="text-xs py-1.5 cursor-pointer truncate flex items-center gap-2"
-                                    >
-                                      <span
-                                        className="w-2 h-2 rounded-full shrink-0"
-                                        style={{ backgroundColor: cSwatch.hex }}
-                                      />
-                                      <span className="truncate">{c.name}</span>
-                                    </DropdownMenuItem>
-                                  );
-                                })}
-                                <DropdownMenuSeparator className="my-1" />
-                                <DropdownMenuItem
-                                  onClick={() => handleCreateGroupFromTab(tab)}
-                                  className="text-xs py-1.5 cursor-pointer text-primary font-medium flex items-center gap-1.5"
-                                >
-                                  <FolderPlus className="w-3.5 h-3.5" />
-                                  <span>New Group</span>
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {notGrouped.map((tab, idx) => renderUngroupedRow(tab, idx))}
                 </div>
               )}
             </div>
@@ -889,15 +977,13 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             <Button
               size="sm"
               onClick={handleConfirmApply}
-              disabled={isApplying || editedClusters.length === 0}
+              disabled={isApplying || isRegrouping || keptClusters.length === 0}
               className="rounded-xl text-xs h-9 px-5 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-semibold shadow-sm"
             >
               <Check className="w-3.5 h-3.5" />
               {isApplying
                 ? 'Applying...'
-                : `Apply Grouping (${editedClusters.length} ${
-                    editedClusters.length === 1 ? 'group' : 'groups'
-                  })`}
+                : `Apply Grouping (${keptClusters.length} ${keptClusters.length === 1 ? 'group' : 'groups'})`}
             </Button>
           </div>
         </DialogFooter>

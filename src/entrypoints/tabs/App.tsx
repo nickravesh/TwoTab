@@ -138,7 +138,7 @@ import {
   type PipelineStage,
 } from '@/components/semantic';
 import {
-  clusterTabs,
+  clusterTabsInBackground,
   normalizeTab,
   getEmbeddingProvider,
   applyReorganization,
@@ -149,6 +149,7 @@ import {
   deleteCachedModel,
   checkBrowserModelCache,
   type ClusterGroup,
+  type TopicSuggestion,
   type ModelDownloadProgress,
   MODEL_DOWNLOAD_SIZE_LABEL,
 } from '@/lib/semantic';
@@ -1238,6 +1239,7 @@ function AppContent() {
   const [aiPreviewOpen, setAiPreviewOpen] = useState(false);
   const [aiProposalClusters, setAiProposalClusters] = useState<ClusterGroup[]>([]);
   const [aiProposalUngrouped, setAiProposalUngrouped] = useState<Tab[]>([]);
+  const [aiProposalSuggestions, setAiProposalSuggestions] = useState<TopicSuggestion[]>([]);
   const [aiProposalItems, setAiProposalItems] = useState<Array<{ tab: Tab; embedding: Float32Array }>>([]);
   const [aiTargetGroups, setAiTargetGroups] = useState<TabGroup[]>([]);
   const [aiCachedScanTimestamp, setAiCachedScanTimestamp] = useState<number | null>(null);
@@ -1286,6 +1288,7 @@ function AppContent() {
         setAiProposalItems(items);
         setAiProposalClusters(cached.clusters);
         setAiProposalUngrouped(cached.ungroupedTabs);
+        setAiProposalSuggestions(cached.suggestions ?? []);
         setAiCachedScanTimestamp(cached.timestamp);
         setAiPreviewOpen(true);
         return;
@@ -1354,10 +1357,8 @@ function AppContent() {
         embedding: embeddings[idx],
       }));
 
-      const clusteringResult = clusterTabs(items, {
-        similarityThreshold: 0.70,
-        minimumGroupSize: 2,
-      });
+      // Runs in a Web Worker so a large library does not freeze the page.
+      const clusteringResult = await clusterTabsInBackground(items);
 
       if (aiCancelledRef.current) return;
 
@@ -1367,6 +1368,7 @@ function AppContent() {
         tabs: allTabs,
         clusters: clusteringResult.clusters,
         ungroupedTabs: clusteringResult.ungroupedTabs,
+        suggestions: clusteringResult.suggestions,
         items,
         targetGroupIds: targets.map((g) => g.id),
       });
@@ -1375,6 +1377,7 @@ function AppContent() {
       setAiProposalItems(items);
       setAiProposalClusters(clusteringResult.clusters);
       setAiProposalUngrouped(clusteringResult.ungroupedTabs);
+      setAiProposalSuggestions(clusteringResult.suggestions ?? []);
       setAiTargetGroups(targets);
       setAiCachedScanTimestamp(now);
       setAiPreviewOpen(true);
@@ -2410,6 +2413,7 @@ function AppContent() {
         onOpenChange={setAiPreviewOpen}
         clusters={aiProposalClusters}
         ungroupedTabs={aiProposalUngrouped}
+        suggestions={aiProposalSuggestions}
         items={aiProposalItems}
         cachedTimestamp={aiCachedScanTimestamp}
         onRescan={() => {

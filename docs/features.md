@@ -278,16 +278,19 @@ Every mutating action reads fresh data and takes a snapshot first. Removing a si
 
 1. **Choose collections:** unnamed collections (saved windows and imports) are selected; collections you named are left alone unless you select them.
 2. **First use:** a consent dialog explains the ~23 MB download of `Xenova/all-MiniLM-L6-v2` from huggingface.co.
-3. **Analysis:** tabs are embedded on your device in a Web Worker and clustered. Tab data never leaves the device. A run that stops responding fails after 2 minutes instead of hanging.
+   Up to 5,000 tabs can be organised at a time.
+3. **Analysis:** tabs are embedded on your device in a Web Worker and grouped into broad topics in a second worker, so the page stays responsive. A group needs at least 3 tabs on one topic. Tab data never leaves the device. A run that stops responding fails after 2 minutes instead of hanging.
 4. **Preview:**
+   - keep or skip each group (all are kept at first; only kept groups are applied);
    - rename or recolor groups;
    - exclude tabs;
    - dissolve groups;
-   - move ungrouped tabs;
-   - change granularity;
+   - **Needs a look:** tabs that might belong to a group, each with **Add to** that group;
+   - move ungrouped tabs to any group;
+   - choose **Broad**, **Balanced** or **Focused** groups;
    - re-scan.
 
-   Tabs that fit no group stay in the collections they are in now.
+   Tabs in no kept group stay in the collections they are in now.
 5. **Apply:** a snapshot is taken first. New groups keep the date of the collections their tabs came from. If your tabs changed since the scan, nothing is changed and you are offered a re-scan. After applying, a toast offers **Undo**.
 
 Results are cached on this device for 24 h. You can remove the model in Settings. Full details are in [semantic_grouping.md](semantic_grouping.md).

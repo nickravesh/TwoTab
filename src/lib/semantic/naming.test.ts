@@ -556,7 +556,8 @@ describe('Deterministic Group Naming Engine (naming.ts)', () => {
         { tab: { title: 'Pin', url: 'https://www.pinterest.com/pin/1/' }, embedding: new Float32Array(384).fill(0.1) },
         { tab: { title: 'Pins', url: 'https://www.pinterest.com/pin/2/' }, embedding: new Float32Array(384).fill(0.1) },
       ];
-      const res = clusterTabs(pinItems);
+      // A pair may form a topic here, so only the low-information filter keeps them apart.
+      const res = clusterTabs(pinItems, { minimumGroupSize: 2 });
       expect(res.clusters).toHaveLength(0);
       expect(res.ungroupedTabs).toHaveLength(2);
     });
@@ -566,7 +567,8 @@ describe('Deterministic Group Naming Engine (naming.ts)', () => {
         { tab: { title: 'YouTube', url: 'https://www.youtube.com/' }, embedding: new Float32Array(384).fill(0.1) },
         { tab: { title: 'YouTube - Subscriptions', url: 'https://www.youtube.com/feed/subscriptions' }, embedding: new Float32Array(384).fill(0.1) },
       ];
-      const res = clusterTabs(ytItems);
+      // A pair may form a topic here, so only the low-information filter keeps them apart.
+      const res = clusterTabs(ytItems, { minimumGroupSize: 2 });
       expect(res.clusters).toHaveLength(0);
       expect(res.ungroupedTabs).toHaveLength(2);
     });
@@ -576,7 +578,8 @@ describe('Deterministic Group Naming Engine (naming.ts)', () => {
         { tab: { title: 'Domain Blocked', url: 'https://example1.com/blocked' }, embedding: new Float32Array(384).fill(0.1) },
         { tab: { title: 'Error 403 (Forbidden)', url: 'https://example2.com/403' }, embedding: new Float32Array(384).fill(0.1) },
       ];
-      const res = clusterTabs(errItems);
+      // A pair may form a topic here, so only the low-information filter keeps them apart.
+      const res = clusterTabs(errItems, { minimumGroupSize: 2 });
       expect(res.clusters).toHaveLength(0);
       expect(res.ungroupedTabs).toHaveLength(2);
 

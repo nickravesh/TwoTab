@@ -17,7 +17,7 @@
 // =============================================================================
 
 import type { Tab } from '../storage';
-import type { ClusterGroup } from './types';
+import type { ClusterGroup, TopicSuggestion } from './types';
 import { safeStorageSet } from '../storage';
 
 export const SCAN_CACHE_STORAGE_KEY = 'twotab_semantic_scan_cache';
@@ -26,8 +26,9 @@ export const SCAN_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 /**
  * Bumped whenever stored embeddings stop being comparable with new ones.
  * 2: the model switched to 8-bit quantised weights.
+ * 3: topic grouping (centred average linkage) with suggestions.
  */
-export const SCAN_CACHE_VERSION = 2;
+export const SCAN_CACHE_VERSION = 3;
 
 export interface SerializedScanItem {
   tab: Tab;
@@ -40,6 +41,8 @@ export interface CachedSemanticScan {
   tabsFingerprint: string;
   clusters: ClusterGroup[];
   ungroupedTabs: Tab[];
+  /** Topics proposed for tabs left out of every group ("Needs a look"). */
+  suggestions?: TopicSuggestion[];
   serializedItems: SerializedScanItem[];
   targetGroupIds?: number[];
 }
@@ -129,6 +132,7 @@ export async function saveSemanticScanCache(params: {
   tabs: Tab[];
   clusters: ClusterGroup[];
   ungroupedTabs: Tab[];
+  suggestions?: TopicSuggestion[];
   items: Array<{ tab: Tab; embedding: Float32Array }>;
   targetGroupIds?: number[];
 }): Promise<void> {
@@ -137,7 +141,7 @@ export async function saveSemanticScanCache(params: {
       return;
     }
 
-    const { tabs, clusters, ungroupedTabs, items, targetGroupIds } = params;
+    const { tabs, clusters, ungroupedTabs, suggestions, items, targetGroupIds } = params;
     const fingerprint = computeTabsFingerprint(tabs);
 
     // Convert Float32Array embeddings to compact number arrays for storage
@@ -152,6 +156,7 @@ export async function saveSemanticScanCache(params: {
       tabsFingerprint: fingerprint,
       clusters,
       ungroupedTabs,
+      suggestions: suggestions ?? [],
       serializedItems,
       targetGroupIds,
     };

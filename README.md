@@ -60,9 +60,9 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 
 ### 🧠 Intelligent Grouping (on-device AI)
 - Groups saved tabs by topic using `Xenova/all-MiniLM-L6-v2` embeddings, computed locally in a Web Worker with WebAssembly.
-- Uses complete-linkage clustering and deterministic group naming.
+- Finds broad topics with deterministic clustering (in a second worker) and names them after their distinctive keywords.
 - You choose which collections to organise; named collections are left alone by default, and tabs that fit no group stay where they are.
-- An editable preview comes before anything is applied.
+- An editable preview comes before anything is applied: keep or skip each group, choose Broad, Balanced or Focused groups, and review the tabs that **need a look** (those that might belong to a group).
 - A snapshot is taken first, and Undo is offered afterwards. TwoTab refuses to apply if your tabs changed since the scan.
 - The ~23 MB model (8-bit) is downloaded once from Hugging Face after you consent. Tab data never leaves the device.
 

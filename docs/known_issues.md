@@ -33,10 +33,10 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | # | Sev | Issue | Notes |
 |---|---|---|---|
 | 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
-| 2 | 🟡 | **Semantic clustering is O(N³) in the worst case and runs on the dashboard's main thread**, with no cap on tab count | Lance-Williams updates made it roughly 2.4× faster (7.3 s → 3.1 s on a 1,679-tab corpus). Moving clustering to the worker would remove UI jank on very large libraries |
-| 3 | 🟡 | **Naming heuristics are tuned to the author's own export** (brand lists, Persian prefixes, game titles) | Naming quality on other libraries is unvalidated |
+| 3 | 🟡 | **Group names are keyword-based** | Most topics get a clear name ("Python", "Tokyo & Japan"), but small or mixed ones can get a weak one ("Online", "Map"). The fallback phrase namer's heuristics are tuned to the author's own export. Better naming is planned separately |
+| 8 | 🟡 | **The Arabic-script reference mean comes from only 18 sample tabs, and Cyrillic and CJK have none** (they use the Latin one) | Centring only leans on the reference for small selections. More non-Latin sample tabs, or a multilingual model, would improve small Persian, Russian or Japanese selections |
 
-Items 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed).
+Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed).
 
 ### By design (documented, not bugs)
 
@@ -176,6 +176,7 @@ Each fix has a test that fails on the old code.
 
 | Was | Finding | Fix |
 |---|---|---|
+| Open #2 | Semantic clustering was O(N³) in the worst case, ran on the dashboard's main thread, and had no cap on tab count | Topic grouping uses average linkage through the nearest-neighbour chain, O(N²): about 1.7 s for 1,679 tabs. It runs in a dedicated worker (`clustering.worker.ts`), so the page stays responsive, and a run is limited to 5,000 tabs (about 50 MB of pair similarities); the collection picker explains the limit |
 | Open #7 | Nesting `storageQueue.enqueue()` deadlocked silently: the inner operation waited on the outer one | Browsers have no async-context API, so a nested call cannot be detected reliably in production. Instead the test setup (`tests/setup/storageQueueGuard.ts`) tracks queued work with Node's `AsyncLocalStorage`, and a nested call fails every test that reaches it with `StorageQueueReentrancyError`. In production a watchdog logs an error when one operation holds the queue for more than 30 s, so a hang is visible instead of silent |
 | Open #5 | Single deletes in the Tools ran without confirmation | Each one now shows a toast with **Undo** for 10 s (paused while hovered or focused). Undo puts the exact tabs back where they were (`restoreRemovedTabs`), recreating a pruned collection at its old position, restoring into the Archive if the collection moved there, and keeping any other changes made meanwhile. Snapshots remain as a second line of recovery |
 | Product question | Re-scan All cleared every Link Health result before re-checking | Re-scan All re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping midway loses nothing |

@@ -1,0 +1,174 @@
+import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import { normalizeTab } from '@/lib/semantic/normalization';
+import { clusterTabs, detectWritingSystem } from '@/lib/semantic/clustering';
+import { MODEL_DTYPE, GRANULARITY_LEVELS, DEFAULT_SIMILARITY_THRESHOLD } from '@/lib/semantic/constants';
+import { REFERENCE_MEAN_LATIN, REFERENCE_MEAN_ARABIC } from '@/lib/semantic/referenceVectors';
+import { l2Normalize } from '@/lib/semantic/similarity';
+import type { ClusteringResult } from '@/lib/semantic/types';
+import type { Tab } from '@/lib/storage';
+import { getOrComputeRealEmbeddings } from './embeddings';
+
+/**
+ * Measures Intelligent Grouping on an invented, labelled library
+ * (tests/eval/fixtures/labelled_library.json): 16 topics, noise tabs that fit
+ * no topic, and titles in Persian, Spanish and German. No real user's data.
+ *
+ * Runs only via `npm run eval`, with the extension's own model in Node.
+ */
+
+interface LabelledTab {
+  title: string;
+  url: string;
+  topic: string | null;
+  lang: string;
+}
+
+const NOISE = '-';
+
+interface Scores {
+  topics: number;
+  precision: number;
+  coverage: number;
+  completeness: number;
+  noisePlaced: number;
+  suggested: number;
+  suggestionAccuracy: number;
+}
+
+/**
+ * - precision: share of placed tabs whose label is their topic's majority label
+ *   (noise placed anywhere counts as wrong);
+ * - coverage: share of labelled tabs placed in a topic;
+ * - completeness: per label, the share of its tabs in its biggest topic (mean);
+ * - noisePlaced: share of noise tabs placed in a topic;
+ * - suggestionAccuracy: share of "Needs a look" suggestions naming a topic
+ *   whose majority label is the tab's own label.
+ */
+export function scoreResult(tabs: LabelledTab[], result: ClusteringResult): Scores {
+  const labelOf = new Map<string, string>();
+  for (const t of tabs) labelOf.set(`${t.url}\u0000${t.title}`, t.topic ?? NOISE);
+  const label = (tab: { url: string; title: string }) => labelOf.get(`${tab.url}\u0000${tab.title}`) ?? NOISE;
+
+  let placed = 0;
+  let correct = 0;
+  let placedReal = 0;
+  let placedNoise = 0;
+  const majority = new Map<string, string>();
+  const perTopicCounts: Array<Map<string, number>> = [];
+  for (const c of result.clusters) {
+    const counts = new Map<string, number>();
+    for (const tab of c.tabs) counts.set(label(tab), (counts.get(label(tab)) ?? 0) + 1);
+    perTopicCounts.push(counts);
+    const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    majority.set(c.id, top);
+    for (const tab of c.tabs) {
+      placed++;
+      const l = label(tab);
+      if (l === NOISE) placedNoise++;
+      else {
+        placedReal++;
+        if (l === top) correct++;
+      }
+    }
+  }
+
+  const labels = [...new Set(tabs.map((t) => t.topic).filter((t): t is string => !!t))];
+  const completeness =
+    labels.reduce((sum, l) => {
+      const total = tabs.filter((t) => t.topic === l).length;
+      const best = Math.max(0, ...perTopicCounts.map((c) => c.get(l) ?? 0));
+      return sum + best / total;
+    }, 0) / labels.length;
+
+  const suggestions = result.suggestions ?? [];
+  const goodSuggestions = suggestions.filter((s) => label(s) !== NOISE && majority.get(s.clusterId) === label(s)).length;
+
+  const realTotal = tabs.filter((t) => t.topic).length;
+  const noiseTotal = tabs.length - realTotal;
+  return {
+    topics: result.clusters.length,
+    precision: placed ? correct / placed : 0,
+    coverage: placedReal / realTotal,
+    completeness,
+    noisePlaced: noiseTotal ? placedNoise / noiseTotal : 0,
+    suggested: suggestions.length,
+    suggestionAccuracy: suggestions.length ? goodSuggestions / suggestions.length : 1,
+  };
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+describe('Labelled sample library evaluation', () => {
+  it('groups the sample library into topics with high precision', async () => {
+    const lib = JSON.parse(fs.readFileSync(path.resolve('tests/eval/fixtures/labelled_library.json'), 'utf-8'));
+    const tabs: LabelledTab[] = lib.groups.flatMap((g: { tabs: LabelledTab[] }) => g.tabs);
+    const metas = tabs.map((t) => normalizeTab({ title: t.title, url: t.url }));
+    const embeddings = await getOrComputeRealEmbeddings(
+      metas.map((m) => m.semanticPrompt),
+      path.resolve(`.cache/labelled_embeddings.${MODEL_DTYPE}.json`)
+    );
+    const items = tabs.map((t, i) => ({ tab: { title: t.title, url: t.url } as Tab, embedding: embeddings[i] }));
+
+    // 1. The shipped reference vectors still match this model.
+    for (const [system, shipped] of [
+      ['latin', REFERENCE_MEAN_LATIN],
+      ['arabic', REFERENCE_MEAN_ARABIC],
+    ] as const) {
+      const members = items.filter(
+        (_, i) => !metas[i].isLowInformation && detectWritingSystem(metas[i].cleanTitle || tabs[i].title) === system
+      );
+      const mean = new Array(384).fill(0);
+      for (const m of members) {
+        const v = l2Normalize(m.embedding);
+        for (let d = 0; d < 384; d++) mean[d] += v[d] / members.length;
+      }
+      const maxDiff = Math.max(...mean.map((x, d) => Math.abs(x - shipped[d])));
+      if (maxDiff > 2e-3) {
+        console.log(`[Eval] ${system} reference vector is stale (max diff ${maxDiff}). New values:\n${JSON.stringify(mean.map((x) => +x.toFixed(5)))}`);
+      }
+      expect(maxDiff, `${system} reference vector matches the model`).toBeLessThan(2e-3);
+    }
+
+    // 2. Scores at each granularity.
+    console.log('\nLevel     | Topics | Precision | Coverage | Completeness | Noise placed | Suggested | Suggestion accuracy');
+    const report: Record<string, Scores> = {};
+    for (const level of GRANULARITY_LEVELS) {
+      const start = Date.now();
+      const result = clusterTabs(items, { similarityThreshold: level.threshold });
+      const s = scoreResult(tabs, result);
+      report[level.id] = s;
+      console.log(
+        `${level.label.padEnd(9)} | ${String(s.topics).padEnd(6)} | ${pct(s.precision).padEnd(9)} | ${pct(s.coverage).padEnd(8)} | ${pct(s.completeness).padEnd(12)} | ${pct(s.noisePlaced).padEnd(12)} | ${String(s.suggested).padEnd(9)} | ${pct(s.suggestionAccuracy)} (${Date.now() - start} ms)`
+      );
+      if (level.threshold === DEFAULT_SIMILARITY_THRESHOLD) {
+        console.log('\nBalanced topics:');
+        for (const c of result.clusters) console.log(`  - [${c.tabs.length}] ${c.name}`);
+      }
+    }
+
+    // 3. A small selection about one or two topics still groups.
+    const small: Record<string, string> = {};
+    for (const selection of [['python'], ['japan_trip'], ['piano', 'gardening']]) {
+      const picked = items.filter((_, i) => selection.includes(tabs[i].topic ?? ''));
+      const r = clusterTabs(picked);
+      const placed = r.clusters.reduce((n, c) => n + c.tabs.length, 0);
+      small[selection.join('+')] = `${r.clusters.length} topics, ${pct(placed / picked.length)} placed`;
+      expect(r.clusters.length, `${selection.join('+')} forms at least one topic per label`).toBeGreaterThanOrEqual(selection.length);
+      expect(placed / picked.length).toBeGreaterThanOrEqual(0.5);
+    }
+    console.log('\nSmall selections:', small);
+
+    const outDir = path.resolve('eval_results');
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(path.join(outDir, 'labelled_library.json'), JSON.stringify({ report, small }, null, 2));
+
+    // Quality bars at the default (Balanced) level.
+    const balanced = report.balanced;
+    expect(balanced.precision).toBeGreaterThanOrEqual(0.85);
+    expect(balanced.coverage).toBeGreaterThanOrEqual(0.65);
+    expect(balanced.noisePlaced).toBeLessThanOrEqual(0.25);
+    expect(balanced.suggestionAccuracy).toBeGreaterThanOrEqual(0.7);
+  }, 600_000);
+});

@@ -168,11 +168,12 @@ type LinkHealthStatus = 'healthy' | 'redirected' | 'protected' | 'broken' | 'unr
 
 ```ts
 interface CachedSemanticScan {
-  version: 2;               // SCAN_CACHE_VERSION; entries with another version are ignored (1 = fp32 model)
+  version: 3;               // SCAN_CACHE_VERSION; entries with another version are ignored (1 = fp32 model, 2 = earlier grouping engine)
   timestamp: number;
   tabsFingerprint: string;  // non-cryptographic FNV pair over sorted "url:::title" + count
   clusters: ClusterGroup[];
   ungroupedTabs: Tab[];
+  suggestions: { url: string; title: string; clusterId: string; score: number }[]; // groups offered under Needs a look
   serializedItems: { tab: Tab; embedding: number[] /* 384 floats */ }[];
   targetGroupIds: number[];
 }

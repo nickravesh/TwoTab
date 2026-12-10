@@ -135,11 +135,35 @@ export const SIMILARITY_EPSILON = 1e-12;
 /** Floating-point tolerance for L2 unit norm checks */
 export const NORMALIZATION_TOLERANCE = 1e-3;
 
-/** Default similarity threshold for complete-linkage agglomerative clustering */
-export const DEFAULT_SIMILARITY_THRESHOLD = 0.70;
+/**
+ * Topic threshold: the average-linkage similarity, between centred
+ * embeddings, at which two groups of tabs still count as one topic.
+ * Calibrated on the labelled sample library (`npm run eval`).
+ */
+export const DEFAULT_SIMILARITY_THRESHOLD = 0.2;
 
-/** Default minimum group size for clustering */
-export const DEFAULT_MINIMUM_GROUP_SIZE = 2;
+/** The Broad / Balanced / Focused choices in the preview. */
+export const GRANULARITY_LEVELS = [
+  { id: 'broad', label: 'Broad', description: 'Fewer, wider groups', threshold: 0.15 },
+  { id: 'balanced', label: 'Balanced', description: 'The default size of group', threshold: 0.2 },
+  { id: 'focused', label: 'Focused', description: 'More, narrower groups', threshold: 0.25 },
+] as const;
+
+/** A topic needs at least this many different tabs. */
+export const DEFAULT_MINIMUM_GROUP_SIZE = 3;
+
+/**
+ * How many tabs' worth of weight the reference mean gets when embeddings are
+ * centred. Large selections are centred on their own mean; small ones mostly
+ * on the reference, so one window about a single topic still groups.
+ */
+export const CENTRING_PRIOR_WEIGHT = 80;
+
+/**
+ * The most tabs one run organises. Clustering keeps a similarity for every
+ * pair of tabs, which is about 50 MB at this size.
+ */
+export const MAX_GROUPING_TABS = 5000;
 
 /** Maximum length of the synthesized semantic text prompt in characters */
 export const MAX_SEMANTIC_PROMPT_LENGTH = 512;

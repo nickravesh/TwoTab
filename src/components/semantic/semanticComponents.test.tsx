@@ -5,6 +5,7 @@ import { ProgressDialog } from './ProgressDialog';
 import { GroupingPreviewDialog } from './GroupingPreviewDialog';
 import type { ClusterGroup } from '@/lib/semantic';
 import type { Tab } from '@/lib/storage';
+import { REFERENCE_MEAN_LATIN } from '@/lib/semantic/referenceVectors';
 
 describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
   afterEach(() => {
@@ -402,10 +403,11 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText('No confident groups found')).toBeDefined();
+      expect(screen.getByText('No groups found')).toBeDefined();
+      expect(screen.getByRole('button', { name: /^Apply Grouping/ })).toHaveProperty('disabled', true);
     });
 
-    it('renders proposal cards with semantic cohesion and domain summaries', () => {
+    it('renders proposal cards with tab counts and source sites, without a similarity score', () => {
       render(
         <GroupingPreviewDialog
           open={true}
@@ -418,8 +420,9 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       );
 
       expect(screen.getByText('Django & Python Web Development')).toBeDefined();
-      expect(screen.getAllByText(/Cohesion/i).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Cohesion/i)).toBeNull();
       expect(screen.getAllByText('2 tabs').length).toBeGreaterThan(0);
+      expect(screen.getByText('docs.djangoproject.com · django-rest-framework.org')).toBeDefined();
     });
 
     it('dissolves a two-tab cluster into ungrouped when one of its tabs is excluded', () => {
@@ -496,21 +499,31 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
     });
 
     describe('granularity presets', () => {
-      // Two pairs of tabs whose embeddings have cosine similarity 0.73 within a
-      // pair and 0 across pairs: grouped at Broad (0.64), split at Focused (0.76).
+      // Two topics of three tabs. Each embedding is the shared component real
+      // embeddings have (removed by centring) plus a topic part: within a
+      // topic the centred similarity is about 0.2, across topics about 0.
+      // So Broad and Balanced form two groups, and Focused none.
       const DIMS = 384;
-      const vec = (entries: Record<number, number>) => {
+      const vec = (topicDim: number, ownDim: number) => {
         const v = new Float32Array(DIMS);
-        for (const [i, x] of Object.entries(entries)) v[Number(i)] = x;
-        return v;
+        for (let d = 0; d < DIMS; d++) v[d] = REFERENCE_MEAN_LATIN[d];
+        v[topicDim] += 0.9 * 0.5;
+        v[ownDim] += 0.9 * Math.sqrt(0.75);
+        const n = Math.hypot(...v);
+        return v.map((x) => x / n);
       };
-      const sin = Math.sqrt(1 - 0.73 * 0.73);
-      const granularityItems = [
-        { tab: { title: 'Kubernetes pod scheduling guide', url: 'https://kubernetes.io/docs/scheduling/' }, embedding: vec({ 0: 1 }) },
-        { tab: { title: 'Kubernetes deployment rollout strategies', url: 'https://kubernetes.io/docs/deployments/' }, embedding: vec({ 0: 0.73, 1: sin }) },
-        { tab: { title: 'Sourdough bread starter recipe', url: 'https://www.kingarthurbaking.com/sourdough' }, embedding: vec({ 2: 1 }) },
-        { tab: { title: 'Sourdough bread hydration ratios', url: 'https://www.seriouseats.com/sourdough-hydration' }, embedding: vec({ 2: 0.73, 3: sin }) },
+      const titles = [
+        'Kubernetes pod scheduling guide',
+        'Kubernetes deployment rollout strategies',
+        'Kubernetes ingress basics',
+        'Sourdough bread starter recipe',
+        'Sourdough bread hydration ratios',
+        'Sourdough bread shaping',
       ];
+      const granularityItems = titles.map((title, i) => ({
+        tab: { title, url: `https://site${i}.example.com/` },
+        embedding: vec(i < 3 ? 0 : 1, 10 + i),
+      }));
 
       const renderWithItems = (onApply = vi.fn().mockResolvedValue(true)) =>
         render(
@@ -525,49 +538,157 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
           />
         );
 
-      it('replaces the proposal with a fresh in-memory clustering when a preset is chosen', () => {
+      it('offers Broad, Balanced and Focused, with Balanced chosen', () => {
         renderWithItems();
-        expect(screen.getByText('Found 2 semantic groups across 5 tabs')).toBeDefined();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Tight & Focused' }));
-
-        // At 0.76 neither pair reaches the threshold: no groups, the four item tabs are ungrouped.
-        expect(screen.queryByText('Django & Python Web Development')).toBeNull();
-        expect(screen.getByText('No confident groups found')).toBeDefined();
-        expect(screen.getByText('Found 0 semantic groups across 4 tabs')).toBeDefined();
-        expect(screen.getByText('Not grouped (4 tabs)')).toBeDefined();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Broad Themes' }));
-
-        // At 0.64 each pair forms its own group.
-        expect(screen.getByText('Found 2 semantic groups across 4 tabs')).toBeDefined();
-        expect(screen.queryByText('No confident groups found')).toBeNull();
-        expect(screen.getAllByText('2 tabs included')).toHaveLength(2);
-        expect(screen.queryByText(/^Not grouped/)).toBeNull();
-        expect(screen.getByText('Kubernetes pod scheduling guide')).toBeDefined();
-        expect(screen.getByText('Sourdough bread hydration ratios')).toBeDefined();
+        const group = screen.getByRole('group', { name: 'Group size' });
+        const buttons = within(group).getAllByRole('button');
+        expect(buttons.map((b) => b.textContent)).toEqual(['Broad', 'Balanced', 'Focused']);
+        expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
       });
 
-      it('asks before re-clustering over custom edits and keeps the edits when cancelled', () => {
+      it('regroups the same tabs when a preset is chosen', async () => {
+        renderWithItems();
+        expect(screen.getByText('Found 2 groups across 5 tabs')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Focused' }));
+
+        // At Focused neither topic is close enough: no groups, the six item tabs are ungrouped.
+        expect(await screen.findByText('Found 0 groups across 6 tabs')).toBeDefined();
+        expect(screen.queryByText('Django & Python Web Development')).toBeNull();
+        expect(screen.getByText('No groups found')).toBeDefined();
+        expect(screen.getByText('Not grouped (6 tabs)')).toBeDefined();
+        expect(screen.getByRole('button', { name: 'Focused' }).getAttribute('aria-pressed')).toBe('true');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Broad' }));
+
+        expect(await screen.findByText('Found 2 groups across 6 tabs')).toBeDefined();
+        expect(screen.queryByText('No groups found')).toBeNull();
+        expect(screen.getAllByText('3 tabs included')).toHaveLength(2);
+        expect(screen.queryByText(/^Not grouped/)).toBeNull();
+        expect(screen.getByText('Kubernetes pod scheduling guide')).toBeDefined();
+        expect(screen.getByText('Sourdough bread shaping')).toBeDefined();
+      });
+
+      it('asks before regrouping over custom edits and keeps the edits when cancelled', async () => {
         renderWithItems();
 
-        fireEvent.click(screen.getAllByTitle('Dissolve group into ungrouped')[0]);
-        expect(screen.getByText('Found 1 semantic group across 5 tabs')).toBeDefined();
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Keep group Django & Python Web Development' }));
+        expect(screen.getByRole('button', { name: 'Apply Grouping (1 group)' })).toBeDefined();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Tight & Focused' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Focused' }));
         expect(screen.getByText(/Re-clustering will recalculate groups from scratch/i)).toBeDefined();
-        // Nothing re-clustered yet.
-        expect(screen.getByText('Found 1 semantic group across 5 tabs')).toBeDefined();
+        // Nothing regrouped yet.
+        expect(screen.getByText('Found 2 groups across 5 tabs')).toBeDefined();
 
         const banner = screen.getByText(/Re-clustering will recalculate groups from scratch/i).parentElement!;
         fireEvent.click(within(banner).getByRole('button', { name: 'Cancel' }));
         expect(screen.queryByText(/Re-clustering will recalculate groups from scratch/i)).toBeNull();
-        expect(screen.getByText('Found 1 semantic group across 5 tabs')).toBeDefined();
+        expect(screen.getByRole('button', { name: 'Apply Grouping (1 group)' })).toBeDefined();
 
-        fireEvent.click(screen.getByRole('button', { name: 'Tight & Focused' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Focused' }));
         fireEvent.click(screen.getByRole('button', { name: 'Re-cluster' }));
         expect(screen.queryByText(/Re-clustering will recalculate groups from scratch/i)).toBeNull();
-        expect(screen.getByText('Found 0 semantic groups across 4 tabs')).toBeDefined();
+        expect(await screen.findByText('Found 0 groups across 6 tabs')).toBeDefined();
+      });
+    });
+
+    describe('keeping or skipping groups', () => {
+      it('applies only the groups that are kept', async () => {
+        const handleApply = vi.fn().mockResolvedValue(true);
+        render(
+          <GroupingPreviewDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            clusters={mockClusters}
+            ungroupedTabs={mockUngrouped}
+            onApply={handleApply}
+            onCancel={vi.fn()}
+          />
+        );
+
+        const keep = screen.getByRole('checkbox', { name: 'Keep group PostgreSQL Database Optimization' });
+        expect(keep).toHaveProperty('checked', true);
+        fireEvent.click(keep);
+        expect(keep).toHaveProperty('checked', false);
+        expect(screen.getByText('Skipped: these tabs stay where they are')).toBeDefined();
+        // A skipped group stays on screen and can be kept again.
+        expect(screen.getByText('PostgreSQL Database Optimization')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (1 group)' }));
+        await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
+        expect(handleApply.mock.calls[0][0].map((c: ClusterGroup) => c.id)).toEqual(['cluster-1']);
+      });
+
+      it('cannot apply when every group is skipped', () => {
+        render(
+          <GroupingPreviewDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            clusters={mockClusters}
+            ungroupedTabs={mockUngrouped}
+            onApply={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        );
+        for (const box of screen.getAllByRole('checkbox', { name: /^Keep group/ })) fireEvent.click(box);
+        expect(screen.getByRole('button', { name: 'Apply Grouping (0 groups)' })).toHaveProperty('disabled', true);
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Keep group Django & Python Web Development' }));
+        expect(screen.getByRole('button', { name: 'Apply Grouping (1 group)' })).toHaveProperty('disabled', false);
+      });
+    });
+
+    describe('Needs a look', () => {
+      const looseTab: Tab = { title: 'Django ORM query tips', url: 'https://blog.example.com/django-orm' };
+      const suggestions = [{ url: looseTab.url, title: looseTab.title, clusterId: 'cluster-1', score: 0.24 }];
+
+      it('lists suggested tabs apart and adds one to its group in one click', async () => {
+        const handleApply = vi.fn().mockResolvedValue(true);
+        render(
+          <GroupingPreviewDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            clusters={mockClusters}
+            ungroupedTabs={[...mockUngrouped, looseTab]}
+            suggestions={suggestions}
+            onApply={handleApply}
+            onCancel={vi.fn()}
+          />
+        );
+
+        expect(screen.getByRole('heading', { name: 'Needs a look (1 tab)' })).toBeDefined();
+        expect(screen.getByText('Not grouped (1 tab)')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: /Add to Django & Python Web Development/ }));
+
+        expect(screen.queryByRole('heading', { name: /Needs a look/ })).toBeNull();
+        expect(screen.getByText('3 tabs included')).toBeDefined();
+        expect(screen.getByText('Not grouped (1 tab)')).toBeDefined();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Apply Grouping (2 groups)' }));
+        await waitFor(() => expect(handleApply).toHaveBeenCalledTimes(1));
+        const django = handleApply.mock.calls[0][0].find((c: ClusterGroup) => c.id === 'cluster-1');
+        expect(django.tabs).toContain(looseTab);
+      });
+
+      it('shows the tab as not grouped once its suggested group is dissolved', async () => {
+        render(
+          <GroupingPreviewDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            clusters={mockClusters}
+            ungroupedTabs={[looseTab]}
+            suggestions={suggestions}
+            onApply={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        );
+        expect(screen.getByRole('heading', { name: 'Needs a look (1 tab)' })).toBeDefined();
+
+        fireEvent.pointerDown(screen.getAllByTitle('Group options')[0]);
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Dissolve Group' }));
+
+        expect(screen.queryByRole('heading', { name: /Needs a look/ })).toBeNull();
+        expect(screen.getByText('Not grouped (3 tabs)')).toBeDefined();
       });
     });
 
@@ -832,7 +953,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       expect(screen.getByText('Vue.js Progressive Framework')).toBeDefined();
     });
 
-    it('dissolves an entire cluster into ungrouped with one click on the trash button', () => {
+    it('dissolves an entire cluster into ungrouped from the group menu', async () => {
       render(
         <GroupingPreviewDialog
           open={true}
@@ -844,8 +965,8 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      const dissolveBtn = screen.getByTitle('Dissolve group into ungrouped');
-      fireEvent.click(dissolveBtn);
+      fireEvent.pointerDown(screen.getByTitle('Group options'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Dissolve Group' }));
 
       // Web Frameworks should no longer be a cluster
       expect(screen.queryByText('Web Frameworks')).toBeNull();

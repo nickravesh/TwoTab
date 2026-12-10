@@ -184,9 +184,13 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       // The privacy promise and the one-time download must both be stated.
       expect(guide!.howItWorks).toMatch(/never sent anywhere/);
       expect(guide!.howItWorks).toMatch(/downloaded once/);
+      // The preview's own section and button names.
+      expect(guide!.whatToExpect).toContain('"Needs a look"');
+      expect(guide!.whatToExpect).toContain('"Add to"');
       expect(searchHelpContent('group intelligently', 'all').guides.map((g) => g.id)).toContain(
         'intelligent-tab-grouping'
       );
+      expect(searchHelpContent('needs a look', 'all').faqs.map((f) => f.id)).toContain('faq-ai-tabs-not-grouped');
     });
 
     it('explains in the FAQ that grouping runs locally and never uploads tabs', () => {

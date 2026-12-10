@@ -1589,12 +1589,22 @@ describe('<App /> dashboard', () => {
     });
 
     it('offers only unnamed collections by default and leaves named ones untouched', async () => {
-      const trip: TabGroup = { id: 31, date: new Date(now - 5000).toISOString(), name: 'Trip Planning', color: 'red', tabs: [PYTHON_TABS[2], RECIPE_TABS[2]] };
+      const trip: TabGroup = {
+        id: 31,
+        date: new Date(now - 5000).toISOString(),
+        name: 'Trip Planning',
+        color: 'red',
+        tabs: [
+          { title: 'Lisbon hotel shortlist', url: 'https://hotels.example/lisbon' },
+          { title: 'Flights to Lisbon', url: 'https://flights.example/lis' },
+        ],
+      };
+      // A group needs three tabs on one topic: three Python and three recipe tabs.
       const windowGroup: TabGroup = {
         id: 32,
         date: new Date(now - 9000).toISOString(),
         name: 'Window Group',
-        tabs: [PYTHON_TABS[0], RECIPE_TABS[0], PYTHON_TABS[1], RECIPE_TABS[1], { title: 'Local weather forecast', url: 'https://weather.example/today' }],
+        tabs: [...PYTHON_TABS, ...RECIPE_TABS, { title: 'Local weather forecast', url: 'https://weather.example/today' }],
       };
       setupChrome({ tabGroups: [trip, windowGroup], archivedGroups: [] });
       render(<App />);
@@ -1603,12 +1613,12 @@ describe('<App /> dashboard', () => {
       const dialog = await openScope();
       expect((within(dialog).getByRole('checkbox', { name: /Window Group/ }) as HTMLInputElement).checked).toBe(true);
       expect((within(dialog).getByRole('checkbox', { name: /Trip Planning/ }) as HTMLInputElement).checked).toBe(false);
-      within(dialog).getByText('5 tabs from 1 collection');
+      within(dialog).getByText('7 tabs from 1 collection');
       await confirmScope(false);
 
       const apply = await applyButton();
       // Only the Window Group was analysed.
-      expect(ai.provider.generateEmbeddings.mock.calls[0][0]).toHaveLength(5);
+      expect(ai.provider.generateEmbeddings.mock.calls[0][0]).toHaveLength(7);
       fireEvent.click(apply);
       await screen.findByText('Intelligent grouping applied.');
 
@@ -1616,10 +1626,10 @@ describe('<App /> dashboard', () => {
       // The named collection is exactly as it was.
       expect(stored.find((g) => g.id === 31)).toEqual(trip);
       // The tab that fit no group stays in its collection, which keeps its id and date.
-      expect(stored.find((g) => g.id === 32)).toEqual({ ...windowGroup, tabs: [windowGroup.tabs[4]] });
+      expect(stored.find((g) => g.id === 32)).toEqual({ ...windowGroup, tabs: [windowGroup.tabs[6]] });
       // New groups keep the date of the collection their tabs came from.
       const created = stored.filter((g) => g.id !== 31 && g.id !== 32);
-      expect(created.map((g) => g.tabs.length).sort()).toEqual([2, 2]);
+      expect(created.map((g) => g.tabs.length).sort()).toEqual([3, 3]);
       for (const g of created) expect(g.date).toBe(windowGroup.date);
       expect(urls(stored).sort()).toEqual(urls([trip, windowGroup]).sort());
     });

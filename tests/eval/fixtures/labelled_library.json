@@ -1,0 +1,1377 @@
+{
+ "description": "An invented, labelled tab library for measuring Intelligent Grouping. Every title and URL was written for this file; it holds no real user's data. 'topic' is the expected topic (null: fits no topic); 'lang' is the title's language.",
+ "topics": [
+  "python",
+  "cooking",
+  "japan_trip",
+  "investing",
+  "running",
+  "ml_papers",
+  "renovation",
+  "gardening",
+  "piano",
+  "photography",
+  "frontend",
+  "kubernetes",
+  "astronomy",
+  "boardgames",
+  "career",
+  "spanish"
+ ],
+ "groups": [
+  {
+   "name": "Window Group",
+   "tabs": [
+    {
+     "title": "Compound Interest Calculator",
+     "url": "https://www.investor.gov/financial-tools-calculators/calculators/compound-interest-calculator",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks - Semantic Scholar",
+     "url": "https://www.semanticscholar.org/paper/rag-knowledge-intensive-nlp",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "صفحه اصلی",
+     "url": "https://www.example-news.ir/",
+     "topic": null,
+     "lang": "fa"
+    },
+    {
+     "title": "Calendar - Week of March 2",
+     "url": "https://calendar.example.com/r/week",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "آموزش داکر و کوبرنتیز برای دواپس",
+     "url": "https://example-academy.ir/docker-kubernetes",
+     "topic": "kubernetes",
+     "lang": "fa"
+    },
+    {
+     "title": "Why are my basil leaves turning yellow? - Reddit",
+     "url": "https://www.reddit.com/r/gardening/comments/xyz789/basil_yellow_leaves/",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "Anki flashcards: 5000 most common Spanish words",
+     "url": "https://ankiweb.net/shared/info/spanish5000",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "Used camera prices: Nikon Z6 II - MPB",
+     "url": "https://www.mpb.com/en-us/product/nikon-z6-ii",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Receta de tortilla de patatas tradicional",
+     "url": "https://www.example-cocina.es/tortilla-de-patatas",
+     "topic": "cooking",
+     "lang": "es"
+    },
+    {
+     "title": "How to Install Laminate Flooring Yourself",
+     "url": "https://www.example-diy.com/install-laminate-flooring",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "exoplanet atmosphere detection explained - Google Search",
+     "url": "https://www.google.com/search?q=exoplanet+atmosphere+detection+explained",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "Google",
+     "url": "https://www.google.com/",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "نمونه رزومه انگلیسی برای برنامه نویس",
+     "url": "https://example-karyabi.ir/resume-sample",
+     "topic": "career",
+     "lang": "fa"
+    },
+    {
+     "title": "How to Fix a Leaky Faucet - This Old House",
+     "url": "https://www.thisoldhouse.com/plumbing/fix-leaky-faucet",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش کار با کتابخانه پانداس در پایتون",
+     "url": "https://example-academy.ir/pandas-python",
+     "topic": "python",
+     "lang": "fa"
+    },
+    {
+     "title": "When to Prune Roses",
+     "url": "https://www.rhs.org.uk/plants/roses/pruning",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "[1706.03762] Attention Is All You Need",
+     "url": "https://arxiv.org/abs/1706.03762",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Sony A7 IV Review: The Best All-Round Full-Frame Camera?",
+     "url": "https://www.dpreview.com/reviews/sony-a7-iv-review",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Duolingo - The world's best way to learn Spanish",
+     "url": "https://www.duolingo.com/course/es/en/Learn-Spanish",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "Gloomhaven: Jaws of the Lion review",
+     "url": "https://www.example-games.com/gloomhaven-jaws-review",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "How Much Does a Bathroom Remodel Cost in 2026?",
+     "url": "https://www.example-home.com/bathroom-remodel-cost",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "Lightroom Classic editing workflow for landscapes",
+     "url": "https://www.example-photo.com/lightroom-landscape-workflow",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "What Is a Black Hole? | NASA Space Place",
+     "url": "https://spaceplace.nasa.gov/black-holes/",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش نگهداری گیاهان آپارتمانی در زمستان",
+     "url": "https://example-golkari.ir/houseplants-winter",
+     "topic": "gardening",
+     "lang": "fa"
+    },
+    {
+     "title": "Stretching routine after running - YouTube",
+     "url": "https://www.youtube.com/watch?v=runstretch01",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "برنامه تمرینی دویدن برای مبتدیان؛ از صفر تا ۵ کیلومتر",
+     "url": "https://example-varzesh.ir/running-plan",
+     "topic": "running",
+     "lang": "fa"
+    },
+    {
+     "title": "[1810.04805] BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+     "url": "https://arxiv.org/abs/1810.04805",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Hotels in Shinjuku, Tokyo - Booking.com",
+     "url": "https://www.booking.com/city/jp/tokyo-shinjuku.html",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Real Python: Python Tutorials",
+     "url": "https://realpython.com/",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Companion Planting Chart for Vegetable Gardens",
+     "url": "https://www.example-garden.com/companion-planting-chart",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "How to Tile a Bathroom Floor: Step-by-Step Guide",
+     "url": "https://www.example-diy.com/tile-bathroom-floor",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "pandas.DataFrame.groupby — pandas documentation",
+     "url": "https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.groupby.html",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Bewerbung schreiben: Tipps für das Anschreiben",
+     "url": "https://www.example-karriere.de/anschreiben-tipps",
+     "topic": "career",
+     "lang": "de"
+    },
+    {
+     "title": "[1512.03385] Deep Residual Learning for Image Recognition",
+     "url": "https://arxiv.org/abs/1512.03385",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Sign in - Example Bank",
+     "url": "https://online.example-bank.com/login",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "javascript - Why does my React component render twice? - Stack Overflow",
+     "url": "https://stackoverflow.com/questions/61254372/react-component-renders-twice",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "Python Type Checking (Guide) – Real Python",
+     "url": "https://realpython.com/python-type-checking/",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "kubectl Cheat Sheet | Kubernetes",
+     "url": "https://kubernetes.io/docs/reference/kubectl/cheatsheet/",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "Perseid Meteor Shower 2026: When and Where to Look",
+     "url": "https://www.example-space.com/perseid-meteor-shower",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "Osaka street food: Dotonbori guide",
+     "url": "https://www.example-travel.com/osaka-dotonbori-street-food",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "طرز تهیه قورمه سبزی مجلسی با نکات طلایی",
+     "url": "https://example-ashpazi.ir/ghormeh-sabzi",
+     "topic": "cooking",
+     "lang": "fa"
+    },
+    {
+     "title": "Papers with Code - Image Classification on ImageNet",
+     "url": "https://paperswithcode.com/sota/image-classification-on-imagenet",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "what to eat before a long run - Google Search",
+     "url": "https://www.google.com/search?q=what+to+eat+before+a+long+run",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "python - What does if __name__ == \"__main__\": do? - Stack Overflow",
+     "url": "https://stackoverflow.com/questions/419163/what-does-if-name-main-do",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "جاهای دیدنی توکیو که باید ببینید",
+     "url": "https://example-safar.ir/tokyo-attractions",
+     "topic": "japan_trip",
+     "lang": "fa"
+    },
+    {
+     "title": "Hiroshima Peace Memorial Park and Miyajima day trip",
+     "url": "https://www.japan-guide.com/e/e3400.html",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "DELE B1 exam preparation guide",
+     "url": "https://www.example-lang.com/dele-b1-prep",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "Cheap flights to Tokyo (HND) - Google Flights",
+     "url": "https://www.google.com/travel/flights?q=flights+to+tokyo",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Drip Irrigation Kit for Garden Beds - Amazon.com",
+     "url": "https://www.amazon.com/drip-irrigation-kit-garden/dp/B0EXAMPLE1",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "Indeed: Job Search - Data Analyst Remote",
+     "url": "https://www.indeed.com/q-data-analyst-remote-jobs.html",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "SpanishDict | English to Spanish Translation, Dictionary",
+     "url": "https://www.spanishdict.com/",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "Grout cleaning tips that actually work - YouTube",
+     "url": "https://www.youtube.com/watch?v=groutclean1",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "Hanon: The Virtuoso Pianist exercises",
+     "url": "https://imslp.org/wiki/The_Virtuoso_Pianist_(Hanon,_Charles-Louis)",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "New Tab",
+     "url": "chrome://newtab/",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Canon RF 50mm f/1.8 STM Lens - B&H Photo",
+     "url": "https://www.bhphotovideo.com/c/product/canon-rf-50mm-f1-8",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Board game storage insert for Wingspan",
+     "url": "https://www.example-games.com/wingspan-insert",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "Your order has shipped - Track package",
+     "url": "https://www.example-shop.com/orders/track/123456",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Built-in Functions — Python 3.13 documentation",
+     "url": "https://docs.python.org/3/library/functions.html",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Catan: Rules and Strategy Guide",
+     "url": "https://www.example-games.com/catan-strategy",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "Reddit - Dive into anything",
+     "url": "https://www.reddit.com/",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Stellarium Web Online Star Map",
+     "url": "https://stellarium-web.org/",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "Suica card for tourists: how to use IC cards in Japan",
+     "url": "https://www.example-travel.com/suica-card-guide",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Golden hour photography tips",
+     "url": "https://www.example-photo.com/golden-hour-tips",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Azul board game rules explained - YouTube",
+     "url": "https://www.youtube.com/watch?v=azulrules1",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "asyncio — Asynchronous I/O — Python 3.13 documentation",
+     "url": "https://docs.python.org/3/library/asyncio.html",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Marathon Pace Calculator",
+     "url": "https://www.example-run.com/pace-calculator",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "[2106.09685] LoRA: Low-Rank Adaptation of Large Language Models",
+     "url": "https://arxiv.org/abs/2106.09685",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Terraforming Mars | BoardGameGeek",
+     "url": "https://boardgamegeek.com/boardgame/167791/terraforming-mars",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "Amazon.com: Online Shopping",
+     "url": "https://www.amazon.com/",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Kitchen Cabinet Refacing vs Replacing: Costs Compared",
+     "url": "https://www.example-home.com/cabinet-refacing-vs-replacing",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "useEffect – React",
+     "url": "https://react.dev/reference/react/useEffect",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "Paella valenciana: receta original paso a paso",
+     "url": "https://www.example-cocina.es/paella-valenciana",
+     "topic": "cooking",
+     "lang": "es"
+    },
+    {
+     "title": "Ticket to Ride Europe - Days of Wonder",
+     "url": "https://www.daysofwonder.com/ticket-to-ride-europe/",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "Monstera Deliciosa Care Guide (Swiss Cheese Plant)",
+     "url": "https://www.example-plants.com/monstera-care",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "how to start investing with little money - Google Search",
+     "url": "https://www.google.com/search?q=how+to+start+investing+with+little+money",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "mixture of experts survey paper 2025 - Google Search",
+     "url": "https://www.google.com/search?q=mixture+of+experts+survey+paper",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Untitled document - Docs",
+     "url": "https://docs.example.com/document/d/abc123/edit",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Cómo empezar a invertir en fondos indexados",
+     "url": "https://www.example-finanzas.es/fondos-indexados",
+     "topic": "investing",
+     "lang": "es"
+    },
+    {
+     "title": "404 Not Found",
+     "url": "https://www.example.com/missing-page",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Kyoto Ryokan with Private Onsen - Traditional Japanese Inn",
+     "url": "https://www.example-ryokan.jp/kyoto",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "[2005.14165] Language Models are Few-Shot Learners",
+     "url": "https://arxiv.org/abs/2005.14165",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Roth IRA vs Traditional IRA: Which Is Right for You?",
+     "url": "https://www.example-money.com/roth-vs-traditional-ira",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "Bach Prelude in C Major BWV 846 Sheet Music - IMSLP",
+     "url": "https://imslp.org/wiki/Prelude_and_Fugue_in_C_major,_BWV_846",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "Raised Garden Bed Plans You Can Build",
+     "url": "https://www.example-garden.com/raised-bed-plans",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "Cover Letter Examples for 2026",
+     "url": "https://www.example-career.com/cover-letter-examples",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "Debussy - Clair de Lune | Piano performance - YouTube",
+     "url": "https://www.youtube.com/watch?v=clairdelune1",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "Best Lenses for Portrait Photography in 2026",
+     "url": "https://www.example-photo.com/best-portrait-lenses",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Bogleheads Three-Fund Portfolio",
+     "url": "https://www.bogleheads.org/wiki/Three-fund_portfolio",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "best podcasts to learn spanish intermediate - Google Search",
+     "url": "https://www.google.com/search?q=best+podcasts+to+learn+spanish+intermediate",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "Wingspan | Board Game | BoardGameGeek",
+     "url": "https://boardgamegeek.com/boardgame/266192/wingspan",
+     "topic": "boardgames",
+     "lang": "en"
+    }
+   ]
+  },
+  {
+   "name": "Window Group",
+   "tabs": [
+    {
+     "title": "Tomaten richtig ausgeizen – Gartentipps",
+     "url": "https://www.example-garten.de/tomaten-ausgeizen",
+     "topic": "gardening",
+     "lang": "de"
+    },
+    {
+     "title": "دستور پخت ته چین مرغ زعفرانی",
+     "url": "https://example-ashpazi.ir/tahchin",
+     "topic": "cooking",
+     "lang": "fa"
+    },
+    {
+     "title": "Circle of Fifths explained",
+     "url": "https://www.musictheory.net/lessons/circle-of-fifths",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "TypeScript: Handbook - Generics",
+     "url": "https://www.typescriptlang.org/docs/handbook/2/generics.html",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "localhost:3000",
+     "url": "http://localhost:3000/",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "How to Write a Resume That Gets Interviews",
+     "url": "https://www.example-career.com/resume-that-gets-interviews",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "Homemade Pizza Dough (Neapolitan Style)",
+     "url": "https://www.example-kitchen.com/neapolitan-pizza-dough",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "How to Build an Emergency Fund",
+     "url": "https://www.example-money.com/emergency-fund",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "Zone 2 Training Explained: Why Slow Running Builds Endurance",
+     "url": "https://www.example-run.com/zone-2-training",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "python - How do I merge two dictionaries in a single expression? - Stack Overflow",
+     "url": "https://stackoverflow.com/questions/38987/how-do-i-merge-two-dictionaries",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Index Funds vs ETFs: What's the Difference? - Investopedia",
+     "url": "https://www.investopedia.com/articles/exchangetradedfunds/index-funds-vs-etfs.asp",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش پیانو برای مبتدیان - جلسه اول",
+     "url": "https://example-musiqi.ir/piano-lesson-1",
+     "topic": "piano",
+     "lang": "fa"
+    },
+    {
+     "title": "r/personalfinance - How much should I keep in savings vs invest?",
+     "url": "https://www.reddit.com/r/personalfinance/comments/abc123/savings_vs_invest/",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش کاشی کاری حمام و سرویس بهداشتی",
+     "url": "https://example-sakhteman.ir/tiling-bathroom",
+     "topic": "renovation",
+     "lang": "fa"
+    },
+    {
+     "title": "Glassdoor: Company Reviews and Salaries",
+     "url": "https://www.glassdoor.com/Reviews/index.htm",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "Spanish subjunctive mood made simple",
+     "url": "https://www.example-lang.com/spanish-subjunctive",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "Chopin - Nocturne Op. 9 No. 2 (Piano Tutorial) - YouTube",
+     "url": "https://www.youtube.com/watch?v=nocturne92",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "A Complete Guide to CSS Grid | CSS-Tricks",
+     "url": "https://css-tricks.com/snippets/css/complete-guide-grid/",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "YouTube",
+     "url": "https://www.youtube.com/",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Parking permit renewal form",
+     "url": "https://city.example.gov/parking-permit",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "best time to visit japan cherry blossom 2026 - Google Search",
+     "url": "https://www.google.com/search?q=best+time+to+visit+japan+cherry+blossom",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "James Webb Space Telescope captures new image of a distant galaxy - NASA",
+     "url": "https://www.nasa.gov/missions/webb/new-galaxy-image",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "Netflix",
+     "url": "https://www.netflix.com/browse",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "requests · PyPI",
+     "url": "https://pypi.org/project/requests/",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Fujifilm X100VI hands-on - DPReview",
+     "url": "https://www.dpreview.com/articles/fujifilm-x100vi",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "DEWALT 20V MAX Cordless Drill Driver Kit - The Home Depot",
+     "url": "https://www.homedepot.com/p/dewalt-20v-max-drill",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "Total solar eclipse map and path of totality",
+     "url": "https://www.timeanddate.com/eclipse/map/total-solar-eclipse",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "Strava | Running, Cycling & Hiking App",
+     "url": "https://www.strava.com/dashboard",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "LeetCode - Top Interview 150",
+     "url": "https://leetcode.com/studyplan/top-interview-150/",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "questions to ask at the end of an interview - Google Search",
+     "url": "https://www.google.com/search?q=questions+to+ask+at+the+end+of+an+interview",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "Array.prototype.reduce() - JavaScript | MDN",
+     "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/reduce",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "FastAPI - Tutorial - User Guide",
+     "url": "https://fastapi.tiangolo.com/tutorial/",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "How to Choose Running Shoes for Your Foot Type",
+     "url": "https://www.example-run.com/choose-running-shoes",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "Succulent propagation from leaves",
+     "url": "https://www.example-plants.com/succulent-propagation",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "How to Negotiate a Job Offer Salary",
+     "url": "https://www.example-career.com/negotiate-salary",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "kubernetes pod stuck in CrashLoopBackOff - Google Search",
+     "url": "https://www.google.com/search?q=kubernetes+pod+stuck+in+crashloopbackoff",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "r/boardgames - What's a good gateway game for non-gamers?",
+     "url": "https://www.reddit.com/r/boardgames/comments/gate12/gateway_game/",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "insulating attic diy cost - Google Search",
+     "url": "https://www.google.com/search?q=insulating+attic+diy+cost",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "Web Content Accessibility Guidelines (WCAG) 2.2",
+     "url": "https://www.w3.org/TR/WCAG22/",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "Beginner's Guide to Choosing a Telescope - Sky & Telescope",
+     "url": "https://skyandtelescope.org/astronomy-equipment/choosing-a-telescope/",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "How to Cook Perfect Rice on the Stove Every Time",
+     "url": "https://www.seriouseats.com/how-to-cook-rice-stovetop",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "Virtual environments and packages — Python tutorial",
+     "url": "https://docs.python.org/3/tutorial/venv.html",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "ChatGPT",
+     "url": "https://chatgpt.com/",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "full frame vs aps-c for beginners - Google Search",
+     "url": "https://www.google.com/search?q=full+frame+vs+aps-c+for+beginners",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Página no encontrada",
+     "url": "https://www.example.es/pagina",
+     "topic": null,
+     "lang": "es"
+    },
+    {
+     "title": "Juegos de mesa cooperativos para jugar en familia",
+     "url": "https://www.example-juegos.es/cooperativos-familia",
+     "topic": "boardgames",
+     "lang": "es"
+    },
+    {
+     "title": "راهنمای سفر به ژاپن: هزینه ها، ویزا و جاهای دیدنی",
+     "url": "https://example-safar.ir/japan-travel-guide",
+     "topic": "japan_trip",
+     "lang": "fa"
+    },
+    {
+     "title": "System Design Interview Prep: A Complete Guide",
+     "url": "https://www.example-career.com/system-design-interview",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "Tailwind CSS - Utility-first CSS framework",
+     "url": "https://tailwindcss.com/docs/installation",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "STAR Method: How to Answer Behavioral Interview Questions",
+     "url": "https://www.example-career.com/star-method",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "Dentist appointment confirmation",
+     "url": "https://booking.example-clinic.com/confirm/789",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "[2203.02155] Training language models to follow instructions with human feedback",
+     "url": "https://arxiv.org/abs/2203.02155",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "r/piano - How long did it take you to play Fur Elise?",
+     "url": "https://www.reddit.com/r/piano/comments/fur123/fur_elise_how_long/",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "Drywall repair: patching holes in walls",
+     "url": "https://www.example-diy.com/drywall-repair",
+     "topic": "renovation",
+     "lang": "en"
+    },
+    {
+     "title": "Tripod buying guide: carbon fiber vs aluminum",
+     "url": "https://www.example-photo.com/tripod-buying-guide",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Can I use... :has() CSS selector",
+     "url": "https://caniuse.com/css-has",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "Ingress-NGINX Controller for Kubernetes",
+     "url": "https://kubernetes.github.io/ingress-nginx/",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "Vegetarian Chickpea Curry Recipe",
+     "url": "https://www.example-recipes.com/chickpea-curry",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "Interval Workouts to Get Faster at 10K",
+     "url": "https://www.runnersworld.com/training/10k-interval-workouts",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "best party board games for large groups - Google Search",
+     "url": "https://www.google.com/search?q=best+party+board+games+for+large+groups",
+     "topic": "boardgames",
+     "lang": "en"
+    }
+   ]
+  },
+  {
+   "name": "Window Group",
+   "tabs": [
+    {
+     "title": "Garmin Forerunner 265 Review",
+     "url": "https://www.example-gear.com/garmin-forerunner-265-review",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "The Illustrated Transformer – Jay Alammar",
+     "url": "https://jalammar.github.io/illustrated-transformer/",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Wie man eine Wand richtig streicht – Anleitung",
+     "url": "https://www.example-heimwerker.de/wand-streichen",
+     "topic": "renovation",
+     "lang": "de"
+    },
+    {
+     "title": "Partituras de piano clásico gratis para principiantes",
+     "url": "https://www.example-musica.es/partituras-piano",
+     "topic": "piano",
+     "lang": "es"
+    },
+    {
+     "title": "Spanish Verb Conjugation: Ser vs Estar",
+     "url": "https://www.example-lang.com/ser-vs-estar",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "Understanding the Exposure Triangle: Aperture, Shutter Speed, ISO",
+     "url": "https://www.example-photo.com/exposure-triangle",
+     "topic": "photography",
+     "lang": "en"
+    },
+    {
+     "title": "Denoising Diffusion Probabilistic Models (NeurIPS 2020)",
+     "url": "https://proceedings.neurips.cc/paper/2020/hash/ddpm.html",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Yamaha P-125 vs Roland FP-30X: Digital Piano Comparison",
+     "url": "https://www.example-music.com/yamaha-p125-vs-roland-fp30x",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "vitejs/vite: Next generation frontend tooling - GitHub",
+     "url": "https://github.com/vitejs/vite",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش عکاسی: مثلث نوردهی به زبان ساده",
+     "url": "https://example-akasi.ir/exposure-triangle",
+     "topic": "photography",
+     "lang": "fa"
+    },
+    {
+     "title": "Expense ratio explained: why fund fees matter",
+     "url": "https://www.example-money.com/expense-ratio",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "SpaceX Starship flight test updates",
+     "url": "https://www.example-space.com/starship-flight-test",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "Preterite vs Imperfect in Spanish Explained",
+     "url": "https://www.example-lang.com/preterite-vs-imperfect",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش زبان اسپانیایی برای فارسی زبانان - درس اول",
+     "url": "https://example-zaban.ir/spanish-lesson-1",
+     "topic": "spanish",
+     "lang": "fa"
+    },
+    {
+     "title": "The Best Chocolate Chip Cookies Recipe",
+     "url": "https://www.example-kitchen.com/best-chocolate-chip-cookies",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش ری اکت از مقدماتی تا پیشرفته",
+     "url": "https://example-academy.ir/react-course",
+     "topic": "frontend",
+     "lang": "fa"
+    },
+    {
+     "title": "Twitter / X: Home",
+     "url": "https://x.com/home",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Composting 101: How to Start a Compost Pile",
+     "url": "https://www.example-garden.com/composting-101",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "What Is Dollar-Cost Averaging?",
+     "url": "https://www.investopedia.com/terms/d/dollarcostaveraging.asp",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "نجوم برای مبتدیان: چگونه صورت های فلکی را پیدا کنیم",
+     "url": "https://example-nojum.ir/constellations",
+     "topic": "astronomy",
+     "lang": "fa"
+    },
+    {
+     "title": "Software Engineer Jobs in Berlin | LinkedIn",
+     "url": "https://www.linkedin.com/jobs/software-engineer-jobs-berlin",
+     "topic": "career",
+     "lang": "en"
+    },
+    {
+     "title": "Prometheus Operator: monitoring Kubernetes clusters",
+     "url": "https://prometheus-operator.dev/docs/getting-started/",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "طرز تهیه کیک شکلاتی ساده و خوشمزه در فر",
+     "url": "https://example-ashpazi.ir/chocolate-cake",
+     "topic": "cooking",
+     "lang": "fa"
+    },
+    {
+     "title": "The 50/30/20 Budget Rule Explained",
+     "url": "https://www.example-money.com/50-30-20-budget",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "Helm | Quickstart Guide",
+     "url": "https://helm.sh/docs/intro/quickstart/",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "[2001.08361] Scaling Laws for Neural Language Models",
+     "url": "https://arxiv.org/abs/2001.08361",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Terraform AWS Provider Documentation",
+     "url": "https://registry.terraform.io/providers/hashicorp/aws/latest/docs",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "Japan Rail Pass: Is It Worth It in 2026?",
+     "url": "https://www.example-travel.com/japan-rail-pass-worth-it",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Next.js Docs: App Router",
+     "url": "https://nextjs.org/docs/app",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "Tokyo Travel Guide - What to do in Tokyo | Lonely Planet",
+     "url": "https://www.lonelyplanet.com/japan/tokyo",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Weather forecast for this week",
+     "url": "https://weather.example.com/forecast",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks - ACL Anthology",
+     "url": "https://aclanthology.org/D19-1410/",
+     "topic": "ml_papers",
+     "lang": "en"
+    },
+    {
+     "title": "Fushimi Inari Taisha: Kyoto Travel Guide",
+     "url": "https://www.japan-guide.com/e/e3915.html",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Deployments | Kubernetes",
+     "url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "python list comprehension vs map performance - Google Search",
+     "url": "https://www.google.com/search?q=python+list+comprehension+vs+map+performance",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Couch to 5K Running Plan for Beginners",
+     "url": "https://www.example-run.com/couch-to-5k",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "Free online unit converter",
+     "url": "https://www.example-tools.com/unit-converter",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "ورود به حساب کاربری",
+     "url": "https://www.example-shop.ir/login",
+     "topic": null,
+     "lang": "fa"
+    },
+    {
+     "title": "Easy Spanish Street Interviews - YouTube",
+     "url": "https://www.youtube.com/watch?v=easyspanish1",
+     "topic": "spanish",
+     "lang": "en"
+    },
+    {
+     "title": "GitHub Actions: Workflow syntax",
+     "url": "https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "Inbox (3) - mail",
+     "url": "https://mail.example.com/mail/u/0/#inbox",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Electricity bill payment",
+     "url": "https://pay.example-utility.com/bill",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "How to photograph the Milky Way with a smartphone",
+     "url": "https://www.example-space.com/milky-way-smartphone",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "ESA - Mars Express sees new craters",
+     "url": "https://www.esa.int/Science_Exploration/Space_Science/Mars_Express",
+     "topic": "astronomy",
+     "lang": "en"
+    },
+    {
+     "title": "Half Marathon Training Plan: 12 Weeks",
+     "url": "https://www.runnersworld.com/training/half-marathon-training-plan",
+     "topic": "running",
+     "lang": "en"
+    }
+   ]
+  },
+  {
+   "name": "Window Group",
+   "tabs": [
+    {
+     "title": "14-Day Japan Itinerary: Tokyo, Kyoto, Osaka and Hiroshima",
+     "url": "https://www.example-travel.com/japan-itinerary-14-days",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Docker Compose overview | Docker Docs",
+     "url": "https://docs.docker.com/compose/",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "Easy Homemade Sourdough Bread Recipe for Beginners",
+     "url": "https://www.example-kitchen.com/sourdough-bread-beginners",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "Beethoven Moonlight Sonata 1st Movement - Free Sheet Music",
+     "url": "https://musescore.com/user/123/scores/moonlight-sonata",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "Kubernetes Documentation - Concepts: Pods",
+     "url": "https://kubernetes.io/docs/concepts/workloads/pods/",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "banana bread recipe without baking soda - Google Search",
+     "url": "https://www.google.com/search?q=banana+bread+recipe+without+baking+soda",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "Shin Splints: Causes, Treatment and Prevention",
+     "url": "https://www.example-health.com/shin-splints",
+     "topic": "running",
+     "lang": "en"
+    },
+    {
+     "title": "One-Pot Creamy Garlic Pasta - 20 Minute Dinner",
+     "url": "https://www.example-recipes.com/one-pot-garlic-pasta",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "How to Practice Piano Scales Efficiently",
+     "url": "https://www.example-music.com/practice-piano-scales",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "Learning to read sheet music for piano beginners",
+     "url": "https://www.example-music.com/read-sheet-music",
+     "topic": "piano",
+     "lang": "en"
+    },
+    {
+     "title": "Knife Skills 101: How to Dice an Onion",
+     "url": "https://www.seriouseats.com/knife-skills-dice-onion",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "pytest fixtures: explicit, modular, scalable — pytest documentation",
+     "url": "https://docs.pytest.org/en/stable/how-to/fixtures.html",
+     "topic": "python",
+     "lang": "en"
+    },
+    {
+     "title": "Asset allocation by age: a simple guide",
+     "url": "https://www.example-money.com/asset-allocation-by-age",
+     "topic": "investing",
+     "lang": "en"
+    },
+    {
+     "title": "A Complete Guide to Flexbox | CSS-Tricks",
+     "url": "https://css-tricks.com/snippets/css/a-guide-to-flexbox/",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "Tutorial de Python: listas, tuplas y diccionarios",
+     "url": "https://example-curso.es/python/listas-tuplas-diccionarios",
+     "topic": "python",
+     "lang": "es"
+    },
+    {
+     "title": "argoproj/argo-cd: Declarative Continuous Deployment for Kubernetes",
+     "url": "https://github.com/argoproj/argo-cd",
+     "topic": "kubernetes",
+     "lang": "en"
+    },
+    {
+     "title": "How to Grow Tomatoes: Planting, Care and Harvest",
+     "url": "https://www.example-garden.com/grow-tomatoes",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "Slow Cooker Chicken Tortilla Soup - Allrecipes",
+     "url": "https://www.allrecipes.com/recipe/slow-cooker-chicken-tortilla-soup",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "css center div vertically and horizontally - Google Search",
+     "url": "https://www.google.com/search?q=css+center+div+vertically+and+horizontally",
+     "topic": "frontend",
+     "lang": "en"
+    },
+    {
+     "title": "Wikipedia, the free encyclopedia",
+     "url": "https://en.wikipedia.org/wiki/Main_Page",
+     "topic": null,
+     "lang": "en"
+    },
+    {
+     "title": "Classic Beef Lasagna Recipe | Food Network",
+     "url": "https://www.foodnetwork.com/recipes/classic-lasagna",
+     "topic": "cooking",
+     "lang": "en"
+    },
+    {
+     "title": "آموزش پایتون از صفر تا صد - برنامه نویسی پایتون برای مبتدی ها",
+     "url": "https://example-academy.ir/python-tutorial",
+     "topic": "python",
+     "lang": "fa"
+    },
+    {
+     "title": "Best Cooperative Board Games for 2 Players",
+     "url": "https://www.example-games.com/best-coop-2-player",
+     "topic": "boardgames",
+     "lang": "en"
+    },
+    {
+     "title": "best vegetables to grow in shade - Google Search",
+     "url": "https://www.google.com/search?q=best+vegetables+to+grow+in+shade",
+     "topic": "gardening",
+     "lang": "en"
+    },
+    {
+     "title": "Japan visa requirements for tourists",
+     "url": "https://www.example-visa.com/japan-tourist-visa",
+     "topic": "japan_trip",
+     "lang": "en"
+    },
+    {
+     "title": "Choosing Interior Paint Finishes: Matte, Eggshell, Satin or Gloss",
+     "url": "https://www.example-diy.com/interior-paint-finishes",
+     "topic": "renovation",
+     "lang": "en"
+    }
+   ]
+  },
+  {
+   "name": "Window Group",
+   "tabs": []
+  },
+  {
+   "name": "Window Group",
+   "tabs": []
+  }
+ ]
+}

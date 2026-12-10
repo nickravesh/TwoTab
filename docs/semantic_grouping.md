@@ -1,14 +1,14 @@
 # Intelligent Tab Grouping (On-Device Semantic Subsystem)
 
-> Describes the `feat/grouping-phase1` branch: v1.17.0 plus the audit fixes and Phase 1 of the grouping redesign (choose collections, keep dates and leftovers, quantised model).
+> Describes the `feat/grouping-phase2` branch: v1.17.0 plus the audit fixes, Phase 1 of the grouping redesign (choose collections, keep dates and leftovers, quantised model) and Phase 2 (broad topics, "Needs a look", keep or skip each group, clustering in a worker).
 >
 > **Code locations:**
 > - `src/lib/semantic/`
-> - `src/workers/embedding.worker.ts`
+> - `src/workers/embedding.worker.ts`, `src/workers/clustering.worker.ts`
 > - `src/components/semantic/`
 > - the integration in `src/entrypoints/tabs/App.tsx` (`handleOpenIntelligentGrouping`, `executeIntelligentGrouping`, `handleApplySemanticGrouping`)
 
-Intelligent Grouping groups related tabs from the collections the user chooses into topic-based groups. Tabs that fit no group stay where they were. It uses a sentence-embedding model running locally in a Web Worker, deterministic clustering, and lexical group naming. No tab data is sent anywhere. The only network activity is the one-time model download from huggingface.co (see [privacy_and_network.md](privacy_and_network.md)).
+Intelligent Grouping groups related tabs from the collections the user chooses into broad topics, each of which becomes a group. Tabs that fit no topic stay where they were; those that probably belong to one are offered under "Needs a look". It uses a sentence-embedding model running locally in a Web Worker, deterministic clustering in a second worker, and keyword-based group naming. No tab data is sent anywhere. The only network activity is the one-time model download from huggingface.co (see [privacy_and_network.md](privacy_and_network.md)).
 
 ---
 
@@ -26,8 +26,8 @@ graph LR
     subgraph RUN [executeIntelligentGrouping]
       INIT["provider.initialize()<br/>worker INIT"] --> NORM["normalizeTab()<br/>semantic prompt"]
       NORM --> EMB["worker EMBED<br/>384-d vectors"]
-      EMB --> CL["clusterTabs()<br/>complete-linkage HAC 0.70"]
-      CL --> NM["generateGroupName()"]
+      EMB --> CL["clusterTabsInBackground()<br/>clustering worker: centred<br/>average linkage, 0.20"]
+      CL --> NM["nameTopicsByKeywords()"]
       NM --> SAVE["saveSemanticScanCache()"]
     end
     SAVE --> PV[GroupingPreviewDialog]
@@ -43,6 +43,7 @@ graph LR
 
 **Guards**
 - With no groups the flow stops with a toast. **Organize** stays disabled until the selection holds at least 2 tabs.
+- **Organize** is also disabled above `MAX_GROUPING_TABS` (5,000) tabs, with the message "N tabs selected. Choose up to 5,000 at a time." Clustering keeps a similarity for every pair of tabs, about 50 MB at that size.
 
 **Re-entrancy**
 - The button is disabled while a run is in progress (`aiBusy`).
@@ -147,49 +148,79 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 7. **`hash`.** `cyrb53(cleanUrl::cleanTitle)`, used for exact-duplicate collapsing.
 8. **Informativeness score (SIQ, 0–1).**
    - Error pages, homepages and generic titles score low.
-   - A score below 0.35 marks the tab `isLowInformation`, which sends it straight to "Ungrouped".
+   - A score below 0.35 marks the tab `isLowInformation`: it is never placed in a group or suggested for one.
 
 ---
 
-## 4. Clustering (`clustering.ts`)
+## 4. Clustering (`clustering.ts`, `clusteringClient.ts`)
 
-`clusterTabs(items, { similarityThreshold: 0.70, minimumGroupSize: 2 })` runs **synchronously on the dashboard's main thread**.
+The dashboard calls `clusterTabsInBackground(items, options)`. It runs `clusterTabs` in a dedicated module worker (`src/workers/clustering.worker.ts`), so a large library does not freeze the page:
 
-1. **Tiering.** Low-information tabs are set aside as ungrouped.
-2. **Deduplication.** Tabs are collapsed by `hash`. Duplicates follow their primary into its cluster.
-3. **Complete-linkage agglomerative clustering.**
-   - Builds the full cosine matrix. Vectors are already unit-normalised, so the dot product is used.
-   - Repeatedly merges the best pair of clusters while their *minimum* pairwise similarity is at least the threshold. Requiring the minimum, not the average, is the anti-chaining guarantee.
-4. **Per-cluster checks**, for clusters of at least the minimum size:
-   - **Centroid:** compute it.
-   - **Name:** generate one.
-   - **Purity:** measure mean/min pairwise similarity and domain diversity.
-   - **Grab-bag quarantine:** disband the cluster when there is no shared phrase and either it sits on one multi-topic host, spans 2 or more hosts, or has a mean similarity below 0.85. A phrase made only of boilerplate or generic container nouns (such as "model" or "مدل") does not count as shared.
-   - **Multi-topic platform pruning:** on a single multi-topic host (YouTube, Reddit, a shop, …), only tabs that contain the phrase the group is named after stay. The others are ungrouped, and the group is disbanded if fewer than the minimum size remain.
-   - **Cross-domain cleanup:** prune cross-domain outliers, then split by root domain when the minimum similarity is below 0.85 and there is no cross-domain phrase support.
-5. **Second-stage merge** of fragmented clusters whose names match or are compatible. It uses these centroid / cross-mean / cross-min thresholds:
+- Only titles, URLs and embeddings are posted to the worker, never favicons or other tab data.
+- The worker answers with tab **positions**; the client puts the caller's own tab objects back.
+- A new worker is started for each run and terminated afterwards.
+- Where no worker can run (tests, or a worker that fails to start), `clusterTabs` runs on the page instead, with the same result. The failure is logged.
 
-   | Case | Centroid | Cross-mean | Cross-min |
-   |---|---|---|---|
-   | Identical specific (multi-word, non-generic) names | 0.65 | 0.58 | 0.44 |
-   | Different names that share an entity (compatible topics) | 0.68 | 0.58 | 0.44 |
-   | Otherwise, including identical single-word or generic names | 0.80 | threshold | 0.60 |
+`clusterTabs(items, { similarityThreshold = 0.20, minimumGroupSize = 3 })` is deterministic. It aims for **broad topics** of roughly 3–50 tabs, which suit a library of hundreds of tabs better than many small, tight groups.
 
-   The 0.44 cross-min was 0.45 with the fp32 model. The 8-bit weights move pairwise similarities by about ±0.015, which pushed one real-world merge just under 0.45; 0.44 restores it and changed no other group in the real-world eval.
+1. **Tiering.** Low-information tabs are left where they are, and never suggested.
+2. **Deduplication.** Tabs are collapsed by `hash` and clustered once. Copies follow their first copy into its topic, but count once towards the minimum size.
+3. **Centring per writing system.**
+   - `detectWritingSystem(title)` returns Arabic script, Cyrillic or CJK when at least 30% of the title's letters are in that script, otherwise Latin. A Persian title with an English brand name is Arabic script.
+   - The model rates any two texts in the same non-Latin script as similar, whatever they are about: on the real-world export, Persian titles were about twice as similar to each other as to anything else. Subtracting each script's mean embedding removes that shared part (the median Persian–Persian similarity fell from 0.42 to −0.02), so Persian tabs group by topic, not by script.
+   - The mean is shrunk towards a **reference mean** with `CENTRING_PRIOR_WEIGHT` = 80 tabs' worth of weight. A large selection is centred mostly on its own mean; a small one (one window about one trip) mostly on the reference, so its single topic is not centred away.
+   - The references (`referenceVectors.ts`, generated) are the mean embeddings of the informative tabs of the invented sample library in `tests/eval/fixtures/labelled_library.json`: 185 Latin-script tabs and 18 Arabic-script tabs. Cyrillic and CJK titles have no sample yet and use the Latin reference. The labelled eval checks that the references still match the model.
+4. **Average-linkage agglomerative clustering** on cosine similarity of the centred vectors.
+   - Two groups merge while the *average* similarity of all their pairs is at least the threshold. Average linkage tolerates the variety inside a broad topic, which complete linkage (all pairs above the threshold) did not; it chains far less than single linkage.
+   - Implemented with the **nearest-neighbour chain** over a condensed `Float32Array` of pair similarities and the Lance–Williams update, O(n²) time and memory. The dendrogram is then cut at the threshold. A unit test checks it against brute-force average linkage.
+   - Groups with fewer than `minimumGroupSize` different tabs are dissolved.
+5. **Suggestions ("Needs a look").** For each informative tab left out, the closest topic centre (centred vectors) is found. When its similarity is at least the threshold, the topic is suggested for that tab and its copies. Suggestions are sorted by score; nothing is moved.
+6. **Naming.** See §5.
+7. **Color.** When one branded domain (`BRANDED_DOMAINS`) holds more than half a topic's tabs, its brand color; otherwise the palette blue, purple, green, orange, pink, cyan, red, yellow, in turn by rank.
+8. **Ordering.** Topics are sorted by tab count, then by first position, and get IDs of the form `semantic-group-<rank>-<index>`. `coherenceScore` and `metrics` are computed on the raw (not centred) similarities; the preview no longer shows them.
 
-6. **Ordering.** Clusters are sorted by size and get IDs of the form `semantic-group-<rank>-<index>`. `coherenceScore` is the mean pairwise similarity.
+**Granularity** (`GRANULARITY_LEVELS`): Broad 0.15, Balanced 0.20 (the default), Focused 0.25, on centred similarity.
 
-Cluster similarities are maintained with the **Lance-Williams update for complete linkage**: `sim(a∪b, k) = min(sim(a,k), sim(b,k))`. This gives the same merges, in the same tie order, as recomputing over all member pairs, at O(1) per comparison. On the 1,679-tab real-world corpus it produced identical clusters, and clustering time dropped from 7.3 s to 3.1 s.
+### Measured quality
 
-The worst case is still O(N³), it runs on the main thread, and there is no cap on the number of tabs (see [known_issues.md](known_issues.md)).
+On the invented, labelled sample library (221 tabs: 16 topics and 24 unrelated tabs, in English, Persian, Spanish and German), with real q8 embeddings (`npm run eval`):
+
+| Level | Topics | Precision | Coverage | Completeness | Unrelated tabs placed | Suggestions | Suggestion accuracy |
+|---|---|---|---|---|---|---|---|
+| Broad | 27 | 86% | 86% | 65% | 42% | 19 | 74% |
+| Balanced | 26 | 90% | 74% | 57% | 21% | 31 | 71% |
+| Focused | 23 | 93% | 60% | 50% | 17% | 37 | 86% |
+
+*Precision*: of the tab pairs placed in one topic, the share that belong together. *Coverage*: the share of topic tabs placed in some group. *Completeness*: of the pairs that belong together, the share placed together. One window about one subject (Python, a Japan trip, piano and gardening) still forms its topics.
+
+On the author's real export (1,679 tabs), Balanced forms 137 topics holding 1,153 tabs, against 449 tabs in groups with the earlier engine, with 90 suggestions. Clustering takes about 1.6–1.8 s.
+
+### What changed from the earlier engine
+
+The earlier engine used complete linkage at 0.70 with a minimum of 2 tabs, followed by a grab-bag quarantine, multi-topic-platform and cross-domain pruning, and a second-stage merge of fragments with compatible names. It produced precise but small groups and placed only 4% of the labelled library. All of that has been removed: centring and average linkage make the pruning and merging unnecessary, and the worst-case O(N³) work on the main thread is gone.
 
 ---
 
-## 5. Naming (`naming.ts`)
+## 5. Naming (`topicNaming.ts`, `naming.ts`)
 
 Naming is deterministic and purely lexical: there is no LLM and no extra embedding calls.
 
-1. **Color.** From the branded-domain table, otherwise `blue`.
+### Topic keywords (`topicNaming.ts`)
+
+A broad topic rarely has one phrase all its tabs share, so it is named after the words most typical of it compared with the rest of the selection (class-based TF-IDF):
+
+- Words are lower-cased and lightly stemmed ("funds" and "fund" count once). Stop words in English, Spanish, German and French, generic web words, and generic Persian shop words are ignored.
+- A word counts when at least 2 tabs and 20% of the topic use it, and at least one tab uses it outside its own host name. So a site's own name ("Bertina" on `search.bertina.ir`) is ignored, but not "Python" when other sites mention it too.
+- Score: share of the topic's tabs that use it × log(1 + selection size / tabs in the selection that use it).
+- A two-word phrase containing the best word replaces it when nearly as frequent ("Board Game", "Language Models").
+- A second word is added ("Tokyo & Japan") when at least 30% of the topic uses it and it scores at least 0.6 of the first.
+- The most common original spelling is shown ("macOS", "CSS"); lower-case words are capitalised.
+
+When no word qualifies, the phrase-based namer below is used. It is slow on large topics (about 7 s in total on the real export), so it runs only as this fallback. Names of small or mixed topics can still be weak ("Online", "Map"); better naming is planned separately.
+
+### Phrase-based namer (`naming.ts`)
+
+1. **Color.** From the branded-domain table, otherwise `blue` (topic colors are set by `clusterTabs`, §4).
 2. **Special names.** Clusters whose titles are all block or error pages are named `Domain Blocked` or `Error 403` and colored grey.
 3. **Candidate phrases.**
    - 1–4-grams drawn from title chunks, split on `| • · — – :`.
@@ -206,24 +237,30 @@ Naming is deterministic and purely lexical: there is no LLM and no extra embeddi
 
 ## 6. Preview dialog (`GroupingPreviewDialog.tsx`)
 
+**Keeping or skipping groups**
+- Every group has a **Keep** checkbox, ticked by default. An unticked group stays on screen, dimmed, with "Skipped: these tabs stay where they are", and can be ticked again.
+- **Apply Grouping (N groups)** applies only the kept groups, and is disabled when none is kept.
+
 **Editing proposals**
 - Rename a group.
-- Pick one of 9 colors.
+- Pick one of 9 colors, or **Dissolve Group**, from the group's menu.
 - Exclude a tab. A group left with fewer than 2 tabs is dissolved.
-- Dissolve a group.
 - **Move to** another group, for an ungrouped tab.
 - **New Group** from an ungrouped tab, which creates a 1-tab group.
 - Search.
 
-**Re-clustering**
-- **Granularity** offers Broad (0.64), Balanced (0.70) and Focused (0.76). It re-clusters in memory from the stored embeddings and does not update the cache.
+**Needs a look**
+- Ungrouped tabs with a suggested group (§4, step 5) are listed first, each with **Add to** *group name* and **Move to**. The list updates as groups are edited: a tab whose suggested group was dissolved moves to **Not grouped**.
+
+**Not grouped**
+- The other ungrouped tabs, with the note that they stay in the collections they are in now. That is what happens on apply.
+
+**Regrouping**
+- **Groups: Broad / Balanced / Focused** regroups the same tabs from the stored embeddings, in the clustering worker. The chosen level is marked with `aria-pressed`; the buttons are disabled and a spinner shows while it runs, and only the latest result is shown. It does not update the cache.
 - **Re-scan** forces a fresh run.
-- Both ask for confirmation if you have made edits.
-- Each group shows a "% Cohesion" badge, the coherence score.
+- Both ask for confirmation if you have made edits (renaming, recolouring, moving or excluding tabs, skipping groups).
 
-**Tabs that fit no group** are listed under **Not grouped**, with the note that they stay in the collections they are in now. That is what happens on apply.
-
-**Applying:** `onApply(editedClusters)` receives only the groups and resolves to a boolean; the dialog closes only when the apply succeeded. Apply is disabled while there is no group.
+**Applying:** `onApply(keptClusters)` receives only the kept groups and resolves to a boolean; the dialog closes only when the apply succeeded.
 
 ---
 
@@ -254,12 +291,12 @@ Results are cached in `chrome.storage.local` under `twotab_semantic_scan_cache`.
 
 **What is stored**
 - The clusters.
-- The ungrouped tabs.
+- The ungrouped tabs, and the suggested groups for some of them (`suggestions`).
 - Every tab together with its **384-float embedding**, as a JSON number array.
 
 **When it is reused**
 - For 24 h, while the fingerprint of all `url:::title` strings is unchanged.
-- Only while `version` equals `SCAN_CACHE_VERSION` (2). The version was bumped when the model switched to quantised weights, so embeddings from the fp32 model are never mixed with new ones.
+- Only while `version` equals `SCAN_CACHE_VERSION` (3). Version 2 came with the quantised model, so embeddings from the fp32 model are never mixed with new ones; version 3 came with topic grouping, so proposals of the earlier engine are not shown.
 
 **When it is removed**
 - When it is read after it has expired.
@@ -300,18 +337,23 @@ The unused visualisations (`SemanticConstellation`, `VectorSpectrum`, `CohesionR
 
 ## 11. Tests
 
-Every semantic suite exercises production code. Clustering and naming tests use deterministic synthetic vectors from `tests/helpers/vectors.ts`, so they run without the real model.
+Every semantic suite exercises production code. Clustering and naming tests use deterministic synthetic vectors from `tests/helpers/vectors.ts`, so they run without the real model. `topicEmbedding` adds the shared component real embeddings have (the Latin reference mean), so centring behaves as it does on real data.
 
 | Suite | What it covers |
 |---|---|
-| `src/lib/semantic/*.test.ts` | Unit tests per module, including normalisation boundaries (empty, special schemes, long paths, ports, unicode), the second-stage merge and outlier pruning, the provider's error and retry paths, reorganiser conflicts and write failures, and scan-cache expiry |
-| `src/workers/embedding.worker.test.ts` | The worker's INIT / EMBED / DISPOSE protocol, with `@huggingface/transformers` mocked |
-| `src/components/semantic/semanticComponents.test.tsx` | The Consent, Progress and Preview dialogs: rename, colour, exclude, granularity, apply payload, double-apply guard |
+| `src/lib/semantic/clustering.test.ts` | The topic engine: separation, minimum size, duplicates, low-information tabs, suggestions, threshold, determinism, colors, centring per writing system (with the shipped Arabic reference), `detectWritingSystem`, and the nearest-neighbour chain against brute-force average linkage |
+| `src/lib/semantic/topicNaming.test.ts` | Keyword extraction, stemming, phrases, site names, second words, spelling |
+| `src/lib/semantic/clusteringClient.test.ts` | The worker round trip (the real worker module, with cloning), that only titles and URLs are sent, that the caller's tab objects come back, and the fallback when the worker fails |
+| Other `src/lib/semantic/*.test.ts` | Normalisation boundaries (empty, special schemes, long paths, ports, unicode), the phrase-based namer, the provider's error and retry paths, reorganiser conflicts and write failures, scan-cache expiry and suggestions |
+| `src/workers/embedding.worker.test.ts` | The embedding worker's INIT / EMBED / DISPOSE protocol, with `@huggingface/transformers` mocked |
+| `src/components/semantic/semanticComponents.test.tsx` | The Consent, Progress and Preview dialogs: rename, colour, exclude, dissolve, keep or skip, Needs a look, Broad / Balanced / Focused, apply payload, double-apply guard |
+| `src/components/semantic/GroupingScopeDialog.test.tsx` | The 5,000-tab limit |
 | `src/lib/semantic/scope.test.ts`, `reorganizer.test.ts` | Which names count as automatic; dates, leftovers and duplicate handling of `planReorganization` |
 | `src/entrypoints/tabs/App.test.tsx` | The dashboard flow end to end with a fake provider: choosing collections, consent, preview, apply (named collections untouched, leftovers and dates kept), Undo, conflicts and failures |
-| `tests/integration/semantic/clustering_quality.test.ts` | Production `clusterTabs` on hand-built real-world cases: what must group, what must stay apart, and the expected names |
-| `tests/integration/semantic/corpus_runner.test.ts` | Production `clusterTabs` on an inline ~40-tab corpus. Set `TWOTAB_TEST_VERBOSE=1` to print the grouping |
+| `tests/integration/semantic/topic_quality.test.ts` | Production `clusterTabs` on an invented mixed library: unrelated tabs on one site stay apart, low-information pages are never placed, distinct subjects stay apart, topics across sites group, and the expected names |
 | `tests/integration/semantic/privacy_and_ux_guards.test.tsx` | The background never imports semantic code, no model file is committed, and the consent and progress copy stays honest |
-| `tests/eval/real_world_export_eval.test.ts` | Opt-in evaluation with **real** embeddings on a real export (`npm run eval`) |
+| `tests/e2e/extension.e2e.ts` | In real Chrome: the built clustering worker starts from the extension origin and groups tabs |
+| `tests/eval/labelled_library_eval.test.ts` | Opt-in: precision, coverage and suggestion accuracy on the labelled sample library with **real** embeddings, at every level (`npm run eval`) |
+| `tests/eval/real_world_export_eval.test.ts` | Opt-in: sanity checks and timing on a real export (`npm run eval`) |
 
-See [development.md](development.md#real-world-semantic-evaluation) for how to run it.
+See [development.md](development.md#real-world-semantic-evaluation) for how to run them.

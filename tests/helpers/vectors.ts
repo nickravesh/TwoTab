@@ -186,3 +186,31 @@ export function generateChainingTriad(
   return [l2NormalizeLocal(a), l2NormalizeLocal(b), l2NormalizeLocal(c)];
 }
 
+
+// ---------------------------------------------------------------------------
+// Realistic topic embeddings for the topic engine
+// ---------------------------------------------------------------------------
+
+/**
+ * A synthetic embedding shaped like a real one: real sentence embeddings share
+ * a large common component (the mean of typical tabs), and the topic engine
+ * subtracts it before comparing. This adds that component, so the centring in
+ * `clusterTabs` behaves as it does on real data.
+ *
+ * Same topic → centred cosine ~0.75; different topics or no topic → ~0.
+ */
+export function topicEmbedding(
+  text: string,
+  topic: string | null,
+  commonComponent: ArrayLike<number>,
+  options?: { coherence?: number }
+): Float32Array {
+  const dims = commonComponent.length;
+  const coherence = options?.coherence ?? 0.88;
+  const specific = topic
+    ? generateDeterministicEmbedding(text, { topic, coherence, dimensions: dims })
+    : generateDeterministicEmbedding(text, { dimensions: dims });
+  const v = new Float32Array(dims);
+  for (let i = 0; i < dims; i++) v[i] = commonComponent[i] + 0.9 * specific[i];
+  return l2NormalizeLocal(v);
+}
