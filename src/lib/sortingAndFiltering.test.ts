@@ -351,3 +351,33 @@ describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {
     });
   });
 });
+
+describe('filterAndSortTabGroups with search by meaning', () => {
+  const g = (id: number, name: string, titles: string[], date: string) => ({
+    id,
+    name,
+    date,
+    tabs: titles.map((t) => ({ title: t, url: `https://example.com/${encodeURIComponent(t)}` })),
+  });
+  const groups = [
+    g(1, 'Newest', ['Rye bread', 'Perseid meteor shower'], '2026-03-03T00:00:00Z'),
+    g(2, 'Middle', ['Telescope buying guide'], '2026-03-02T00:00:00Z'),
+    g(3, 'Oldest', ['Stargazing apps'], '2026-03-01T00:00:00Z'),
+  ];
+  const scores = new Map([
+    ['Perseid meteor shower', 0.3],
+    ['Telescope buying guide', 0.6],
+  ]);
+  const meaning = (tab: { title: string }) => scores.get(tab.title);
+
+  it('adds tabs that match by meaning, and ranks collections by their best match', () => {
+    const result = filterAndSortTabGroups(groups, new Set(), 'stargazing', 'date-desc', meaning);
+    expect(result.map((r) => r.id)).toEqual([3, 2, 1]); // word match (1), then 0.6, then 0.3
+    expect(result.find((r) => r.id === 1)!.tabs.map((t) => t.title)).toEqual(['Perseid meteor shower']);
+  });
+
+  it('is plain word search without scores', () => {
+    const result = filterAndSortTabGroups(groups, new Set(), 'stargazing', 'date-desc');
+    expect(result.map((r) => r.id)).toEqual([3]);
+  });
+});

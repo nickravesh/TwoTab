@@ -4,3 +4,4 @@ export { GroupingPreviewDialog, type GroupingPreviewDialogProps } from './Groupi
 export { GroupingScopeDialog } from './GroupingScopeDialog';
 export { SortTabsDialog } from './SortTabsDialog';
 export { SortNewTabsBanner } from './SortNewTabsBanner';
+export { MeaningSearchStatus, type MeaningSearchState } from './MeaningSearchStatus';

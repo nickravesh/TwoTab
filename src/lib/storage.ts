@@ -61,11 +61,19 @@ export const COLOR_FILTER_ITEMS: ColorFilterItem[] = [
   { id: 'none', label: 'Untagged', colorStyle: 'hsl(var(--muted-foreground) / 0.3)', borderStyle: 'hsl(var(--border))' },
 ];
 
+/**
+ * Filters by colour and search query, then sorts.
+ *
+ * With `meaningScore` (search by meaning), a tab also matches when it has a
+ * score, and collections are ranked by their best match (a word match counts
+ * as a perfect one) before `sortOption`.
+ */
 export function filterAndSortTabGroups(
   groups: TabGroup[],
   selectedColorFilters: Set<string> | string[] = new Set(),
   searchQuery: string = '',
-  sortOption: SortOption = 'date-desc'
+  sortOption: SortOption = 'date-desc',
+  meaningScore?: (tab: Tab) => number | undefined
 ): TabGroup[] {
   let result = [...groups];
   const filterSet = selectedColorFilters instanceof Set ? selectedColorFilters : new Set(selectedColorFilters);
@@ -79,17 +87,29 @@ export function filterAndSortTabGroups(
   }
 
   // 2. Search Query Filtering
+  const relevance = new Map<TabGroup, number>();
   if (searchQuery && searchQuery.trim() !== '') {
     const lower = searchQuery.toLowerCase().trim();
+    const byWords = (t: Tab) =>
+      !!((t.title && t.title.toLowerCase().includes(lower)) || (t.url && t.url.toLowerCase().includes(lower)));
     result = result
       .map((g) => {
-        const tabs = g.tabs.filter(
-          (t) =>
-            (t.title && t.title.toLowerCase().includes(lower)) ||
-            (t.url && t.url.toLowerCase().includes(lower))
-        );
-        if (tabs.length === 0 && !(g.name && g.name.toLowerCase().includes(lower))) return null;
-        return { ...g, tabs: tabs.length > 0 ? tabs : g.tabs };
+        let best = 0;
+        const tabs = g.tabs.filter((t) => {
+          if (byWords(t)) {
+            best = 1;
+            return true;
+          }
+          const score = meaningScore?.(t);
+          if (score === undefined) return false;
+          best = Math.max(best, score);
+          return true;
+        });
+        const nameMatches = !!(g.name && g.name.toLowerCase().includes(lower));
+        if (tabs.length === 0 && !nameMatches) return null;
+        const filtered = { ...g, tabs: tabs.length > 0 ? tabs : g.tabs };
+        relevance.set(filtered, nameMatches ? 1 : best);
+        return filtered;
       })
       .filter(Boolean) as TabGroup[];
   }
@@ -101,6 +121,10 @@ export function filterAndSortTabGroups(
     return Number.isNaN(t) ? 0 : t;
   };
   result.sort((a, b) => {
+    if (meaningScore && relevance.size > 0) {
+      const byRelevance = (relevance.get(b) ?? 0) - (relevance.get(a) ?? 0);
+      if (byRelevance !== 0) return byRelevance;
+    }
     switch (sortOption) {
       case 'date-desc':
         return dateValue(b) - dateValue(a);
@@ -178,6 +202,8 @@ export interface UserPreferences {
    * named collections (only once the on-device AI model is downloaded).
    */
   offerToSortNewTabs?: boolean;
+  /** Search also finds tabs by meaning (on-device AI model). Off until turned on. */
+  searchByMeaning?: boolean;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -196,6 +222,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   sidebarCollapsed: false,
   keyboardShortcutsEnabled: false,
   offerToSortNewTabs: true,
+  searchByMeaning: false,
 };
 
 export const PREFERENCES_STORAGE_KEY = 'twotab_user_preferences';

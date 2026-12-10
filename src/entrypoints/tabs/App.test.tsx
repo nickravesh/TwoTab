@@ -13,7 +13,8 @@ import {
 import { SCAN_CACHE_STORAGE_KEY, SCAN_CACHE_VERSION, LIBRARY_CHANGED_ERROR, SORTED_THROUGH_KEY, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
 import { countStoredEmbeddings } from '@/lib/semantic/embeddingStore';
 import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
-import { generateDeterministicEmbedding } from '../../../tests/helpers/vectors';
+import { generateDeterministicEmbedding, topicEmbedding } from '../../../tests/helpers/vectors';
+import { REFERENCE_MEAN_LATIN } from '@/lib/semantic/referenceVectors';
 
 // =============================================================================
 // Intelligent Grouping: fake embedding provider (real clustering & reorganizer)
@@ -1354,6 +1355,79 @@ describe('<App /> dashboard', () => {
   // ===========================================================================
   // Intelligent Grouping
   // ===========================================================================
+
+  describe('Search by meaning', () => {
+    // Vectors with the shared component real embeddings have, so centring works as in the extension.
+    const realistic = (prompt: string) => {
+      const topic = /python|pandas|django|asyncio/i.test(prompt) ? 'python' : /recipe|pasta|sourdough|cake/i.test(prompt) ? 'recipes' : null;
+      return topicEmbedding(prompt, topic, REFERENCE_MEAN_LATIN);
+    };
+    beforeEach(() => {
+      setupChrome({ tabGroups: AI_GROUPS, archivedGroups: [], recentlyClosed: [] });
+      ai.provider.generateEmbeddings.mockImplementation(async (prompts: string[]) => prompts.map(realistic));
+    });
+    const toggle = () => screen.getByRole('button', { name: 'Search by meaning' });
+    const searchBox = () => screen.getByRole('textbox', { name: 'Search saved tabs' });
+    const shownTitles = () => screen.queryAllByText(/Python|Recipe/).map((e) => e.textContent);
+
+    it('asks before downloading the model, prepares the tabs, then finds related ones', async () => {
+      ai.checkBrowserModelCache.mockResolvedValue(false);
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      fireEvent.click(toggle());
+      const consent = await screen.findByRole('dialog');
+      within(consent).getByText('Enable search by meaning');
+      expect(ai.provider.initialize).not.toHaveBeenCalled();
+      fireEvent.click(within(consent).getByRole('button', { name: /Download/ }));
+
+      // Every saved tab is analysed once.
+      await waitFor(() => expect(ai.provider.generateEmbeddings).toHaveBeenCalledWith(expect.arrayContaining([expect.stringContaining('Pandas')]), expect.any(Function)));
+      await waitFor(() => expect(toggle().getAttribute('aria-pressed')).toBe('true'));
+      expect(mock.local.data[PREFERENCES_STORAGE_KEY].searchByMeaning).toBe(true);
+      expect(searchBox().getAttribute('placeholder')).toBe('Search by words or meaning...');
+
+      // "asyncio" is in one title only; the other Python tabs match by meaning.
+      fireEvent.change(searchBox(), { target: { value: 'asyncio' } });
+      await waitFor(() => expect(screen.getByText('Django Python Tutorial')).toBeDefined());
+      screen.getByText('Python asyncio documentation');
+      expect(screen.queryByText('Easy Pasta Recipe')).toBeNull();
+      expect(ai.provider.generateEmbeddings).toHaveBeenLastCalledWith(['Title: asyncio.']);
+    });
+
+    it('turns on without asking when the model is already downloaded, and off again', async () => {
+      ai.checkBrowserModelCache.mockResolvedValue(true);
+      render(<App />);
+      await groupCard('Morning Tabs');
+
+      fireEvent.click(toggle());
+      await waitFor(() => expect(toggle().getAttribute('aria-pressed')).toBe('true'));
+      expect(screen.queryByText('Enable search by meaning')).toBeNull();
+      await waitFor(() => expect(ai.provider.generateEmbeddings).toHaveBeenCalled());
+
+      fireEvent.change(searchBox(), { target: { value: 'asyncio' } });
+      await waitFor(() => expect(screen.getByText('Django Python Tutorial')).toBeDefined());
+
+      fireEvent.click(toggle());
+      await waitFor(() => expect(toggle().getAttribute('aria-pressed')).toBe('false'));
+      await waitFor(() => expect(screen.queryByText('Django Python Tutorial')).toBeNull());
+      expect(shownTitles()).toEqual(['Python asyncio documentation']);
+    });
+
+    it('reports a failure to prepare and keeps word search working', async () => {
+      ai.checkBrowserModelCache.mockResolvedValue(true);
+      ai.provider.initialize.mockRejectedValue(new Error('Worker crashed'));
+      render(<App />);
+      await groupCard('Morning Tabs');
+      fireEvent.click(toggle());
+
+      const status = await screen.findByRole('status');
+      await waitFor(() => expect(status.textContent).toContain('Search by meaning is unavailable: Worker crashed'));
+      fireEvent.change(searchBox(), { target: { value: 'asyncio' } });
+      await screen.findByText('Python asyncio documentation');
+      expect(screen.queryByText('Django Python Tutorial')).toBeNull();
+    });
+  });
 
   describe('Sort new tabs', () => {
     const SAVED_LATER: TabGroup = {

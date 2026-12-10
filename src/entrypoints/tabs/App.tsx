@@ -138,6 +138,8 @@ import {
   GroupingPreviewDialog,
   SortTabsDialog,
   SortNewTabsBanner,
+  MeaningSearchStatus,
+  type MeaningSearchState,
   type PipelineStage,
 } from '@/components/semantic';
 import {
@@ -163,6 +165,9 @@ import {
   markSortedThrough,
   type SortProposal,
   type TabMove,
+  MeaningIndex,
+  meaningQueryPrompt,
+  computeTabsFingerprint,
   type ClusterGroup,
   type TopicSuggestion,
   type ModelDownloadProgress,
@@ -1620,6 +1625,8 @@ function AppContent() {
       const removed = await deleteCachedModel();
       await clearSemanticScanCache();
       await clearEmbeddingStore();
+      meaningConsented.current = false;
+      if (meaningSearchOn) await setSearchByMeaning(false);
       setAiCachedScanTimestamp(null);
       refreshAiModelStatus();
       showMessage(removed > 0 ? 'Local AI model and its stored analysis removed. The model is downloaded again only if you use an AI feature and agree.' : 'No downloaded AI model was found.');
@@ -2305,9 +2312,147 @@ function AppContent() {
 
   const colorTagCounts = useMemo(() => countGroupsByColor(currentTabGroups), [currentTabGroups]);
 
+  // ---------------------------------------------------------------------------
+  // Search by meaning
+  // ---------------------------------------------------------------------------
+  // When on, every saved tab (active and archived) is analysed once (stored
+  // embeddings are reused) into an in-memory index; each query is embedded
+  // and compared with it. Word matches are always shown too.
+
+  const meaningSearchOn = !!userPreferences.searchByMeaning;
+  const [meaningIndex, setMeaningIndex] = useState<{ signature: string; index: MeaningIndex } | null>(null);
+  const [meaningState, setMeaningState] = useState<MeaningSearchState>({ kind: 'idle' });
+  const [meaningScores, setMeaningScores] = useState<{ query: string; scores: Map<string, number> } | null>(null);
+  const [meaningConsentOpen, setMeaningConsentOpen] = useState(false);
+  /** Bumped to abandon a preparation in progress. */
+  const meaningRun = useRef(0);
+  /** Set when the user agreed to download the model for search by meaning. */
+  const meaningConsented = useRef(false);
+  const promptCache = useRef(new WeakMap<Tab, string>());
+  const promptOf = useCallback((tab: Tab) => {
+    let prompt = promptCache.current.get(tab);
+    if (prompt === undefined) {
+      prompt = normalizeTab(tab).semanticPrompt;
+      promptCache.current.set(tab, prompt);
+    }
+    return prompt;
+  }, []);
+
+  const librarySignature = useMemo(
+    () => (meaningSearchOn ? computeTabsFingerprint([...allDashboardGroups, ...archivedGroups].flatMap((g) => g.tabs)) : ''),
+    [meaningSearchOn, allDashboardGroups, archivedGroups]
+  );
+
+  const setSearchByMeaning = async (on: boolean) => {
+    try {
+      setUserPreferencesState(await setUserPreferences({ searchByMeaning: on }));
+    } catch (err) {
+      console.error('Error saving preference:', err);
+      showMessage('Failed to save setting', 'error');
+    }
+    if (!on) {
+      meaningRun.current++;
+      setMeaningIndex(null);
+      setMeaningScores(null);
+      setMeaningState({ kind: 'idle' });
+    }
+  };
+
+  const handleToggleMeaningSearch = async () => {
+    if (meaningSearchOn) {
+      await setSearchByMeaning(false);
+      return;
+    }
+    // The model is downloaded only after the user agrees.
+    const cached = await checkBrowserModelCache().catch(() => false);
+    setAiModelCached(cached);
+    if (cached) await setSearchByMeaning(true);
+    else setMeaningConsentOpen(true);
+  };
+
+  const buildMeaningIndex = async (signature: string) => {
+    const run = ++meaningRun.current;
+    setAiBusy(true);
+    try {
+      const tabs = [...allDashboardGroups, ...archivedGroups].flatMap((g) => g.tabs);
+      const prompts = tabs.map(promptOf);
+      const { embeddings } = await resolveEmbeddings(prompts, async (missing) => {
+        const provider = getEmbeddingProvider();
+        if (!meaningConsented.current && !(await provider.isModelCached())) {
+          throw new Error('the AI model is no longer on this device. Turn search by meaning off and on to download it again.');
+        }
+        setMeaningState({ kind: 'loading' });
+        await provider.initialize((p) => {
+          if (meaningRun.current === run && (p.status === 'progress' || p.status === 'download')) {
+            setMeaningState({ kind: 'downloading', percent: p.progress });
+          }
+        });
+        if (meaningRun.current !== run) throw new EmbeddingCancelledError();
+        setAiModelCached(true);
+        setMeaningState({ kind: 'indexing', done: 0, total: missing.length });
+        return provider.generateEmbeddings(missing, (p) => {
+          if (meaningRun.current === run && p.loaded !== undefined) {
+            setMeaningState({ kind: 'indexing', done: p.loaded, total: p.total ?? missing.length });
+          }
+        });
+      });
+      if (meaningRun.current !== run) return;
+      const index = new MeaningIndex(tabs.map((t, i) => ({ key: prompts[i], text: t.title || '', embedding: embeddings[i] })));
+      setMeaningIndex({ signature, index });
+      setMeaningState({ kind: 'idle' });
+    } catch (err: any) {
+      if (meaningRun.current !== run) return;
+      console.warn('[TwoTab AI] Search by meaning could not be prepared:', err);
+      setMeaningState({ kind: 'error', message: err?.message || 'unknown error' });
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  // Prepare (or refresh) the index when turned on and when the library changes.
+  useEffect(() => {
+    if (!meaningSearchOn || aiBusy || meaningState.kind === 'error') return;
+    if (meaningIndex?.signature === librarySignature) return;
+    const timer = setTimeout(() => void buildMeaningIndex(librarySignature), 400);
+    return () => clearTimeout(timer);
+  }, [meaningSearchOn, aiBusy, librarySignature, meaningIndex, meaningState.kind]);
+
+  // Score the query.
+  useEffect(() => {
+    const query = deferredSearch.trim();
+    if (!meaningSearchOn || !meaningIndex || query.length < 2) {
+      setMeaningScores(null);
+      return;
+    }
+    let stale = false;
+    const timer = setTimeout(async () => {
+      try {
+        const provider = getEmbeddingProvider();
+        if (!(await provider.isModelCached())) throw new Error('the AI model is no longer on this device');
+        await provider.initialize();
+        const [vector] = await provider.generateEmbeddings([meaningQueryPrompt(query)]);
+        if (!stale) setMeaningScores({ query: deferredSearch, scores: meaningIndex.index.search(vector, query) });
+      } catch (err) {
+        if (stale) return;
+        console.warn('[TwoTab AI] Search by meaning failed:', err);
+        setMeaningScores(null);
+      }
+    }, 250);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [meaningSearchOn, meaningIndex, deferredSearch]);
+
+  const meaningScore = useMemo(() => {
+    if (!meaningScores || meaningScores.query !== deferredSearch) return undefined;
+    const scores = meaningScores.scores;
+    return (tab: Tab) => scores.get(promptOf(tab));
+  }, [meaningScores, deferredSearch, promptOf]);
+
   const filteredAndSortedGroups = useMemo(() => {
-    return filterAndSortTabGroups(currentTabGroups, selectedColorFilters, deferredSearch, sortOption);
-  }, [currentTabGroups, selectedColorFilters, deferredSearch, sortOption]);
+    return filterAndSortTabGroups(currentTabGroups, selectedColorFilters, deferredSearch, sortOption, meaningScore);
+  }, [currentTabGroups, selectedColorFilters, deferredSearch, sortOption, meaningScore]);
 
   const filteredRecentlyClosed = useMemo(() => {
     if (!deferredSearch) return recentlyClosed;
@@ -2573,6 +2718,18 @@ function AppContent() {
           setAiProgressStage('idle');
         }}
       />
+      <ConsentDialog
+        open={meaningConsentOpen}
+        onOpenChange={setMeaningConsentOpen}
+        onConfirm={() => {
+          setMeaningConsentOpen(false);
+          meaningConsented.current = true;
+          void setSearchByMeaning(true);
+        }}
+        title="Enable search by meaning"
+        description="Search also finds tabs related to what you type, even when they use other words, with an on-device model. A one-time download is required."
+      />
+
       <SortTabsDialog
         open={sortDialogOpen}
         onOpenChange={(open) => {
@@ -2907,26 +3064,43 @@ function AppContent() {
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground transition-colors group-focus-within:text-primary pointer-events-none" />
                 <Input 
                   ref={searchInputRef}
-                  placeholder={activeTab === 'closed' ? "Search closed tabs..." : "Search saved tabs..."} 
-                  className="pl-9 pr-11 bg-background/90 dark:bg-background/80 border-border/80 text-foreground placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary focus:border-primary h-9 text-xs shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] rounded-lg transition-all" 
+                  placeholder={activeTab === 'closed' ? "Search closed tabs..." : meaningSearchOn ? "Search by words or meaning..." : "Search saved tabs..."} 
+                  aria-label={activeTab === 'closed' ? 'Search closed tabs' : 'Search saved tabs'}
+                  className={`pl-9 ${activeTab === 'closed' ? 'pr-11' : 'pr-16'} bg-background/90 dark:bg-background/80 border-border/80 text-foreground placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary focus:border-primary h-9 text-xs shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] rounded-lg transition-all`}
                   value={search} 
                   onChange={e => setSearch(e.target.value)} 
                   onKeyDown={e => e.key === 'Escape' && setSearch('')}
                 />
-                {search ? (
-                  <Button 
-                    size="icon" 
-                    variant="ghost" 
-                    className="absolute right-1.5 top-1.5 h-6 w-6 text-muted-foreground hover:text-foreground" 
-                    onClick={() => setSearch('')}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </Button>
-                ) : (
-                  <kbd className="absolute right-2.5 top-2.5 text-[10px] text-muted-foreground/60 bg-muted/60 dark:bg-muted/40 border border-border/40 px-1 py-0.2 rounded font-mono pointer-events-none hidden md:inline-block">
-                    ⌘K
-                  </kbd>
-                )}
+                <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5">
+                  {activeTab !== 'closed' && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-pressed={meaningSearchOn}
+                      aria-label="Search by meaning"
+                      title={meaningSearchOn ? 'Search by meaning is on: related tabs are found too' : 'Search by meaning: also find related tabs that use other words'}
+                      className={`h-6 w-6 ${meaningSearchOn ? 'text-primary bg-primary/10 hover:bg-primary/20' : 'text-muted-foreground hover:text-foreground'}`}
+                      onClick={handleToggleMeaningSearch}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
+                  {search ? (
+                    <Button 
+                      size="icon" 
+                      variant="ghost" 
+                      aria-label="Clear search"
+                      className="h-6 w-6 text-muted-foreground hover:text-foreground" 
+                      onClick={() => setSearch('')}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </Button>
+                  ) : (
+                    <kbd className="text-[10px] text-muted-foreground/60 bg-muted/60 dark:bg-muted/40 border border-border/40 px-1 py-0.2 rounded font-mono pointer-events-none hidden md:inline-block mr-1">
+                      ⌘K
+                    </kbd>
+                  )}
+                </div>
               </div>
             )}
 
@@ -3258,6 +3432,13 @@ function AppContent() {
         {/* Main Body — Dashboard/Archive use virtualized grid, other views use ScrollArea */}
         {(activeTab === 'dashboard' || activeTab === 'archive') ? (
           <>
+          {meaningSearchOn && (
+            <MeaningSearchStatus
+              state={meaningState}
+              onCancel={() => void setSearchByMeaning(false)}
+              onRetry={() => setMeaningState({ kind: 'idle' })}
+            />
+          )}
           {showSortBanner && (
             <SortNewTabsBanner tabCount={newTabCount} busy={aiBusy} onSort={handleSortNewTabs} onDismiss={markAllSorted} />
           )}

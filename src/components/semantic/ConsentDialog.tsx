@@ -26,12 +26,17 @@ interface ConsentDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
+  /** The feature asking for the model; defaults to Intelligent Grouping. */
+  title?: string;
+  description?: string;
 }
 
 export const ConsentDialog: React.FC<ConsentDialogProps> = ({
   open,
   onOpenChange,
   onConfirm,
+  title = 'Enable Intelligent Tab Grouping',
+  description = 'TwoTab organizes your tabs semantically using an on-device embedding model. To enable this feature, a one-time download is required.',
 }) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -40,13 +45,8 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
           <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
             <Sparkles className="w-5 h-5 text-primary" />
           </div>
-          <DialogTitle className="text-base font-bold text-foreground tracking-tight">
-            Enable Intelligent Tab Grouping
-          </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
-            TwoTab organizes your tabs semantically using an on-device embedding model.
-            To enable this feature, a one-time download is required.
-          </DialogDescription>
+          <DialogTitle className="text-base font-bold text-foreground tracking-tight">{title}</DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground leading-relaxed">{description}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-2.5 text-xs">
@@ -75,7 +75,7 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">Works Offline</span>
               <p className="text-muted-foreground text-[11px] leading-normal">
-                Once downloaded and cached, Intelligent Grouping operates entirely offline without an active internet connection.
+                Once downloaded and cached, the AI features work entirely offline without an active internet connection.
               </p>
             </div>
           </div>
