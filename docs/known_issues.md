@@ -38,23 +38,6 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | 7 | 🟡 | **The Help Center shortcut table shows the default capture keys**, not the user's live bindings | Only the Core Workflows card and the save menus read `chrome.commands` live |
 | 8 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
 
-### Found by the test audit (not fixed yet)
-
-The rewritten tests surfaced these production problems. The tests describe today's behaviour only where it is correct; where it is wrong, the case is left out (or marked `it.todo`) instead of being encoded as correct.
-
-| # | Sev | Issue | Where | Suggested fix |
-|---|---|---|---|---|
-| T1 | 🟠 | **Some dashboard actions have no error handling.** If storage fails, the rejection is unhandled and the user sees no message | `tabs/App.tsx`: `handleArchiveGroup`, `handleUnarchiveGroup`, `handleRemoveClosedItem`, `handleClearClosedItems`, `handleExportFormatted`, `handleCopyExportToClipboard`, the Inspector's `onDeleteGroup` callback | `try/catch` with an error toast, as `handleConfirmDelete` already does |
-| T2 | 🟠 | **Popup delete and restore failures are silent** (only `console.error`) | `popup/App.tsx` `handleConfirmDelete`, `handleRestoreGroup` | Show an error message. Two `it.todo` tests mark this |
-| T3 | 🟠 | **Link Health pause/resume/stop can fail without answering.** If storage throws, `sendResponse` is never called and the rejection is unhandled | `background.ts` pause/resume/stop handlers | `try/catch`, responding `{status:'error', message}` |
-| T4 | 🟠 | **Date sorting breaks when any group has an invalid or missing date**: the NaN comparator leaves even valid groups unsorted | `storage.ts` `filterAndSortTabGroups` | Map invalid dates to a fixed value before comparing |
-| T5 | 🟠 | **A missing `Worker` fails silently**: the provider reports `ready` and returns all-zero vectors | `semantic/embeddingProvider.ts` | Go to an `error` state and throw |
-| T6 | 🟡 | **The strict second-stage merge bar for generic names never applies**, because equal names always count as compatible topics. Generic names ("Node", "Search Results") merge at the relaxed bar | `semantic/clustering.ts` (`areCompatibleTopics` / `topicMatch`) | `topicMatch = !nameMatch && areCompatibleTopics(...)` |
-| T7 | 🟡 | **Unrelated tabs on one multi-topic platform can be absorbed into a nearby real pair**, and Digikala products sharing only the generic word "مدل" ("model") are grouped under it | `semantic/clustering.ts`, `semantic/naming.ts` | Prune tabs that lack the winning phrase on `MULTI_TOPIC_PLATFORMS`; add "مدل" to the generic words |
-| T8 | 🟡 | **Stale Tabs error toasts sit behind the open dialog**, so screen readers don't announce them | `StaleTabsTool.tsx` archive/bundle/delete | Close the dialog on error, as the other tools do |
-| T9 | 🟡 | **The Inspector can call `onClose` twice** when closed within its opening animation frame | `TabGroupInspectorModal.tsx` | Cancel the frame in `handleClose` |
-| T10 | 🟡 | Minor: `getLinkHealthScanState` returns corrupt stored data unvalidated; an empty favicon URL renders `<img src="">`; the Recently Closed remove button has no accessible name; the badge-reset call sits outside its `try`; `VALID_GROUP_COLORS` is a second colour list that can drift from `colors.ts`; `archiveMultipleGroups` / `deleteMultipleGroups` have no callers | various | Small, independent fixes |
-
 **Product question:** Link Health "Re-scan All" discards the cached results without asking.
 
 ### By design (documented, not bugs)
@@ -88,6 +71,9 @@ Commits on `fix/audit-remediation`:
 - review fixes `5bfdaba`
 - remove unused visualisations `cc9dbb9`
 - test helpers `6979d90`
+- test suite `203d137`
+- test docs `40e8e71`
+- test-audit fixes `8b6203a`
 
 ### 🔴 Data integrity
 
@@ -162,6 +148,23 @@ Every test file was reviewed for whether it exercises production code and can fa
 | `tests/` was never type-checked; fixtures used the wrong `TabGroup` shape | `tsconfig.json` includes `tests/`; fixtures fixed |
 | The real-data evaluation ran inside `npm test` whenever a local export was present (model download, slow, writes files) | Moved to `tests/eval/`, run only with `npm run eval` |
 | Untested: the embedding worker, Intelligent Grouping apply/Undo/conflict/failure in the dashboard, restore, export/import, backups, Link Health scan messages, write-failure paths | Covered. Line coverage 82% → 90%, branches 72% → 79%; `clustering.ts` 64% → 93% from unit tests alone; the worker 0% → 100% |
+
+### Found by the test audit, then fixed
+
+Each fix has a test that fails on the old code.
+
+| # | Finding | Fix |
+|---|---|---|
+| T1 | Dashboard archive, unarchive, Recently Closed remove/clear, export, copy export and the Inspector's delete had no error handling: a storage failure was an unhandled rejection with no message | Each shows an error toast and reloads the library |
+| T2 | Popup delete and restore failures were only logged | Both show an error. The delete dialog closes so the message is visible. The popup toast now has `role="alert"` / `role="status"` |
+| T3 | Link Health pause/resume/stop were thought able to fail without answering | Not reachable today (the scan-state read and write already catch storage errors), but the three handlers now share one helper that always answers, with `{status:'error'}` if anything throws |
+| T4 | One group with an invalid or missing date made the date sort return NaN, leaving valid groups unsorted | Invalid dates sort as the oldest |
+| T5 | Without a `Worker`, the embedding provider reported `ready` and returned all-zero vectors | `initialize()` fails and the provider goes to `error`; there is no zero-vector path left |
+| T6 | Equal names always counted as compatible topics, so the strict second-stage bar for single-word and generic names never applied | Compatible-topic matching applies only to different names |
+| T7 | On a multi-topic platform an unrelated tab next to a real pair was absorbed into it; products sharing only "مدل" (model) were grouped under that word | Only tabs containing the naming phrase stay on a multi-topic host; phrases made only of boilerplate or generic nouns no longer count as shared |
+| T8 | Stale Tabs archive/bundle/delete errors rendered behind the still-open dialog, so screen readers did not announce them | The dialog closes on error, as in the other tools |
+| T9 | Closing the Inspector before its opening animation frame could call `onClose` twice | The opening frame is cancelled when closing starts |
+| T10 | Stored Link Health scan state was used unvalidated; an empty favicon URL rendered `<img src="">`; the Recently Closed remove button had no accessible name; the badge reset sat outside its `try`; `VALID_GROUP_COLORS` duplicated `colors.ts`; `archiveMultipleGroups` / `deleteMultipleGroups` had no callers | Scan state is validated field by field; a globe icon replaces a missing favicon; the button has an `aria-label`; the reset is guarded; the colour list is derived from `TAB_GROUP_COLORS`; the two unused functions were removed |
 
 ### 🟡 Accessibility, polish, maintenance
 

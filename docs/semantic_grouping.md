@@ -91,7 +91,7 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 - Embeddings are cached in memory, keyed by the **full prompt text**, so no hash collision can return the wrong vector.
 
 **Fallbacks**
-- With no `Worker` available (Node/tests), it returns zero vectors.
+- With no `Worker` available, `initialize()` fails and the provider goes to the `error` state, so grouping shows an error instead of running on empty vectors.
 - A test engine can be injected with `setTestInferenceEngine`.
 
 **Watchdog**
@@ -157,15 +157,16 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
    - **Centroid:** compute it.
    - **Name:** generate one.
    - **Purity:** measure mean/min pairwise similarity and domain diversity.
-   - **Grab-bag quarantine:** disband the cluster when there is no shared phrase and either it sits on one multi-topic host, spans 2 or more hosts, or has a mean similarity below 0.85.
+   - **Grab-bag quarantine:** disband the cluster when there is no shared phrase and either it sits on one multi-topic host, spans 2 or more hosts, or has a mean similarity below 0.85. A phrase made only of boilerplate or generic container nouns (such as "model" or "مدل") does not count as shared.
+   - **Multi-topic platform pruning:** on a single multi-topic host (YouTube, Reddit, a shop, …), only tabs that contain the phrase the group is named after stay. The others are ungrouped, and the group is disbanded if fewer than the minimum size remain.
    - **Cross-domain cleanup:** prune cross-domain outliers, then split by root domain when the minimum similarity is below 0.85 and there is no cross-domain phrase support.
 5. **Second-stage merge** of fragmented clusters whose names match or are compatible. It uses these centroid / cross-mean / cross-min thresholds:
 
    | Case | Centroid | Cross-mean | Cross-min |
    |---|---|---|---|
-   | Identical specific names | 0.65 | 0.58 | 0.45 |
-   | Compatible topics | 0.68 | 0.58 | 0.45 |
-   | Otherwise | 0.80 | threshold | 0.60 |
+   | Identical specific (multi-word, non-generic) names | 0.65 | 0.58 | 0.45 |
+   | Different names that share an entity (compatible topics) | 0.68 | 0.58 | 0.45 |
+   | Otherwise, including identical single-word or generic names | 0.80 | threshold | 0.60 |
 
 6. **Ordering.** Clusters are sorted by size and get IDs of the form `semantic-group-<rank>-<index>`. `coherenceScore` is the mean pairwise similarity.
 
