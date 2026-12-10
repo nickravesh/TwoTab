@@ -9,6 +9,7 @@ import { l2Normalize } from '@/lib/semantic/similarity';
 import type { ClusteringResult } from '@/lib/semantic/types';
 import type { Tab } from '@/lib/storage';
 import { getOrComputeRealEmbeddings } from './embeddings';
+import { proposeTabMoves, SORT_MIN_SCORE } from '@/lib/semantic/tabSorting';
 
 /**
  * Measures Intelligent Grouping on an invented, labelled library
@@ -220,5 +221,63 @@ describe('Labelled sample library evaluation', () => {
     expect(balanced.noisePlaced).toBeLessThanOrEqual(0.25);
     expect(balanced.suggestionAccuracy).toBeGreaterThanOrEqual(0.7);
     expect(nameScore, 'share of topics with a fitting name').toBeGreaterThanOrEqual(0.85);
+  }, 600_000);
+
+  it('sorts new tabs into topic collections, and nothing into mixed ones', async () => {
+    const lib = JSON.parse(fs.readFileSync(path.resolve('tests/eval/fixtures/labelled_library.json'), 'utf-8'));
+    const tabs: LabelledTab[] = lib.groups.flatMap((g: { tabs: LabelledTab[] }) => g.tabs);
+    const embeddings = await getOrComputeRealEmbeddings(
+      tabs.map((t) => normalizeTab(t).semanticPrompt),
+      path.resolve(`.cache/labelled_embeddings.${MODEL_DTYPE}.json`)
+    );
+    const byTab = new Map(tabs.map((t, i) => [t, embeddings[i]]));
+    const topics = [...new Set(tabs.map((t) => t.topic).filter((t): t is string => !!t))];
+
+    // An organised library: 70% of each topic in its own collection. The other
+    // 30%, and every tab that fits no topic, were just saved in one window.
+    let seed = 7;
+    const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    let precision = 0;
+    let recall = 0;
+    let noiseMoved = 0;
+    const runs = 5;
+    for (let run = 0; run < runs; run++) {
+      const destinations = topics.map((topic, k) => {
+        const members = tabs.filter((t) => t.topic === topic).sort(() => random() - 0.5);
+        const kept = members.slice(0, Math.ceil(members.length * 0.7));
+        return { group: { id: 100 + k, name: topic, date: '', tabs: kept }, embeddings: kept.map((t) => byTab.get(t)!) };
+      });
+      const kept = new Set(destinations.flatMap((d) => d.group.tabs));
+      const fresh = tabs.filter((t) => !kept.has(t));
+      const source = { group: { id: 1, name: 'Window Group', date: '', tabs: fresh }, embeddings: fresh.map((t) => byTab.get(t)!) };
+
+      const { moves } = proposeTabMoves([source], destinations);
+      const topicOf = (id: number) => destinations.find((d) => d.group.id === id)!.group.name;
+      const right = moves.filter((m) => (m.tab as LabelledTab).topic === topicOf(m.toGroupId)).length;
+      precision += moves.length ? right / moves.length : 1;
+      recall += right / fresh.filter((t) => t.topic).length;
+      noiseMoved += moves.filter((m) => !(m.tab as LabelledTab).topic).length / fresh.filter((t) => !t.topic).length;
+    }
+    precision /= runs;
+    recall /= runs;
+    noiseMoved /= runs;
+
+    // The sample's own windows mix topics: nothing should be sorted into them.
+    const windows = lib.groups
+      .map((g: { name: string; tabs: LabelledTab[] }, k: number) => ({
+        group: { id: k + 1, name: g.name, date: '', tabs: g.tabs },
+        embeddings: g.tabs.map((t) => byTab.get(t)!),
+      }))
+      .filter((w: { group: { tabs: unknown[] } }) => w.group.tabs.length > 0);
+    const mixed = proposeTabMoves([windows[0]], windows.slice(1)).moves.length / windows[0].group.tabs.length;
+
+    console.log(
+      `\nSorting new tabs (min score ${SORT_MIN_SCORE}): precision ${pct(precision)}, recall ${pct(recall)}, ` +
+        `noise moved ${pct(noiseMoved)}, moved into mixed windows ${pct(mixed)}`
+    );
+    expect(precision).toBeGreaterThanOrEqual(0.9);
+    expect(recall).toBeGreaterThanOrEqual(0.5);
+    expect(noiseMoved).toBeLessThanOrEqual(0.05);
+    expect(mixed).toBeLessThanOrEqual(0.05);
   }, 600_000);
 });

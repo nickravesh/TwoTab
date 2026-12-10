@@ -14,3 +14,4 @@ export * from './reorganizer';
 export * from './scanCache';
 export * from './scope';
 export * from './embeddingStore';
+export * from './tabSorting';

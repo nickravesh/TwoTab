@@ -173,6 +173,11 @@ export interface UserPreferences {
    * should not trigger them until the user opts in.
    */
   keyboardShortcutsEnabled?: boolean;
+  /**
+   * Whether the dashboard offers to sort tabs of newly saved windows into
+   * named collections (only once the on-device AI model is downloaded).
+   */
+  offerToSortNewTabs?: boolean;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -190,6 +195,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   lazyLoadThreshold: 10,
   sidebarCollapsed: false,
   keyboardShortcutsEnabled: false,
+  offerToSortNewTabs: true,
 };
 
 export const PREFERENCES_STORAGE_KEY = 'twotab_user_preferences';

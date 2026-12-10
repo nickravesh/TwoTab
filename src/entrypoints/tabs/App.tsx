@@ -38,6 +38,7 @@ import {
   type BackupSnapshot,
   copyToClipboardSafe,
   runHealthCheck,
+  updateLibrary,
   type HealthCheckResult,
   PREFERENCES_STORAGE_KEY,
   MAX_BACKUP_SNAPSHOTS,
@@ -135,6 +136,8 @@ import {
   GroupingScopeDialog,
   ProgressDialog,
   GroupingPreviewDialog,
+  SortTabsDialog,
+  SortNewTabsBanner,
   type PipelineStage,
 } from '@/components/semantic';
 import {
@@ -152,6 +155,14 @@ import {
   pruneStoredEmbeddings,
   clearEmbeddingStore,
   EmbeddingCancelledError,
+  proposeTabMoves,
+  applyTabMoves,
+  unsortedCollections,
+  sortDestinations,
+  getSortedThrough,
+  markSortedThrough,
+  type SortProposal,
+  type TabMove,
   type ClusterGroup,
   type TopicSuggestion,
   type ModelDownloadProgress,
@@ -1250,6 +1261,10 @@ function AppContent() {
   const aiCancelledRef = useRef<boolean>(false);
   /** Stops the clustering worker when the user cancels. */
   const aiClusteringAbortRef = useRef<AbortController | null>(null);
+  // "Sort new tabs": collections saved after this time are offered for sorting.
+  const [sortedThrough, setSortedThrough] = useState<number | null>(null);
+  const [sortProposal, setSortProposal] = useState<SortProposal | null>(null);
+  const [sortDialogOpen, setSortDialogOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiScopeOpen, setAiScopeOpen] = useState(false);
 
@@ -1426,6 +1441,120 @@ function AppContent() {
     }
   };
 
+  // ---------------------------------------------------------------------------
+  // Sort new tabs into named collections
+  // ---------------------------------------------------------------------------
+
+  useEffect(() => {
+    getSortedThrough()
+      .then(setSortedThrough)
+      .catch((err) => console.warn('[TwoTab AI] Could not read the sorting marker:', err));
+    refreshAiModelStatus();
+  }, []);
+
+  const newCollections = useMemo(
+    () => (sortedThrough === null ? [] : unsortedCollections(allDashboardGroups, sortedThrough)),
+    [allDashboardGroups, sortedThrough]
+  );
+  const sortTargets = useMemo(() => sortDestinations(allDashboardGroups, newCollections), [allDashboardGroups, newCollections]);
+  const newTabCount = newCollections.reduce((n, g) => n + g.tabs.length, 0);
+  const showSortBanner =
+    activeTab === 'dashboard' &&
+    userPreferences.offerToSortNewTabs !== false &&
+    aiModelCached === true &&
+    newTabCount > 0 &&
+    sortTargets.length > 0;
+
+  /** Every collection saved so far now counts as sorted. */
+  const markAllSorted = async () => {
+    const now = Date.now();
+    setSortedThrough(now);
+    try {
+      await markSortedThrough(now);
+    } catch (err) {
+      console.warn('[TwoTab AI] Could not save the sorting marker:', err);
+    }
+  };
+
+  const handleSortNewTabs = async () => {
+    if (aiBusy) return;
+    const sources = newCollections;
+    const destinations = sortTargets;
+    aiCancelledRef.current = false;
+    setAiBusy(true);
+    try {
+      setAiErrorMessage(null);
+      setAiDownloadProgress(null);
+      const collections = [...sources, ...destinations];
+      const prompts = collections.flatMap((g) => g.tabs.map((t) => normalizeTab(t).semanticPrompt));
+      // The progress dialog only appears when tabs need analysing.
+      const { embeddings } = await resolveEmbeddings(prompts, (missing) => {
+        setAiProgressStage('loading');
+        setAiProgressOpen(true);
+        return embedWithModel(missing);
+      });
+      if (aiCancelledRef.current) return;
+      setAiProgressOpen(false);
+
+      let next = 0;
+      const withEmbeddings = (group: TabGroup) => ({ group, embeddings: group.tabs.map(() => embeddings[next++]) });
+      const sourceItems = sources.map(withEmbeddings);
+      const destinationItems = destinations.map(withEmbeddings);
+      setSortProposal(proposeTabMoves(sourceItems, destinationItems));
+      setSortDialogOpen(true);
+    } catch (err: any) {
+      if (aiCancelledRef.current) return;
+      console.error('[TwoTab AI] Sorting new tabs failed:', err);
+      setAiProgressStage('error');
+      setAiProgressOpen(true);
+      setAiErrorMessage(err?.message || 'Could not sort the new tabs.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  /** Moves the chosen tabs; true when the dialog can close. */
+  const handleApplySort = async (moves: TabMove[]): Promise<boolean> => {
+    let snapshotTimestamp: number | null = null;
+    try {
+      const result = await updateLibrary(
+        (state) => {
+          const r = applyTabMoves(state.tabGroups, moves);
+          return r.moved === 0 ? null : { next: { tabGroups: r.groups }, result: r };
+        },
+        { snapshot: true, onSnapshot: (t) => (snapshotTimestamp = t) }
+      );
+      await markAllSorted();
+      await loadData();
+      if (!result) {
+        showMessage('Nothing was moved: those tabs changed since. Try again.', 'error');
+        return true;
+      }
+      const destinations = new Set(moves.map((m) => m.toGroupId)).size;
+      const skipped = result.skipped > 0 ? ` ${result.skipped} could not be moved because they changed.` : '';
+      const undoAt = snapshotTimestamp;
+      showMessage(
+        `Moved ${result.moved} ${result.moved === 1 ? 'tab' : 'tabs'} into ${destinations} ${destinations === 1 ? 'collection' : 'collections'}.${skipped}`,
+        'success',
+        undoAt
+          ? {
+              label: 'Undo',
+              onClick: async () => {
+                const ok = await rollbackReorganization(undoAt);
+                await loadData();
+                showMessage(ok ? 'Tabs are back where they were.' : 'Could not undo. Use Settings → Rolling Backups.', ok ? 'success' : 'error');
+              },
+            }
+          : undefined
+      );
+      return true;
+    } catch (err: any) {
+      console.error('[TwoTab AI] Moving tabs failed:', err);
+      showMessage(`Could not move the tabs: ${err?.message || 'unknown error'}. Nothing was changed.`, 'error');
+      return false;
+    }
+  };
+
   /** Returns true when applied, so the preview closes only on success. */
   const handleApplySemanticGrouping = async (editedClusters: ClusterGroup[]): Promise<boolean> => {
     // Ids and dates are assigned by the reorganizer: ids are unique across the
@@ -1447,6 +1576,8 @@ function AppContent() {
     if (result.success) {
       await clearSemanticScanCache();
       setAiCachedScanTimestamp(null);
+      // Tabs left in saved windows were looked at: they are not "new" any more.
+      await markAllSorted();
       await loadData();
       const snapshotTimestamp = result.snapshotTimestamp;
       showMessage(
@@ -1491,7 +1622,7 @@ function AppContent() {
       await clearEmbeddingStore();
       setAiCachedScanTimestamp(null);
       refreshAiModelStatus();
-      showMessage(removed > 0 ? 'Local AI model removed. It will be downloaded again only if you use Intelligent Grouping.' : 'No downloaded AI model was found.');
+      showMessage(removed > 0 ? 'Local AI model and its stored analysis removed. The model is downloaded again only if you use an AI feature and agree.' : 'No downloaded AI model was found.');
     } catch (e: any) {
       showMessage(`Could not remove the AI model: ${e?.message || 'unknown error'}`, 'error');
     }
@@ -2442,6 +2573,18 @@ function AppContent() {
           setAiProgressStage('idle');
         }}
       />
+      <SortTabsDialog
+        open={sortDialogOpen}
+        onOpenChange={(open) => {
+          setSortDialogOpen(open);
+          // Nothing fitted: there is nothing left to offer for these saves.
+          if (!open && sortProposal && sortProposal.moves.length === 0) void markAllSorted();
+        }}
+        proposal={sortProposal}
+        groups={allDashboardGroups}
+        onApply={handleApplySort}
+      />
+
       <GroupingPreviewDialog
         open={aiPreviewOpen}
         onOpenChange={setAiPreviewOpen}
@@ -3114,6 +3257,10 @@ function AppContent() {
         
         {/* Main Body — Dashboard/Archive use virtualized grid, other views use ScrollArea */}
         {(activeTab === 'dashboard' || activeTab === 'archive') ? (
+          <>
+          {showSortBanner && (
+            <SortNewTabsBanner tabCount={newTabCount} busy={aiBusy} onSort={handleSortNewTabs} onDismiss={markAllSorted} />
+          )}
           <VirtualizedCardGrid
             activeTab={activeTab}
             filteredGroups={filteredAndSortedGroups}
@@ -3141,6 +3288,7 @@ function AppContent() {
             onClearColorFilters={() => setSelectedColorFilters(new Set())}
             isSidebarCollapsed={isSidebarCollapsed}
           />
+          </>
         ) : (
         <>
           {/* Recently Closed View */}
@@ -4301,7 +4449,7 @@ function AppContent() {
                         {aiModelCached === null
                           ? 'Checking…'
                           : aiModelCached
-                          ? `Downloaded (${MODEL_DOWNLOAD_SIZE_LABEL}). Used only by Intelligent Grouping.`
+                          ? `Downloaded (${MODEL_DOWNLOAD_SIZE_LABEL}). Used by Intelligent Grouping, sorting new tabs and search by meaning.`
                           : 'Not downloaded. It is fetched from Hugging Face only after you agree.'}
                       </div>
                     </div>
@@ -4311,6 +4459,27 @@ function AppContent() {
                         Remove Model
                       </Button>
                     )}
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-foreground mb-0.5">Offer to sort new tabs</div>
+                      <div className="text-xs text-muted-foreground leading-relaxed">
+                        After you save windows, suggest which of your named collections their tabs belong in. You review
+                        every move. Needs the model above.
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant={userPreferences.offerToSortNewTabs !== false ? 'default' : 'outline'}
+                      size="sm"
+                      aria-pressed={userPreferences.offerToSortNewTabs !== false}
+                      aria-label="Offer to sort new tabs"
+                      onClick={() => handleUpdatePreference('offerToSortNewTabs', userPreferences.offerToSortNewTabs === false)}
+                      className="btn-spring shrink-0 text-xs font-semibold px-4"
+                    >
+                      {userPreferences.offerToSortNewTabs !== false ? 'On' : 'Off'}
+                    </Button>
                   </div>
 
                   <div className="flex items-center justify-end gap-2 pt-1">

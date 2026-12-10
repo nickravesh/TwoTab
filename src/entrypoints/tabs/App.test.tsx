@@ -10,7 +10,7 @@ import {
   type TabGroup,
   type UserPreferences,
 } from '@/lib/storage';
-import { SCAN_CACHE_STORAGE_KEY, SCAN_CACHE_VERSION, LIBRARY_CHANGED_ERROR, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
+import { SCAN_CACHE_STORAGE_KEY, SCAN_CACHE_VERSION, LIBRARY_CHANGED_ERROR, SORTED_THROUGH_KEY, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
 import { countStoredEmbeddings } from '@/lib/semantic/embeddingStore';
 import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
 import { generateDeterministicEmbedding } from '../../../tests/helpers/vectors';
@@ -1355,6 +1355,93 @@ describe('<App /> dashboard', () => {
   // Intelligent Grouping
   // ===========================================================================
 
+  describe('Sort new tabs', () => {
+    const SAVED_LATER: TabGroup = {
+      id: 31,
+      date: new Date(now - 60_000).toISOString(),
+      name: 'Window Group',
+      tabs: [
+        { title: 'Python dataclasses guide', url: 'https://docs.python.org/3/library/dataclasses.html' },
+        { title: 'Banana Cake Recipe', url: 'https://www.example-recipes.com/banana-cake' },
+      ],
+    };
+    const NAMED: TabGroup[] = [
+      { id: 21, date: new Date(now - 86_400_000).toISOString(), name: 'Python', tabs: PYTHON_TABS },
+      { id: 22, date: new Date(now - 86_400_000).toISOString(), name: 'Recipes', tabs: RECIPE_TABS },
+    ];
+    const setup = (extra: Record<string, unknown> = {}, prefs = {}) => {
+      setupChrome({
+        tabGroups: [SAVED_LATER, ...NAMED],
+        archivedGroups: [],
+        prefs,
+        extra: { [SORTED_THROUGH_KEY]: now - 3_600_000, ...extra },
+      });
+      ai.checkBrowserModelCache.mockResolvedValue(true);
+    };
+    const banner = () => screen.findByRole('region', { name: 'New tabs to sort' });
+
+    it('offers to sort tabs saved since the last sort, and moves the ones the user keeps', async () => {
+      setup();
+      render(<App />);
+      expect((await banner()).textContent).toContain('You saved 2 tabs since you last sorted.');
+
+      fireEvent.click(screen.getByRole('button', { name: /Sort new tabs/ }));
+      const dialog = (await screen.findByText('Sort new tabs', { selector: 'h2' })).closest('[role="dialog"]') as HTMLElement;
+      within(dialog).getByRole('heading', { name: /Move to Python \(1 tab\)/ });
+      within(dialog).getByRole('heading', { name: /Move to Recipes \(1 tab\)/ });
+      expect(within(dialog).getByText('2 of 2 tabs selected')).toBeDefined();
+
+      // Keep the recipe where it is.
+      fireEvent.click(within(dialog).getByRole('checkbox', { name: /Banana Cake Recipe/ }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 tab' }));
+
+      await screen.findByText('Moved 1 tab into 1 collection.');
+      const groups = mock.local.tabGroups;
+      expect(groups.find((g) => g.id === 21)!.tabs.map((t) => t.title)).toContain('Python dataclasses guide');
+      expect(groups.find((g) => g.id === 31)!.tabs.map((t) => t.title)).toEqual(['Banana Cake Recipe']);
+      expect(mock.local.snapshots).toHaveLength(1);
+      // Sorted: the prompt is gone until the next save.
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'New tabs to sort' })).toBeNull());
+      expect(mock.local.data[SORTED_THROUGH_KEY]).toBeGreaterThan(now - 1000);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await screen.findByText('Tabs are back where they were.');
+      expect(mock.local.tabGroups.find((g) => g.id === 31)!.tabs).toHaveLength(2);
+    });
+
+    it('"Not now" hides the prompt until the next save', async () => {
+      setup();
+      render(<App />);
+      await banner();
+      fireEvent.click(screen.getByRole('button', { name: /Not now/ }));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'New tabs to sort' })).toBeNull());
+      expect(mock.local.data[SORTED_THROUGH_KEY]).toBeGreaterThan(now - 1000);
+      expect(ai.provider.generateEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it('stays quiet without the downloaded model, when turned off, or the first time', async () => {
+      setup();
+      ai.checkBrowserModelCache.mockResolvedValue(false);
+      const first = render(<App />);
+      await groupCard('Python');
+      expect(screen.queryByRole('region', { name: 'New tabs to sort' })).toBeNull();
+      first.unmount();
+
+      setup({}, { offerToSortNewTabs: false });
+      const second = render(<App />);
+      await groupCard('Python');
+      expect(screen.queryByRole('region', { name: 'New tabs to sort' })).toBeNull();
+      second.unmount();
+
+      // No marker yet: everything saved so far counts as sorted.
+      setup({ [SORTED_THROUGH_KEY]: undefined });
+      render(<App />);
+      await groupCard('Python');
+      await waitFor(() => expect(mock.local.data[SORTED_THROUGH_KEY]).toBeGreaterThan(now - 1000));
+      expect(screen.queryByRole('region', { name: 'New tabs to sort' })).toBeNull();
+    });
+  });
+
   describe('Intelligent Grouping', () => {
     beforeEach(() => {
       setupChrome({ tabGroups: AI_GROUPS, archivedGroups: [], recentlyClosed: [] });
@@ -1444,7 +1531,7 @@ describe('<App /> dashboard', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       fireEvent.click(await screen.findByRole('button', { name: /Remove Model/ }));
 
-      await screen.findByText(/Local AI model removed/);
+      await screen.findByText(/Local AI model and its stored analysis removed/);
       expect(await countStoredEmbeddings()).toBe(0);
     });
 
@@ -1689,11 +1776,11 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await openSettings();
 
-      await screen.findByText('Downloaded (~23 MB). Used only by Intelligent Grouping.');
+      await screen.findByText('Downloaded (~23 MB). Used by Intelligent Grouping, sorting new tabs and search by meaning.');
       ai.checkBrowserModelCache.mockResolvedValue(false);
       fireEvent.click(screen.getByRole('button', { name: /Remove Model/ }));
 
-      await screen.findByText('Local AI model removed. It will be downloaded again only if you use Intelligent Grouping.');
+      await screen.findByText('Local AI model and its stored analysis removed. The model is downloaded again only if you use an AI feature and agree.');
       expect(ai.provider.terminate).toHaveBeenCalled();
       expect(ai.deleteCachedModel).toHaveBeenCalledTimes(1);
       expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
