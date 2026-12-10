@@ -31,13 +31,31 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 |---|---|---|---|
 | 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
 | 2 | 🟡 | **Semantic clustering is O(N³) in the worst case and runs on the dashboard's main thread**, with no cap on tab count | Lance-Williams updates made it roughly 2.4× faster (7.3 s → 3.1 s on a 1,679-tab corpus). Moving clustering to the worker would remove UI jank on very large libraries |
-| 3 | 🟡 | **Most tier-1/tier-2 semantic "e2e" suites test a reference implementation** (`tests/e2e/semantic/harness/oracle.ts`) or in-file mocks, not production code | The tautological f16–f19 suite was rewritten. Production behaviour is covered by `src/lib/semantic/*.test.ts`, f28, and the corpus/export runners |
-| 4 | 🟡 | **Naming heuristics are tuned to the author's own export** (brand lists, Persian prefixes, game titles) | Naming quality on other libraries is unvalidated |
-| 5 | 🟡 | **Link Health broadcasts the full results map on every progress tick** (O(n²) messaging), and a HEAD timeout is not retried with GET | Performance only |
-| 6 | 🟡 | **Single-item deletes inside the Tools run without confirmation** | Every one is snapshot-protected (Settings → Rolling Backups) |
-| 7 | 🟡 | **About 65 raw palette classes remain** (blue/purple/orange…), in Link Health, Stale Tabs and Duplicates | The status colours (emerald/amber/rose) were moved to tokens. The rest are category accents and could get their own tokens |
-| 8 | 🟡 | **The Help Center shortcut table shows the default capture keys**, not the user's live bindings | Only the Core Workflows card and the save menus read `chrome.commands` live |
-| 9 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
+| 3 | 🟡 | **Naming heuristics are tuned to the author's own export** (brand lists, Persian prefixes, game titles) | Naming quality on other libraries is unvalidated |
+| 4 | 🟡 | **Link Health broadcasts the full results map on every progress tick** (O(n²) messaging), and a HEAD timeout is not retried with GET | Performance only |
+| 5 | 🟡 | **Single-item deletes inside the Tools run without confirmation** | Every one is snapshot-protected (Settings → Rolling Backups) |
+| 6 | 🟡 | **About 65 raw palette classes remain** (blue/purple/orange…), in Link Health, Stale Tabs and Duplicates | The status colours (emerald/amber/rose) were moved to tokens. The rest are category accents and could get their own tokens |
+| 7 | 🟡 | **The Help Center shortcut table shows the default capture keys**, not the user's live bindings | Only the Core Workflows card and the save menus read `chrome.commands` live |
+| 8 | 🟡 | **Do not nest `storageQueue.enqueue()` calls**: an operation that enqueues another would wait on itself | Use the `*Unlocked` helpers or `updateLibrary()` inside queued work (documented in `storage.ts`) |
+
+### Found by the test audit (not fixed yet)
+
+The rewritten tests surfaced these production problems. The tests describe today's behaviour only where it is correct; where it is wrong, the case is left out (or marked `it.todo`) instead of being encoded as correct.
+
+| # | Sev | Issue | Where | Suggested fix |
+|---|---|---|---|---|
+| T1 | 🟠 | **Some dashboard actions have no error handling.** If storage fails, the rejection is unhandled and the user sees no message | `tabs/App.tsx`: `handleArchiveGroup`, `handleUnarchiveGroup`, `handleRemoveClosedItem`, `handleClearClosedItems`, `handleExportFormatted`, `handleCopyExportToClipboard`, the Inspector's `onDeleteGroup` callback | `try/catch` with an error toast, as `handleConfirmDelete` already does |
+| T2 | 🟠 | **Popup delete and restore failures are silent** (only `console.error`) | `popup/App.tsx` `handleConfirmDelete`, `handleRestoreGroup` | Show an error message. Two `it.todo` tests mark this |
+| T3 | 🟠 | **Link Health pause/resume/stop can fail without answering.** If storage throws, `sendResponse` is never called and the rejection is unhandled | `background.ts` pause/resume/stop handlers | `try/catch`, responding `{status:'error', message}` |
+| T4 | 🟠 | **Date sorting breaks when any group has an invalid or missing date**: the NaN comparator leaves even valid groups unsorted | `storage.ts` `filterAndSortTabGroups` | Map invalid dates to a fixed value before comparing |
+| T5 | 🟠 | **A missing `Worker` fails silently**: the provider reports `ready` and returns all-zero vectors | `semantic/embeddingProvider.ts` | Go to an `error` state and throw |
+| T6 | 🟡 | **The strict second-stage merge bar for generic names never applies**, because equal names always count as compatible topics. Generic names ("Node", "Search Results") merge at the relaxed bar | `semantic/clustering.ts` (`areCompatibleTopics` / `topicMatch`) | `topicMatch = !nameMatch && areCompatibleTopics(...)` |
+| T7 | 🟡 | **Unrelated tabs on one multi-topic platform can be absorbed into a nearby real pair**, and Digikala products sharing only the generic word "مدل" ("model") are grouped under it | `semantic/clustering.ts`, `semantic/naming.ts` | Prune tabs that lack the winning phrase on `MULTI_TOPIC_PLATFORMS`; add "مدل" to the generic words |
+| T8 | 🟡 | **Stale Tabs error toasts sit behind the open dialog**, so screen readers don't announce them | `StaleTabsTool.tsx` archive/bundle/delete | Close the dialog on error, as the other tools do |
+| T9 | 🟡 | **The Inspector can call `onClose` twice** when closed within its opening animation frame | `TabGroupInspectorModal.tsx` | Cancel the frame in `handleClose` |
+| T10 | 🟡 | Minor: `getLinkHealthScanState` returns corrupt stored data unvalidated; an empty favicon URL renders `<img src="">`; the Recently Closed remove button has no accessible name; the badge-reset call sits outside its `try`; `VALID_GROUP_COLORS` is a second colour list that can drift from `colors.ts`; `archiveMultipleGroups` / `deleteMultipleGroups` have no callers | various | Small, independent fixes |
+
+**Product question:** Link Health "Re-scan All" discards the cached results without asking.
 
 ### By design (documented, not bugs)
 
@@ -53,19 +71,23 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 
 Commits on `fix/audit-remediation`:
 
-- storage `8348843`
-- background `ebd5003`
-- link-health `b3edc96`
-- dashboard `9db80a9`
-- duplicates `0745e43`
-- domain-sorter `8cda958`
-- stale-tabs `405a07c`
-- semantic `7dc32f4`
-- hygiene `46718f5`
-- ui/privacy `be8c6f3`
-- tokens `52b4bdc`
-- tests `7a9fa15`
-- help `aa70071`
+- storage `0216831`
+- background `020201f`
+- link-health `74cfda7`
+- dashboard `6681a80`
+- duplicates `3e56885`
+- domain-sorter `e0acdd5`
+- stale-tabs `0fb8d24`
+- semantic `8de7221`
+- hygiene `fcf658b`
+- ui/privacy `f88ae15`
+- tokens `ed41802`
+- tests `131e472`
+- help `9513a26`
+- docs `22fb7cb`
+- review fixes `5bfdaba`
+- remove unused visualisations `cc9dbb9`
+- test helpers `6979d90`
 
 ### 🔴 Data integrity
 
@@ -124,6 +146,22 @@ An independent review of the full branch diff found four defects in the new code
 | Restarting Intelligent Grouping during the 1.5 s dispose grace period reused the dying worker, and the run hung | `terminate()` detaches the worker before waiting, and the old worker's replies are ignored |
 | The Undo snapshot timestamp was read after the lock was released, so a concurrent backup could make Undo a no-op | `updateLibrary` reports the pre-change snapshot via `onSnapshot`, inside the lock |
 | (Older bug) Cancelling a scan dropped queued requests without settling them, so `scan()` never resolved | `DomainRateLimiter.clearQueue()` rejects dropped tasks |
+
+### Test suite audit
+
+Every test file was reviewed for whether it exercises production code and can fail when behaviour breaks.
+
+| Finding | Fix |
+|---|---|
+| About two-thirds of the semantic "e2e" suites tested a reference copy of the code (`oracle.ts`), an in-file mock provider, or literals they set up themselves (e.g. `expect(27).toBe(27)`). Some encoded behaviour the product does not have (a WebGPU fallback, `EMBED_BATCH` messages, a 5-snapshot cap, "no embeddings in storage"). One file imported another test file, running 33 tests twice | Removed. Cases worth keeping were ported to the production unit tests with expectations taken from production. The real suites moved to `tests/integration/semantic/` |
+| Tests that could not fail: assertions only inside un-awaited timers, `toBeDefined()` on values that can be `null`, assertions behind `if`, "open the dialog, click Cancel, assert nothing", a concurrent-write test that passed without the queue, a regex test that passed with an unescaped regex | Rewritten to assert stored state and what the user sees. New key tests were checked by breaking the production line they guard |
+| Tests that passed for the wrong reason: clustering and naming regressions whose "unrelated" tabs were too far apart to ever merge, and a centroid-naming test that produced the same name without embeddings | Rebuilt with close vectors; each fails when the logic it guards is disabled |
+| Order-dependent leaks (`useTheme`, `dormant`) and globals never restored (`fetch`, `navigator.clipboard`, `matchMedia`, `window.location`) | Shared `tests/helpers/chromeMock.ts`, `vi.stubGlobal` plus `unstubGlobals: true`. The suite passes under `--sequence.shuffle` |
+| Wall-clock assertions ("within 50 ms") that failed under coverage | Removed or moved to fake timers |
+| A copy of the dashboard's colour-count logic was tested instead of the real code | Extracted as `countGroupsByColor()` in `storage.ts` and tested there |
+| `tests/` was never type-checked; fixtures used the wrong `TabGroup` shape | `tsconfig.json` includes `tests/`; fixtures fixed |
+| The real-data evaluation ran inside `npm test` whenever a local export was present (model download, slow, writes files) | Moved to `tests/eval/`, run only with `npm run eval` |
+| Untested: the embedding worker, Intelligent Grouping apply/Undo/conflict/failure in the dashboard, restore, export/import, backups, Link Health scan messages, write-failure paths | Covered. Line coverage 82% → 90%, branches 72% → 79%; `clustering.ts` 64% → 93% from unit tests alone; the worker 0% → 100% |
 
 ### 🟡 Accessibility, polish, maintenance
 

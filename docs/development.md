@@ -1,6 +1,6 @@
 # Development, Testing & Release
 
-> Describes the `fix/audit-remediation` branch. On 2026-12-07, `npm test` passed with 49 test files and 923 tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
+> Describes the `fix/audit-remediation` branch. On 2026-12-07, `npm test` passed with 36 test files and 978 tests (plus 2 `todo`), line coverage was about 90%, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
 
 ---
 
@@ -31,7 +31,9 @@ npm install          # postinstall runs `wxt prepare` (generates .wxt/ types)
 | `npm run dev` | `wxt` | Dev build with hot reload. WXT launches a browser with the extension loaded |
 | `npm run build` | `tsc --noEmit && wxt build` | Type-check, then produce `.output/chrome-mv3/` |
 | `npm run zip` | `wxt zip` | Package `.output/twotab-<version>-chrome.zip` |
-| `npm test` | `tsc --noEmit && vitest run` | Type-check plus the full test suite |
+| `npm test` | `tsc --noEmit && vitest run` | Type-check (including `tests/`) plus the full test suite |
+| `npm run test:coverage` | `vitest run --coverage` | Test suite with a V8 coverage summary (HTML report in `coverage/`) |
+| `npm run eval` | `TWOTAB_EVAL=1 vitest run` | Real-data semantic evaluation only (see below). Never part of `npm test` |
 | `npm run typecheck` / `npm run compile` | `tsc --noEmit` | Type-check only (the two scripts are identical) |
 
 ### Loading unpacked
@@ -52,18 +54,33 @@ WXT, Vite and esbuild strip types without checking them. The project's quality r
 
 | Location | Kind |
 |---|---|
-| `src/lib/*.test.ts` | Engine unit tests: storage (including the integrity guarantees), importParsers, deduplication, domainOrganizer, linkHealth, staleTabs, theme (including the `theme-init.js` parity checks), utils, sorting and filtering |
-| `src/lib/semantic/*.test.ts` | Semantic module unit tests |
+| `src/lib/*.test.ts` | Engine unit tests: storage (including the integrity guarantees), importParsers, deduplication, domainOrganizer, linkHealth, staleTabs, theme (including the `theme-init.js` parity checks), colors, version, utils, sorting and filtering |
+| `src/lib/semantic/*.test.ts` | Semantic module unit tests (normalisation, similarity, clustering, naming, provider, reorganiser, scan cache) |
+| `src/workers/embedding.worker.test.ts` | The embedding worker's message protocol, with `@huggingface/transformers` mocked |
 | `src/hooks/*.test.ts` | `useTheme` (ripple and storage guard) and `useCommandShortcuts` |
-| `src/entrypoints/__tests__/background.test.ts` | Background worker: listeners, context menus, saves, Link Health messages |
+| `src/entrypoints/__tests__/background.test.ts` | Background worker: listeners, context menus, commands, saves, Link Health messages |
 | `src/entrypoints/__tests__/dormant.test.ts` | Dormant page sanitising and wake behaviour |
-| `src/entrypoints/{popup,tabs}/App.test.tsx` | Mounted DOM smoke and regression tests for the popup and dashboard |
+| `src/entrypoints/{popup,tabs}/App.test.tsx` | The mounted popup and dashboard, driven like a user: saves, restores, import/export, backups, Intelligent Grouping apply/undo |
 | `src/components/**/*.test.tsx` | Inspector, Tools, Help and semantic component tests |
-| `tests/e2e/semantic/**` | Semantic harness and evaluation suites (see [semantic_grouping.md](semantic_grouping.md#11-tests)) |
+| `tests/integration/semantic/` | Production `clusterTabs` and naming on synthetic corpora, plus privacy and UX guards |
+| `tests/eval/` | Real-data evaluation. Excluded from `npm test`; run with `npm run eval` |
+| `tests/helpers/` | Shared test code: `chromeMock.ts`, `vectors.ts`, `fixtures.ts` |
 
-**Mocks.** There is no shared setup file. Each test file installs its own `chrome.*` mock on `globalThis`. For example, `background.test.ts` registers a `defineBackground` stub through `vi.hoisted`, then captures each listener. The semantic harness provides a reusable in-memory `chrome.storage.local` in `tests/e2e/semantic/harness/mockStorage.ts`.
+**Shared Chrome mock.** `tests/helpers/chromeMock.ts` installs an in-memory `chrome` global with `installChromeMock({ local, session })`. It behaves like Chrome where tests depend on it:
+- Storage values are deep-cloned on every read and write, so code that mutates a fetched object without saving it is caught.
+- `set`, `remove` and `clear` fire `chrome.storage.onChanged`, so cross-context sync can be tested.
+- Write failures can be injected with `mock.local.failWritesWith = 'message'`. Callback-style calls see `chrome.runtime.lastError` only while the callback runs; promise-style calls reject.
+- `createEvent()` builds any `chrome.*` event with `emit()` for tests.
 
-**Quality rule.** Top-level containers must be mounted, and disclosure branches (dialogs, accordions, menus, sub-tools) clicked open, so that deferred JSX is actually evaluated.
+Call it in `beforeEach`. `vitest.config.ts` sets `unstubGlobals: true`, so the global (and anything else stubbed with `vi.stubGlobal`) is removed after every test.
+
+**Synthetic embeddings.** `tests/helpers/vectors.ts` generates deterministic 384-d unit vectors with controlled cosine similarity, so clustering and naming tests run without the real model.
+
+**Quality rules.**
+- Tests exercise production code and assert user-visible results or stored state, not just that a mock was called. A test must be able to fail when the behaviour breaks.
+- Top-level containers are mounted, and disclosure branches (dialogs, accordions, menus, sub-tools) are clicked open, so deferred JSX is actually evaluated.
+- No wall-clock assertions: use fake timers. No `toBeDefined()` on values that can be `null`. No assertions hidden behind `if`.
+- Tests must not depend on order. Check with `npx vitest run --sequence.shuffle`.
 
 ### Useful commands
 
@@ -71,25 +88,25 @@ WXT, Vite and esbuild strip types without checking them. The project's quality r
 npx vitest run src/lib/storage.test.ts          # one file
 npx vitest run src/components/tools             # one folder
 npx vitest --watch                              # watch mode
-npx vitest run --coverage                       # coverage (@vitest/coverage-v8 is installed)
+npm run test:coverage                           # coverage summary + coverage/index.html
+npx vitest run --sequence.shuffle               # check for order-dependent tests
 ```
 
 `vitest.config.ts` resolves the `@`/`~` aliases with `fileURLToPath(new URL('./src', import.meta.url))`.
 
 ### Real-world semantic evaluation
 
-`tests/e2e/semantic/real_world_export_eval.test.ts` runs the full pipeline on a real TwoTab export.
-
-- **Input.** Place a TwoTab JSON export at the repo root named exactly `twotab-export-2026-10-02.json`. The filename is hard-coded, and `twotab-export-*.json` is gitignored. Without the file, tests 1 and 3 are skipped.
-- **Embeddings.** They are cached in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real `Xenova/all-MiniLM-L6-v2` model in Node, which **downloads it from huggingface.co** on first use. A cold run can take minutes; the test timeout is 180 s.
-- **Output.** Results are written to `eval_results/optimized_grouping.json` and compared with `eval_results/baseline_grouping.json`. Both are gitignored.
-
-> Running `npm test` locally while the export is present **overwrites** `eval_results/optimized_grouping.json`. That file is gitignored. Set `TWOTAB_EVAL_VERBOSE=1` to print the per-tab diagnostics.
+`tests/eval/real_world_export_eval.test.ts` runs the full pipeline on a real TwoTab export. It is an evaluation, not a unit test, so `npm test` never runs it.
 
 ```bash
-npx vitest run tests/e2e/semantic/real_world_export_eval.test.ts
-npx vitest run tests/e2e/semantic/real_world_corpus_runner.test.ts   # synthetic, always runs
+npm run eval                                            # newest twotab-export-*.json in the repo root
+TWOTAB_EXPORT=path/to/export.json npm run eval          # a specific export
 ```
+
+- **Input.** `$TWOTAB_EXPORT`, or the newest `twotab-export-*.json` in the repo root (gitignored). Without one, the test is skipped.
+- **Embeddings.** They are cached in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real `Xenova/all-MiniLM-L6-v2` model in Node, which **downloads it from huggingface.co** on first use. A cold run can take minutes.
+- **Output.** Results are written to `eval_results/optimized_grouping.json` and compared with `eval_results/baseline_grouping.json`. Both are gitignored.
+- **Assertions.** The quality checks are tuned to the maintainer's own export. On another library, treat a failure as a prompt to inspect the output, not as a bug.
 
 ---
 

@@ -287,19 +287,17 @@ The unused visualisations (`SemanticConstellation`, `VectorSpectrum`, `CohesionR
 
 ## 11. Tests
 
-| Suite | Exercises production code? |
+Every semantic suite exercises production code. Clustering and naming tests use deterministic synthetic vectors from `tests/helpers/vectors.ts`, so they run without the real model.
+
+| Suite | What it covers |
 |---|---|
-| `src/lib/semantic/*.test.ts` | Yes: unit tests per module (the provider is tested with an injected engine; the worker itself is untested) |
-| `src/components/semantic/semanticComponents.test.tsx` | Yes: mounts the Consent, Progress and Preview dialogs |
-| `tests/e2e/semantic/tier1_features/*`, `tier2_boundaries/*`, `harness.test.ts` | **Mostly no.** Most test a reference implementation in `harness/oracle.ts`, an in-file mock provider, or storage helpers. Exceptions: `f28_real_world_clustering_quality.test.ts` calls production `clusterTabs` with synthetic angle vectors, and `f16_f17_f18_f19_ux_logging.test.tsx` renders the real Consent and Progress dialogs and checks the source code |
-| `tests/e2e/semantic/real_world_corpus_runner.test.ts` | Yes: production `clusterTabs` on an inline ~40-tab corpus with synthetic vectors. Asserts exact group names |
-| `tests/e2e/semantic/real_world_export_eval.test.ts` | Yes, end to end with **real** embeddings (details below) |
-
-Details of `real_world_export_eval.test.ts`:
-
-- **Input.** Reads `twotab-export-2026-10-02.json` from the repo root. The file is gitignored, and the tests are skipped when it is absent.
-- **Embeddings cache.** Caches embeddings in `.cache/real_world_embeddings_cache.json`. Missing embeddings are computed with the real model in Node, which downloads it from huggingface.co on first use.
-- **Output.** Writes `eval_results/optimized_grouping.json` and compares it with `eval_results/baseline_grouping.json`.
-- **Diagnostics.** The diagnostic case asserts prompt invariants, and prints details only with `TWOTAB_EVAL_VERBOSE=1`.
+| `src/lib/semantic/*.test.ts` | Unit tests per module, including normalisation boundaries (empty, special schemes, long paths, ports, unicode), the second-stage merge and outlier pruning, the provider's error and retry paths, reorganiser conflicts and write failures, and scan-cache expiry |
+| `src/workers/embedding.worker.test.ts` | The worker's INIT / EMBED / DISPOSE protocol, with `@huggingface/transformers` mocked |
+| `src/components/semantic/semanticComponents.test.tsx` | The Consent, Progress and Preview dialogs: rename, colour, exclude, granularity, apply payload, double-apply guard |
+| `src/entrypoints/tabs/App.test.tsx` | The dashboard flow end to end with a fake provider: consent, preview, apply, Undo, conflicts and failures |
+| `tests/integration/semantic/clustering_quality.test.ts` | Production `clusterTabs` on hand-built real-world cases: what must group, what must stay apart, and the expected names |
+| `tests/integration/semantic/corpus_runner.test.ts` | Production `clusterTabs` on an inline ~40-tab corpus. Set `TWOTAB_TEST_VERBOSE=1` to print the grouping |
+| `tests/integration/semantic/privacy_and_ux_guards.test.tsx` | The background never imports semantic code, no model file is committed, and the consent and progress copy stays honest |
+| `tests/eval/real_world_export_eval.test.ts` | Opt-in evaluation with **real** embeddings on a real export (`npm run eval`) |
 
 See [development.md](development.md#real-world-semantic-evaluation) for how to run it.

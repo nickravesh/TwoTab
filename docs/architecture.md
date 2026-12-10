@@ -104,7 +104,9 @@ src/
 │   ├── utils.ts · version.ts
 └── workers/embedding.worker.ts
 
-tests/e2e/semantic/                Semantic harness, tier1/tier2 suites, real-world evaluations
+tests/helpers/                     Shared test code: chrome mock, synthetic vectors, fixtures
+tests/integration/semantic/        Production clustering/naming on synthetic corpora, privacy guards
+tests/eval/                        Opt-in real-data evaluation (npm run eval)
 ```
 
 ---
