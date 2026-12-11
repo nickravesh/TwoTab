@@ -223,6 +223,20 @@ describe('<App /> dashboard', () => {
       expect(within(stats).getByText('Saved Tabs').previousElementSibling?.textContent).toBe('3');
       expect(within(stats).getByText('Collections').previousElementSibling?.textContent).toBe('2');
       expect(within(stats).getByText('Archived').previousElementSibling?.textContent).toBe('1');
+      // RAM saved is a rough, conservative estimate (35 MB a tab), explained in a tooltip.
+      const ram = within(stats).getByText('Est. RAM Saved');
+      expect(ram.previousElementSibling?.textContent).toBe('~105 MB');
+      expect(ram.parentElement?.getAttribute('title')).toMatch(/rough estimate/i);
+    });
+
+    it('titles each page with the same name as its sidebar item', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      const header = document.querySelector('header') as HTMLElement;
+      for (const label of ['Archive', 'Recently Closed', 'Tools', 'Settings', 'Help', 'Dashboard']) {
+        fireEvent.click(nav(label));
+        await waitFor(() => expect(within(header).getByRole('heading', { level: 2 }).textContent).toBe(label));
+      }
     });
 
     it('shows the empty state and saves the current window from it', async () => {
@@ -250,7 +264,7 @@ describe('<App /> dashboard', () => {
       expect(tabs[0].getAttribute('aria-selected')).toBe('true');
 
       fireEvent.click(tabs[1]);
-      await screen.findByText('Smart Duplicate & Mirror Cleaner');
+      await screen.findByRole('heading', { name: 'Duplicates' });
       // Alpha and Beta share a GitHub URL (one with a tracking parameter)
       screen.getByText(/Clean All 1 Duplicate/i);
     });
@@ -282,6 +296,18 @@ describe('<App /> dashboard', () => {
       fireEvent.keyDown(searchInput, { key: 'Escape', code: 'Escape' });
       expect(searchInput.value).toBe('');
       await screen.findByText('Beta Secondary Group');
+    });
+
+    it('shows "1 of 2 tabs" on a searched card and marks the matching text', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'google' } });
+
+      await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
+      const card = await groupCard('Alpha Research Group');
+      expect(card.textContent).toContain('1 of 2 tabs');
+      const marks = Array.from(card.querySelectorAll('mark')).map((m) => m.textContent);
+      expect(marks).toEqual(['Google']);
     });
 
     it('shows a no-match state with a Clear Search action', async () => {
@@ -387,7 +413,10 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(nav('Archive'));
       await groupCard('Old Archived Project');
-      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Unarchive collection'));
+      const unarchive = within(await groupCard('Alpha Research Group')).getByRole('button', { name: 'Unarchive collection' });
+      // Its icon differs from Restore's, so the two cannot be confused.
+      expect(unarchive.querySelector('svg')?.getAttribute('class')).toContain('lucide-archive-restore');
+      fireEvent.click(unarchive);
       await screen.findByText('Collection moved back to the dashboard');
       await waitFor(() => expect(screen.queryByText('Alpha Research Group')).toBeNull());
 
@@ -691,7 +720,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByText('Turn on keyboard shortcuts…'));
       await screen.findByText('Tab Workflow & Restoration Rules');
-      expect(screen.getByRole('button', { name: 'Keyboard shortcuts' }).getAttribute('aria-pressed')).toBe('false');
+      expect(screen.getByRole('switch', { name: 'Keyboard shortcuts' }).getAttribute('aria-checked')).toBe('false');
     });
 
     it('shows the bound shortcuts and links to the shortcut settings', async () => {
@@ -914,8 +943,11 @@ describe('<App /> dashboard', () => {
       await openSettings();
       screen.getByText('Tab Workflow & Restoration Rules');
 
-      fireEvent.click(screen.getByRole('button', { name: /Protected|Unprotected/i }));
+      const pinned = screen.getByRole('switch', { name: 'Protect pinned tabs' });
+      expect(pinned.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(pinned);
       await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].protectPinnedTabs).toBe(false));
+      await waitFor(() => expect(pinned.getAttribute('aria-checked')).toBe('false'));
 
       fireEvent.click(screen.getByText('Advanced Display & Interface Settings'));
       fireEvent.click(await screen.findByText('Compact Grid'));
@@ -924,6 +956,28 @@ describe('<App /> dashboard', () => {
       fireEvent.click(screen.getByText('Current Active Window'));
       await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].restoreDestination).toBe('current_window'));
       await screen.findByText('Setting updated');
+
+      // Every on/off setting is the same kind of switch.
+      fireEvent.click(screen.getByRole('switch', { name: 'OLED pure black mode' }));
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].oledBlack).toBe(true));
+      fireEvent.click(screen.getByRole('switch', { name: 'Tactile matte film grain' }));
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].enableFilmGrain).toBe(false));
+      expect(screen.queryAllByRole('button', { name: /^(On|Off|Enabled|Disabled|Protected|Unprotected)$/ })).toHaveLength(0);
+    });
+
+    it('groups the AI settings in one On-device AI section', async () => {
+      render(<App />);
+      await openSettings();
+      const section = screen.getByText('On-device AI').closest('.animate-card-cascade') as HTMLElement;
+      within(section).getByText('AI model');
+      within(section).getByRole('switch', { name: 'Search by meaning' });
+      const sort = within(section).getByRole('switch', { name: 'Offer to sort new tabs' });
+      expect(sort.getAttribute('aria-checked')).toBe('true');
+      fireEvent.click(sort);
+      await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].offerToSortNewTabs).toBe(false));
+      // The storage card no longer holds AI settings.
+      const storage = screen.getByText('System & Storage Diagnostics').closest('.animate-card-cascade') as HTMLElement;
+      expect(within(storage).queryByRole('switch')).toBeNull();
     });
 
     it('keeps keyboard shortcuts off by default and turns them on from Settings', async () => {
@@ -939,16 +993,14 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await openSettings();
 
-      const toggle = screen.getByRole('button', { name: 'Keyboard shortcuts' });
-      expect(toggle.getAttribute('aria-pressed')).toBe('false');
-      expect(toggle.textContent).toBe('Off');
-      screen.getByText('Off (Default)');
+      const toggle = screen.getByRole('switch', { name: 'Keyboard shortcuts' });
+      expect(toggle.getAttribute('aria-checked')).toBe('false');
+      screen.getByText(/Off by default/);
       expect(screen.queryByText('Change keys…')).toBeNull();
 
       fireEvent.click(toggle);
       await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].keyboardShortcutsEnabled).toBe(true));
-      await waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'));
-      expect(toggle.textContent).toBe('On');
+      await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
       await screen.findByText('Alt+Shift+S');
       screen.getByText('no key set');
 
@@ -965,7 +1017,7 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await openSettings();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+      fireEvent.click(screen.getByRole('switch', { name: 'Keyboard shortcuts' }));
 
       await screen.findByText("Keyboard shortcuts on. Choose their keys in Chrome's shortcut settings.");
       screen.getByText(/No keys chosen yet/);
@@ -997,7 +1049,7 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await openSettings();
 
-      screen.getByText('Off (Default)');
+      expect(screen.getByRole('switch', { name: 'Keyboard shortcuts' }).getAttribute('aria-checked')).toBe('false');
       expect(screen.queryByRole('note')).toBeNull();
       expect(screen.queryByText(/Chrome still reserves/)).toBeNull();
     });
@@ -1038,9 +1090,9 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await openSettings();
 
-      fireEvent.click(screen.getByRole('button', { name: /Run Storage Diagnostic/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check Storage' }));
 
-      await screen.findByText('Storage integrity 100% healthy! Zero issues found.');
+      await screen.findByText('Storage check passed: no problems found.');
       screen.getByText('✓ Storage Healthy');
     });
 
@@ -1049,9 +1101,9 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await openSettings();
 
-      fireEvent.click(screen.getByRole('button', { name: /Run Storage Diagnostic/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Check Storage' }));
 
-      expect((await screen.findByRole('alert')).textContent).toContain('Diagnostic alert: 1 issues detected');
+      expect((await screen.findByRole('alert')).textContent).toContain('Storage check found 1 problem');
       screen.getByText('Detected Issues:');
       screen.getByText(/^recentlyClosed\[0\]/);
     });
@@ -1440,7 +1492,8 @@ describe('<App /> dashboard', () => {
       // "asyncio" is in one title only; the other Python tabs match by meaning.
       fireEvent.change(searchBox(), { target: { value: 'asyncio' } });
       await waitFor(() => expect(screen.getByText('Django Python Tutorial')).toBeDefined());
-      screen.getByText('Python asyncio documentation');
+      // The matching word is marked, so the title is found as a whole link.
+      screen.getByRole('link', { name: 'Python asyncio documentation' });
       expect(screen.queryByText('Easy Pasta Recipe')).toBeNull();
       expect(ai.provider.generateEmbeddings).toHaveBeenLastCalledWith(['Title: asyncio.']);
     });
@@ -1474,7 +1527,7 @@ describe('<App /> dashboard', () => {
       const status = await screen.findByRole('status');
       await waitFor(() => expect(status.textContent).toContain('Search by meaning is unavailable: Worker crashed'));
       fireEvent.change(searchBox(), { target: { value: 'asyncio' } });
-      await screen.findByText('Python asyncio documentation');
+      await screen.findByRole('link', { name: 'Python asyncio documentation' });
       expect(screen.queryByText('Django Python Tutorial')).toBeNull();
     });
   });
@@ -1815,7 +1868,7 @@ describe('<App /> dashboard', () => {
 
       await startGrouping();
       const dialog = await screen.findByRole('dialog');
-      await within(dialog).findByText('Analyzing Tab Semantics...');
+      await within(dialog).findByText('Reading Your Tabs...');
       // The modal hides the page from the accessibility tree, hence `hidden: true`
       const groupButton = screen.getByRole('button', { name: /Group Intelligently/, hidden: true }) as HTMLButtonElement;
       expect(groupButton.disabled).toBe(true);

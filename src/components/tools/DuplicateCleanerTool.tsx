@@ -269,10 +269,10 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
               </div>
               <div className="space-y-0.5">
                 <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
-                  Smart Duplicate & Mirror Cleaner
+                  Duplicates
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  4-tier URL normalizer and intelligent tab cleaner. Review and remove redundant links across your collections while keeping originals safe.
+                  Finds tabs you saved more than once, even when their addresses differ slightly. Review the copies and remove the extras; one copy is always kept.
                 </p>
               </div>
             </div>

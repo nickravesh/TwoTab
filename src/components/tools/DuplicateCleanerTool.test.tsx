@@ -84,7 +84,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
   it('computes metrics and renders overview cards with redundant tabs', () => {
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} />);
 
-    expect(screen.getByText('Smart Duplicate & Mirror Cleaner')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Duplicates' })).toBeTruthy();
     expect(screen.getByText('Redundant Tabs')).toBeTruthy();
     expect(screen.getByText('Duplicated Pages')).toBeTruthy();
     expect(screen.getByText('Collections Affected')).toBeTruthy();

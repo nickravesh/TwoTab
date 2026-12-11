@@ -91,13 +91,13 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
   const getStageTitle = () => {
     switch (stage) {
       case 'downloading':
-        return 'Downloading Local AI Model...';
+        return 'Downloading the AI Model...';
       case 'loading':
-        return 'Initializing ONNX WebAssembly Runtime...';
+        return 'Starting the AI Model...';
       case 'embedding':
-        return 'Analyzing Tab Semantics...';
+        return 'Reading Your Tabs...';
       case 'clustering':
-        return 'Discovering Related Tab Groups...';
+        return 'Finding Related Tabs...';
       case 'error':
         return 'Analysis Failed';
       default:
@@ -115,32 +115,32 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
           if (isModel && downloadProgress.loaded && downloadProgress.total) {
             const mbLoaded = (downloadProgress.loaded / (1024 * 1024)).toFixed(1);
             const mbTotal = (downloadProgress.total / (1024 * 1024)).toFixed(1);
-            return `Downloading model weights (${mbLoaded} MB / ${mbTotal} MB — ${pct}%)`;
+            return `Downloading the model (${mbLoaded} MB of ${mbTotal} MB, ${pct}%)`;
           }
           if (file) {
-            return `Acquiring ${file} (${pct}%)...`;
+            return `Downloading ${file} (${pct}%)...`;
           }
-          return `Downloading model weights (${pct}%)`;
+          return `Downloading the model (${pct}%)`;
         }
         if (file) {
-          return `Acquiring ${file} into local cache...`;
+          return `Downloading ${file}...`;
         }
-        return `Acquiring the Xenova/all-MiniLM-L6-v2 model (${MODEL_DOWNLOAD_SIZE_LABEL}) into browser cache...`;
+        return `Downloading the AI model (${MODEL_DOWNLOAD_SIZE_LABEL}). This happens only once.`;
       }
       case 'loading':
-        return 'Compiling single-threaded WebAssembly execution pipeline...';
+        return 'Getting the model ready on your device...';
       case 'embedding': {
         if (downloadProgress?.loaded && downloadProgress?.total) {
-          return `Generating vector embeddings (${downloadProgress.loaded} of ${downloadProgress.total} tabs)...`;
+          return `Reading tab ${downloadProgress.loaded} of ${downloadProgress.total}...`;
         }
-        return 'Generating normalized 384-dimensional vector embeddings for tab titles and domains...';
+        return 'Reading your tab titles and sites...';
       }
       case 'clustering':
         return percent !== null
           ? `Grouping related tabs into topics (${Math.round(percent)}%)...`
           : 'Grouping related tabs into topics...';
       case 'error':
-        return error || 'An unexpected error occurred during semantic analysis.';
+        return error || 'Something went wrong while reading your tabs.';
       default:
         return 'Please wait while TwoTab processes your tabs.';
     }

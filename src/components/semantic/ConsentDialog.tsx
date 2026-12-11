@@ -36,7 +36,7 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
   onOpenChange,
   onConfirm,
   title = 'Enable Intelligent Tab Grouping',
-  description = 'TwoTab organizes your tabs semantically using an on-device embedding model. To enable this feature, a one-time download is required.',
+  description = 'TwoTab groups your tabs by topic with a small AI model that runs on your device. To turn this on, the model needs a one-time download.',
 }) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

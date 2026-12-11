@@ -80,7 +80,7 @@ The sidebar has two sections:
 
 It has two states:
 
-- **Expanded:** shows Workspace Stats (saved tabs, estimated RAM saved at 95 MB per tab, collections on the dashboard and in the Archive) and a GitHub card with the version.
+- **Expanded:** shows Workspace Stats (saved tabs, a rough RAM-saved estimate at 35 MB per tab, explained in its tooltip, collections on the dashboard and in the Archive) and a GitHub card with the version.
 - **Collapsed:** an icon rail.
 
 Toggle it with **⌘/Ctrl+B** or **⌘/Ctrl+\\**.
@@ -89,7 +89,7 @@ In windows narrower than 900 px the sidebar starts collapsed, so the cards keep 
 
 ### Header
 
-From left to right, the header holds:
+The page title is the name of the sidebar item you chose (Dashboard, Archive, Recently Closed, Tools, Settings or Help). From left to right, the header holds:
 
 - search (⌘/Ctrl+K);
 - the color-tag filter;
@@ -120,7 +120,7 @@ When the header is narrower than 900 px, Color, Sort, **Restore All** and **Grou
 
 - **Delete** (with confirmation)
 - **Copy URLs**
-- **Archive** / **Unarchive**
+- **Archive** / **Unarchive** (Unarchive has its own icon, so it is not mistaken for Restore)
 - **Inspect**
 - **Restore**
 
@@ -128,7 +128,7 @@ To open the Inspector, click the title area, double-click the card, or press the
 
 ### During a search
 
-While you search, a card shows only the tabs that match. **Inspect, Restore and Copy still act on the whole collection.**
+While you search, a card shows only the tabs that match, its count reads like "1 of 3 tabs", and the matching text is highlighted in tab titles and collection names. **Inspect, Restore and Copy still act on the whole collection.**
 
 ### Restoring
 
@@ -137,7 +137,7 @@ Restores follow **Settings → Tab Workflow & Restoration Rules**:
 - **Destination:** a new window (default) or the current window.
 - **After restoring:** keep the collection (default) or remove it. Remove also works for archived collections.
 - **Dormant Tab Restoration:**
-  - **Large Groups Only** (the default): restores with more than 10 tabs (configurable to 5, 10, 15 or 20) open as dormant placeholders, which load their page as soon as you switch to them, click them or type.
+  - **Large Collections Only** (the default): restores with more than 10 tabs (configurable to 5, 10, 15 or 20) open as dormant placeholders, which load their page as soon as you switch to them, click them or type.
   - **Always.**
   - **Never.**
 - **Restore All** in the header asks for confirmation first.
@@ -228,6 +228,8 @@ The list is capped by **Recently Closed Retention Limit** (default 50).
 
 ## 9. Settings
 
+Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, Film Grain, Search by meaning, Offer to sort new tabs) is the same switch, announced to screen readers as on or off.
+
 1. **Appearance & Curated Themes**
    - System, plus 9 palettes.
    - **Advanced Display:** Card Density, Ambient Glow, Favicon Style, UI Scale, OLED True Black, Film Grain.
@@ -242,11 +244,14 @@ The list is capped by **Recently Closed Retention Limit** (default 50).
    - **Export:** JSON, Markdown, OneTab TXT, HTML Bookmarks or CSV. Download a file, or copy to the clipboard.
    - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library. **Replace All** asks for confirmation and takes a snapshot first.
    - **Automated Rolling Backups:** a snapshot every 6 hours and before every bulk change; the 10 most recent are kept. **Backup Now**; **Restore** asks for confirmation.
-4. **System & Storage Diagnostics**
-   - Storage health check.
-   - **On-Device AI Model** status, with **Remove Model**.
+4. **On-device AI**
+   - **AI model** status, with **Remove Model**.
+   - **Search by meaning** (the same setting as the sparkles button in the search box; turning it on asks before the model is downloaded).
+   - **Offer to sort new tabs** (on by default).
+5. **System & Storage Diagnostics**
+   - Where the library is stored and how much space it uses, and a storage check (**Check Storage**).
    - "Inspect Link Health".
-5. **Danger Zone**
+6. **Danger Zone**
    - **Clear All Saved Data** removes all collections (dashboard and Archive), Recently Closed, and the cached Link Health and AI results.
    - Preferences and theme are kept.
    - A snapshot is saved first, so you can restore it from Rolling Backups.
@@ -259,7 +264,7 @@ Every mutating action reads fresh data and takes a snapshot first. Removing a si
 
 | Tool | Summary |
 |---|---|
-| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive collection), **Purge**, and a Wayback lookup. **Re-scan All** keeps the current results until each link is rechecked |
+| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive collection), **Purge**, and a Wayback lookup. Before the first scan, **Scan Library** is the only scan button; **Re-scan All** appears once there are results and keeps them until each link is rechecked |
 | **Duplicates** | Exact, cleaned-URL and same-title matches; keep first / most recent / largest-collection copy. **Clean** acts on what is shown; same-title matches are cleaned only on request. Merge overlapping collections (in either direction) |
 | **Domain Sorter** | Groups tabs by website (hosting platforms such as github.io are kept separate). Consolidate (move or copy) and delete. **Auto-Organize** rebuilds the active library by website (names and colors are replaced, ages are kept) |
 | **Stale Tabs** | Collections older than 30 / 90 / 180 / 365 days: archive, bundle the selected small ones into an Archive collection, delete, or export as Markdown |
@@ -308,7 +313,7 @@ Once the model is on your device, the dashboard notices windows you saved since 
 
 - **Sort new tabs** shows each suggested move, grouped by destination, with where the tab is now. Untick any you want to keep where they are; tabs that fit nowhere stay.
 - **Move** takes a snapshot first, and a toast offers **Undo**.
-- **Not now** hides the offer until you save again. Turn it off in Settings → **Offer to sort new tabs**.
+- **Not now** hides the offer until you save again. Turn it off in Settings → On-device AI → **Offer to sort new tabs**.
 
 The model is never downloaded for this: the offer only appears after you have used another AI feature.
 

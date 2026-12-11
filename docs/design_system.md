@@ -215,6 +215,8 @@ shadcn configuration (`components.json`):
 
 `cn()` is `twMerge(clsx(...))`.
 
+- `switch.tsx` has shadcn's Switch API and look (`checked`, `onCheckedChange`, `data-state`) on a native `<button role="switch">`, so no Radix package is needed. Every on/off setting uses it; give each one an `aria-label` and point `aria-describedby` at its description.
+
 | Primitive | Customisation |
 |---|---|
 | `button.tsx` | Standard variants (`default`, `destructive`, `outline`, `secondary`, `ghost`, `link`) and sizes (`default`, `sm`, `lg`, `icon`), **plus** a `group` cva variant: `splitLeft` / `splitRight`, used for the Save split buttons |

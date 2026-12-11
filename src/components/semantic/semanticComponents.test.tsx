@@ -72,7 +72,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText('Downloading Local AI Model...')).toBeDefined();
+      expect(screen.getByText('Downloading the AI Model...')).toBeDefined();
       expect(screen.getByText(/46%/)).toBeDefined();
     });
 
@@ -89,7 +89,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText(/Acquiring tokenizer\.json into local cache\.\.\./i)).toBeDefined();
+      expect(screen.getByText(/Downloading tokenizer\.json\.\.\./i)).toBeDefined();
     });
 
     it('triggers onCancel when Cancel button is clicked during downloading', () => {
@@ -120,7 +120,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText('Initializing ONNX WebAssembly Runtime...')).toBeDefined();
+      expect(screen.getByText('Starting the AI Model...')).toBeDefined();
 
       rerender(
         <ProgressDialog
@@ -132,7 +132,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText('Analyzing Tab Semantics...')).toBeDefined();
+      expect(screen.getByText('Reading Your Tabs...')).toBeDefined();
     });
 
     it('renders the clustering stage with its own title, description and a Cancel action', () => {
@@ -147,7 +147,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText('Discovering Related Tab Groups...')).toBeDefined();
+      expect(screen.getByText('Finding Related Tabs...')).toBeDefined();
       expect(screen.getByText('Grouping related tabs into topics...')).toBeDefined();
       expect(screen.getByText(/Running on this device/i)).toBeDefined();
       expect(screen.queryByText('Analysis Failed')).toBeNull();

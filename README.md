@@ -31,7 +31,7 @@ TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 1
 ### ⚡ Capture & Dormant Restoration
 - **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, global keyboard shortcuts (**off by default**, with keys you choose; no key is reserved until then), or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
 - Only the tabs that were saved are closed. **Protect Pinned Tabs** (on by default) keeps pinned tabs open, and internal pages are left alone.
-- **Dormant restores:** groups with more than 10 tabs (configurable) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
+- **Dormant restores:** collections with more than 10 tabs (configurable) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
 
 ### 🗂️ Dashboard & Inspector Workspace
 - Collapsible sidebar with a compact icon rail.

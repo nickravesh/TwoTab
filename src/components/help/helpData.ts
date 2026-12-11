@@ -74,7 +74,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
   {
     id: 'getting-started',
     label: 'Getting Started',
-    shortDescription: '1-click stashing, window capture modes, and quick restoration',
+    shortDescription: 'Save tabs and windows in one click, and restore them later',
     iconName: 'Zap',
   },
   {
@@ -232,7 +232,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     badge: 'Local AI',
     summary: 'Group related tabs from the collections you choose by topic, with an AI model that runs on your device.',
     whatItDoes: 'Groups related tabs together by meaning (titles, sites and paths), even across different websites.',
-    howItWorks: 'TwoTab computes an embedding for each tab with the Xenova/all-MiniLM-L6-v2 model in a Web Worker, then finds broad topics (at least 3 tabs each) in a second worker, so the page stays responsive. The model (~23 MB) is downloaded once from huggingface.co after you agree; your tab titles and URLs are never sent anywhere.',
+    howItWorks: 'A small AI model reads each tab\'s title and address on your device and works out what it is about. Tabs on the same topic (at least 3 per topic) are put together. This runs in the background, so the page stays responsive. The model (~23 MB) is downloaded once from huggingface.co after you agree; your tab titles and URLs are never sent anywhere.',
     whatToExpect: 'A preview of the proposed groups. Each group has a checkbox: untick the ones you do not want, and rename, recolor or adjust the rest. "Needs a look" lists tabs that might belong to a group, each with "Add to" that group. Nothing changes until you click Apply. Applying adds the groups you kept; every other tab stays in the collection it was in, and every new group keeps the date of the collections its tabs came from. Collections you did not choose, and the Archive, are not touched. Large selections can take several minutes: progress and an estimate of the time left are shown, and you can cancel at any time.',
     steps: [
       'Click "Group Intelligently" in the dashboard toolbar.',
@@ -261,7 +261,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Review the moves and untick any you do not want.',
       'Click "Move", or "Not now" to hide the offer until you save again.',
     ],
-    proTip: 'A snapshot is saved before moving, and the confirmation toast offers "Undo". Turn the offer off in Settings → "Offer to sort new tabs".',
+    proTip: 'A snapshot is saved before moving, and the confirmation toast offers "Undo". Turn the offer off in Settings → On-device AI → "Offer to sort new tabs".',
     actionLabel: 'Go to Dashboard',
     actionTarget: 'dashboard',
     keywords: ['ai', 'sort', 'sort new tabs', 'new tabs', 'suggest', 'move', 'named collections', 'not now'],
@@ -311,14 +311,14 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     id: 'link-health-inspector',
     category: 'power-tools',
-    title: 'Link Health & Dead Link Inspector',
+    title: 'Link Health',
     badge: 'Power Tool',
     summary: 'Checks the links in your active collections for dead pages (404/410), redirects, sign-in walls and unreachable sites.',
     whatItDoes: 'Finds broken links before you need them and helps you update or remove them.',
-    howItWorks: 'Click "Scan Library". The background worker sends HEAD requests to each saved address (falling back to GET when a site does not answer HEAD), at most 2 at a time per site. Results are Healthy, Redirected, Protected (sign-in required or rate limited), Broken (404/410) or Unreachable. This is the one feature that contacts the saved websites.',
+    howItWorks: 'Click "Scan Library". TwoTab asks each saved website whether the page still exists, at most 2 requests at a time per site. Results are Healthy, Redirected, Protected (sign-in required or rate limited), Broken (404/410) or Unreachable. This is the one feature that contacts the saved websites.',
     whatToExpect: 'Live progress and a filterable list of results. Results are cached for 7 days (timeouts and rate limits for 6 hours). Scanning pauses automatically while you are offline.',
     steps: [
-      'Open Tools → Link Health and click "Scan Library". "Re-scan All" checks every link again; current results stay visible until each link is rechecked.',
+      'Open Tools → Link Health and click "Scan Library". After a scan, "Re-scan All" checks every link again; current results stay visible until each link is rechecked.',
       '"Update N Redirects": replaces outdated addresses with their new destination.',
       '"Wayback": opens the Internet Archive for a broken link.',
       '"Quarantine N Dead": moves broken links into a "Broken Links Archive" collection in your Archive.',
@@ -332,7 +332,7 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     id: 'duplicate-cleaner',
     category: 'power-tools',
-    title: 'Smart Duplicate & Mirror Cleaner',
+    title: 'Duplicates',
     badge: 'Power Tool',
     summary: 'Finds tabs you saved more than once, including copies that differ only by tracking parameters, and collections that overlap.',
     whatItDoes: 'Removes redundant copies while keeping the one you prefer.',
@@ -353,7 +353,7 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     id: 'domain-sorter',
     category: 'power-tools',
-    title: 'Domain Sorter & Library Organizer',
+    title: 'Domain Sorter',
     badge: 'Power Tool',
     summary: 'Shows which websites your tabs come from and gathers a site\'s tabs into one collection.',
     whatItDoes: 'Solves the "scattered tabs" problem, where pages from one site are spread across many collections.',
@@ -548,7 +548,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
     action: 'Focus Search',
     macKey: '⌘K',
     winKey: 'Ctrl+K',
-    description: 'Focuses the search box on the Dashboard, Archive and Recently Closed views (searches titles, addresses and collection names).',
+    description: 'Focuses the search box on the Dashboard, Archive and Recently Closed views (searches titles, addresses and collection names). Cards then show counts like "1 of 3 tabs" and highlight the matching text.',
   },
   {
     id: 'dismiss-modal',
@@ -563,7 +563,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
   {
     id: 'inspect-card',
     category: 'Inspector & Modals',
-    action: 'Open Inspector Workspace',
+    action: 'Open Collection Inspector',
     macKey: 'Click title / Double-click card',
     winKey: 'Click title / Double-click card',
     description: 'Opens the full collection in the Collection Inspector.',
@@ -677,7 +677,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     id: 'faq-ai-privacy',
     category: 'privacy-backups',
     question: 'How does Intelligent Tab Grouping protect my privacy?',
-    answer: 'The AI model runs locally inside your browser, in a Web Worker, for grouping, sorting new tabs and search by meaning. Your tab titles, URLs and searches are never sent to any server. The only network request is the one-time download of the model files from huggingface.co. The analysis of each tab is kept on this device so it is done only once; Clear All Data and Remove Model delete it.',
+    answer: 'The AI model runs inside your browser, on your device, for grouping, sorting new tabs and search by meaning. Your tab titles, URLs and searches are never sent to any server. The only network request is the one-time download of the model files from huggingface.co. The analysis of each tab is kept on this device so it is done only once; Clear All Data and Remove Model delete it.',
     keywords: ['ai', 'privacy', 'local', 'server', 'offline', 'telemetry', 'embeddings', 'stored analysis'],
   },
   {
@@ -688,7 +688,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     steps: [
       'The model files are kept in your browser cache.',
       'Later runs start from the cache without downloading again.',
-      'Remove the model any time in Settings → System & Storage Diagnostics → Remove Model.',
+      'Remove the model any time in Settings → On-device AI → Remove Model.',
     ],
     keywords: ['ai', 'download', 'model size', '23mb', 'offline', 'cache', 'weights', 'remove'],
   },
@@ -811,7 +811,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     id: 'faq-sync-across-devices',
     category: 'privacy-backups',
     question: 'Does TwoTab sync across my computers or devices?',
-    answer: 'No. TwoTab stores data locally (chrome.storage.local) for unlimited capacity and privacy. To move your library, export it as JSON from Settings and import the file on the other computer.',
+    answer: 'No. TwoTab keeps your data in this browser, on this computer, with no size limit. To move your library, export it as JSON from Settings and import the file on the other computer.',
     keywords: ['sync', 'cloud', 'multiple computers', 'devices', 'export import', 'local storage'],
   },
   {

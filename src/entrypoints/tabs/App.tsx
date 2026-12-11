@@ -53,6 +53,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -80,6 +81,7 @@ import {
   Search,
   Trash2,
   Archive,
+  ArchiveRestore,
   LayoutDashboard,
   Settings,
   HelpCircle,
@@ -326,6 +328,10 @@ interface VirtualizedCardGridProps {
   handleCopyGroupUrls: (group: TabGroup) => void;
   setDeleteConfirm: (state: DeleteConfirmState | null) => void;
   handleRemoveTab: (groupId: number, tab: Tab) => void;
+  /** Number of tabs in the stored collection (a searched card shows fewer). */
+  fullTabCount: (groupId: number) => number;
+  /** The search text, marked in tab titles and collection names. */
+  searchHighlight?: string;
   cardDensity?: 'comfortable' | 'compact' | 'list';
   faviconStyle?: 'color' | 'monochrome' | 'hidden';
   search?: string;
@@ -338,6 +344,40 @@ interface VirtualizedCardGridProps {
 }
 
 // Smooth Horizontal Auto-Scroll Marquee Component for Long Titles
+/** Memory one open tab is assumed to use, for the rough "RAM saved" figure. */
+const ESTIMATED_MB_PER_TAB = 35;
+const RAM_ESTIMATE_NOTE = `A rough estimate: about ${ESTIMATED_MB_PER_TAB} MB for each saved tab you no longer keep open. Real savings depend on the sites.`;
+
+/** Wraps each case-insensitive occurrence of `query` in a <mark>. */
+function HighlightedText({ text, query }: { text: string; query?: string }) {
+  const q = query?.trim().toLowerCase();
+  if (!q || q.length < 1) return <>{text}</>;
+  const lower = text.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let from = 0;
+  let at = lower.indexOf(q);
+  while (at !== -1) {
+    if (at > from) parts.push(text.slice(from, at));
+    parts.push(
+      <mark key={at} className="bg-primary/25 text-foreground rounded-[2px]">
+        {text.slice(at, at + q.length)}
+      </mark>
+    );
+    from = at + q.length;
+    at = lower.indexOf(q, from);
+  }
+  if (parts.length === 0) return <>{text}</>;
+  if (from < text.length) parts.push(text.slice(from));
+  return <>{parts}</>;
+}
+
+/** "3 tabs", or "1 of 3 tabs" while a search shows only some of them. */
+function tabCountLabel(shown: number, total: number): string {
+  const all = Math.max(shown, total);
+  const noun = all === 1 ? 'tab' : 'tabs';
+  return shown < all ? `${shown} of ${all} ${noun}` : `${all} ${noun}`;
+}
+
 function MarqueeText({
   text,
   className = '',
@@ -350,6 +390,7 @@ function MarqueeText({
   target,
   rel,
   linkClassName = '',
+  highlight,
 }: {
   text: string;
   className?: string;
@@ -362,6 +403,8 @@ function MarqueeText({
   target?: string;
   rel?: string;
   linkClassName?: string;
+  /** Search text to mark inside `text`. */
+  highlight?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
@@ -410,7 +453,7 @@ function MarqueeText({
       style={{ transform, transition }}
     >
       <span ref={textRef} className="inline-block whitespace-nowrap">
-        {text}
+        <HighlightedText text={text} query={highlight} />
       </span>
     </span>
   );
@@ -462,6 +505,8 @@ function ListCardItem({
   faviconStyle,
   setDeleteConfirm,
   handleRemoveTab,
+  fullTabCount,
+  searchHighlight,
   handleCopyGroupUrls,
   activeTab,
   handleArchiveGroup,
@@ -480,6 +525,10 @@ function ListCardItem({
   faviconStyle: 'color' | 'monochrome' | 'hidden';
   setDeleteConfirm: (state: DeleteConfirmState | null) => void;
   handleRemoveTab: (groupId: number, tab: Tab) => void;
+  /** Number of tabs in the stored collection (a searched card shows fewer). */
+  fullTabCount: (groupId: number) => number;
+  /** The search text, marked in tab titles and collection names. */
+  searchHighlight?: string;
   handleCopyGroupUrls: (group: TabGroup) => void;
   activeTab: string;
   handleArchiveGroup: (id: number) => void;
@@ -547,6 +596,7 @@ function ListCardItem({
             >
               <MarqueeText
                 text={group.name || 'Saved Collection'}
+                highlight={searchHighlight}
                 delayMs={1000}
                 isParentHovered={isCardHovered}
                 speedPxPerSec={40}
@@ -567,7 +617,7 @@ function ListCardItem({
             </div>
           )}
           <Badge variant="outline" className="text-[11px] font-medium border-border/40 dark:border-border/60 bg-card/80 dark:bg-muted/60 text-muted-foreground shrink-0 whitespace-nowrap shadow-2xs">
-            {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} • {getRelativeTime(group.date)}
+            {tabCountLabel(group.tabs.length, fullTabCount(group.id))} • {getRelativeTime(group.date)}
           </Badge>
         </div>
         <div className="flex items-center gap-1 shrink-0 justify-end" onClick={e => e.stopPropagation()}>
@@ -605,9 +655,9 @@ function ListCardItem({
               size="sm" 
               className="btn-spring h-7 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted rounded-md" 
               onClick={() => handleUnarchiveGroup(group.id)}
-              title="Unarchive"
+              title="Unarchive: move back to the dashboard"
             >
-              <RotateCcw className="h-3.5 w-3.5 mr-1" /> Unarchive
+              <ArchiveRestore className="h-3.5 w-3.5 mr-1" /> Unarchive
             </Button>
           )}
           {handleInspectGroup && (
@@ -660,6 +710,7 @@ function ListCardItem({
                 )}
                 <MarqueeText
                   text={tab.title || tab.url}
+                  highlight={searchHighlight}
                   delayMs={2000}
                   speedPxPerSec={45}
                   asLink
@@ -703,6 +754,8 @@ function GridCardItem({
   faviconStyle,
   setDeleteConfirm,
   handleRemoveTab,
+  fullTabCount,
+  searchHighlight,
   handleCopyGroupUrls,
   activeTab,
   handleArchiveGroup,
@@ -723,6 +776,10 @@ function GridCardItem({
   faviconStyle: 'color' | 'monochrome' | 'hidden';
   setDeleteConfirm: (state: DeleteConfirmState | null) => void;
   handleRemoveTab: (groupId: number, tab: Tab) => void;
+  /** Number of tabs in the stored collection (a searched card shows fewer). */
+  fullTabCount: (groupId: number) => number;
+  /** The search text, marked in tab titles and collection names. */
+  searchHighlight?: string;
   handleCopyGroupUrls: (group: TabGroup) => void;
   activeTab: string;
   handleArchiveGroup: (id: number) => void;
@@ -794,6 +851,7 @@ function GridCardItem({
               )}
               <MarqueeText
                 text={group.name || 'Saved Collection'}
+                highlight={searchHighlight}
                 delayMs={1000}
                 isParentHovered={isCardHovered}
                 speedPxPerSec={40}
@@ -814,7 +872,7 @@ function GridCardItem({
             </div>
           )}
           <span className="shrink-0 text-xs bg-card/80 dark:bg-muted/60 text-muted-foreground border border-border/40 dark:border-border/60 px-2 py-0.5 rounded-full font-normal whitespace-nowrap shadow-2xs">
-            {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} • {getRelativeTime(group.date)}
+            {tabCountLabel(group.tabs.length, fullTabCount(group.id))} • {getRelativeTime(group.date)}
           </span>
         </div>
       </CardHeader>
@@ -846,6 +904,7 @@ function GridCardItem({
                 )}
                 <MarqueeText
                   text={tab.title || tab.url}
+                  highlight={searchHighlight}
                   delayMs={2000}
                   speedPxPerSec={45}
                   asLink
@@ -908,9 +967,10 @@ function GridCardItem({
               size="icon" 
               className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors" 
               onClick={() => handleUnarchiveGroup(group.id)}
-              title="Unarchive collection"
+              title="Unarchive: move back to the dashboard"
+              aria-label="Unarchive collection"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
+              <ArchiveRestore className="h-3.5 w-3.5" />
             </Button>
           )}
         </div>
@@ -961,6 +1021,8 @@ function VirtualizedCardGrid({
   handleCopyGroupUrls,
   setDeleteConfirm,
   handleRemoveTab,
+  fullTabCount,
+  searchHighlight,
   cardDensity = 'comfortable',
   faviconStyle = 'color',
   search = '',
@@ -1086,6 +1148,8 @@ function VirtualizedCardGrid({
               faviconStyle={faviconStyle}
               setDeleteConfirm={setDeleteConfirm}
               handleRemoveTab={handleRemoveTab}
+              fullTabCount={fullTabCount}
+              searchHighlight={searchHighlight}
               handleCopyGroupUrls={handleCopyGroupUrls}
               activeTab={activeTab}
               handleArchiveGroup={handleArchiveGroup}
@@ -1164,6 +1228,8 @@ function VirtualizedCardGrid({
                       faviconStyle={faviconStyle}
                       setDeleteConfirm={setDeleteConfirm}
                       handleRemoveTab={handleRemoveTab}
+                      fullTabCount={fullTabCount}
+                      searchHighlight={searchHighlight}
                       handleCopyGroupUrls={handleCopyGroupUrls}
                       activeTab={activeTab}
                       handleArchiveGroup={handleArchiveGroup}
@@ -1257,6 +1323,7 @@ function AppContent() {
       allDashboardGroups.find((g) => g.id === id) ?? archivedGroups.find((g) => g.id === id),
     [allDashboardGroups, archivedGroups]
   );
+  const fullTabCount = useCallback((id: number) => findStoredGroup(id)?.tabs.length ?? 0, [findStoredGroup]);
   const [userPreferences, setUserPreferencesState] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const shortcutsEnabled = !!userPreferences.keyboardShortcutsEnabled;
   // Keys Chrome has bound to the save commands, whether or not the setting is
@@ -1964,9 +2031,9 @@ function AppContent() {
       const result = await runHealthCheck();
       setHealthStatus(result);
       if (result.valid) {
-        showMessage('Storage integrity 100% healthy! Zero issues found.');
+        showMessage('Storage check passed: no problems found.');
       } else {
-        showMessage(`Diagnostic alert: ${result.errors.length} issues detected`, 'error');
+        showMessage(`Storage check found ${result.errors.length} ${result.errors.length === 1 ? 'problem' : 'problems'}`, 'error');
       }
     } catch (e) {
       console.error('Error running health check:', e);
@@ -2561,11 +2628,13 @@ function AppContent() {
     return allDashboardGroups.reduce((acc, g) => acc + (g.tabs?.length || 0), 0);
   }, [allDashboardGroups]);
 
+  // A rough, conservative figure: an open tab often uses 35 MB or more, so
+  // each saved tab is counted at 35 MB (the same figure Duplicates uses).
   const estRamSaved = useMemo(() => {
     if (totalSavedTabs === 0) return '0 MB';
-    const mb = totalSavedTabs * 95;
-    if (mb < 1000) return `${mb} MB`;
-    return `${(mb / 1024).toFixed(1)} GB`;
+    const mb = totalSavedTabs * ESTIMATED_MB_PER_TAB;
+    if (mb < 1000) return `~${mb} MB`;
+    return `~${(mb / 1024).toFixed(1)} GB`;
   }, [totalSavedTabs]);
 
   const navItems = [
@@ -2605,21 +2674,21 @@ function AppContent() {
         };
       case 'tools':
         return {
-          title: 'Power Tools & Optimization',
+          title: 'Tools',
           icon: Wrench,
           badge: null,
           badgeVariant: 'outline' as const,
         };
       case 'settings':
         return {
-          title: 'Preferences & Diagnostics',
+          title: 'Settings',
           icon: Settings,
           badge: null,
           badgeVariant: 'outline' as const,
         };
       case 'help':
         return {
-          title: 'Help & Shortcuts Guide',
+          title: 'Help',
           icon: HelpCircle,
           badge: null,
           badgeVariant: 'outline' as const,
@@ -3006,7 +3075,7 @@ function AppContent() {
               {/* Collapsed Mini Workspace Stats Badge */}
               <div 
                 className="w-10 h-10 rounded-lg border border-border/70 bg-muted/30 dark:bg-muted/20 flex flex-col items-center justify-center cursor-default text-muted-foreground shadow-2xs hover:border-primary/40 transition-colors"
-                title={`Workspace Stats: ${totalSavedTabs} saved tabs, ${estRamSaved} RAM saved, ${allDashboardGroups.length} collections, ${archivedGroups.length} archived`}
+                title={`Workspace Stats: ${totalSavedTabs} saved tabs, ${estRamSaved} RAM saved (rough estimate), ${allDashboardGroups.length} collections, ${archivedGroups.length} archived`}
                 aria-label={`Workspace Stats: ${totalSavedTabs} saved tabs`}
               >
                 <span className="text-[11px] font-bold text-foreground leading-none">{totalSavedTabs}</span>
@@ -3049,7 +3118,7 @@ function AppContent() {
                   </div>
 
                   {/* Stat 2: RAM Saved */}
-                  <div className="bg-card/90 dark:bg-card/60 border border-border/70 rounded-lg p-2 flex flex-col shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+                  <div title={RAM_ESTIMATE_NOTE} className="bg-card/90 dark:bg-card/60 border border-border/70 rounded-lg p-2 flex flex-col shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-foreground">{estRamSaved}</span>
                       <Zap className="w-3 h-3 text-warning/90 dark:text-warning" />
@@ -3415,7 +3484,7 @@ function AppContent() {
                       </div>
                       <div className="flex flex-col min-w-0 text-left">
                         <span className="truncate font-medium text-foreground group-hover/theme:text-primary transition-colors">{palette.name}</span>
-                        <span className="text-[10px] text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal truncate">{palette.description}</span>
+                        <span className="text-[10px] text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal leading-snug whitespace-normal">{palette.description}</span>
                       </div>
                     </div>
                     {themeMode === palette.id && <span className="text-xs text-primary shrink-0 ml-1">✓</span>}
@@ -3446,7 +3515,7 @@ function AppContent() {
                       </div>
                       <div className="flex flex-col min-w-0 text-left">
                         <span className="truncate font-medium text-foreground group-hover/theme:text-primary transition-colors">{palette.name}</span>
-                        <span className="text-[10px] text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal truncate">{palette.description}</span>
+                        <span className="text-[10px] text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal leading-snug whitespace-normal">{palette.description}</span>
                       </div>
                     </div>
                     {themeMode === palette.id && <span className="text-xs text-primary shrink-0 ml-1">✓</span>}
@@ -3559,6 +3628,8 @@ function AppContent() {
             handleCopyGroupUrls={handleCopyGroupUrls}
             setDeleteConfirm={setDeleteConfirm}
             handleRemoveTab={handleRemoveTab}
+            fullTabCount={fullTabCount}
+            searchHighlight={deferredSearch}
             cardDensity={userPreferences.cardDensity}
             faviconStyle={userPreferences.faviconStyle}
             search={search}
@@ -3743,7 +3814,7 @@ function AppContent() {
                               <span className="text-xs font-semibold text-foreground truncate">{palette.name}</span>
                               {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                             </div>
-                            <span className="text-[10px] text-muted-foreground font-normal truncate">{palette.description}</span>
+                            <span className="text-[10px] text-muted-foreground font-normal leading-snug whitespace-normal">{palette.description}</span>
                           </div>
                         </button>
                       );
@@ -3821,7 +3892,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground truncate">{item.desc}</div>
+                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -3865,7 +3936,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground truncate">{item.desc}</div>
+                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -3909,7 +3980,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground truncate">{item.desc}</div>
+                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -3953,7 +4024,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground truncate">{item.desc}</div>
+                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -3971,28 +4042,18 @@ function AppContent() {
                               <div>
                                 <div className="text-sm font-semibold text-foreground flex items-center gap-2">
                                   OLED Pure Black Mode
-                                  <Badge variant="outline" className={`text-[10px] font-medium border ${userPreferences.oledBlack ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground border-border'}`}>
-                                    {userPreferences.oledBlack ? 'Active' : 'Disabled'}
-                                  </Badge>
                                 </div>
-                                <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
+                                <p id="oled-black-description" className="text-xs text-muted-foreground leading-relaxed mt-0.5">
                                   Overrides dark theme backgrounds to pure <span className="font-mono text-foreground font-medium">#000000</span> for OLED/mini-LED infinite contrast and battery savings.
                                 </p>
                               </div>
                             </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={userPreferences.oledBlack ? 'default' : 'outline'}
-                              onClick={() => handleUpdatePreference('oledBlack', !userPreferences.oledBlack)}
-                              className={`btn-spring text-xs h-8 px-3.5 font-medium shrink-0 ${
-                                userPreferences.oledBlack 
-                                  ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm' 
-                                  : 'border-border text-foreground hover:bg-muted'
-                              }`}
-                            >
-                              {userPreferences.oledBlack ? 'Enabled' : 'Disabled'}
-                            </Button>
+                            <Switch
+                              checked={!!userPreferences.oledBlack}
+                              onCheckedChange={(on) => handleUpdatePreference('oledBlack', on)}
+                              aria-label="OLED pure black mode"
+                              aria-describedby="oled-black-description"
+                            />
                           </div>
                         </div>
 
@@ -4006,28 +4067,18 @@ function AppContent() {
                               <div>
                                 <div className="text-sm font-semibold text-foreground flex items-center gap-2">
                                   Tactile Matte Film Grain
-                                  <Badge variant="outline" className={`text-[10px] font-medium border ${userPreferences.enableFilmGrain !== false ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground border-border'}`}>
-                                    {userPreferences.enableFilmGrain !== false ? 'Active' : 'Disabled'}
-                                  </Badge>
                                 </div>
-                                <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
+                                <p id="film-grain-description" className="text-xs text-muted-foreground leading-relaxed mt-0.5">
                                   Applies an ultra-fine, hardware-accelerated matte paper texture across all surfaces and theme palettes (0% CPU).
                                 </p>
                               </div>
                             </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={userPreferences.enableFilmGrain !== false ? 'default' : 'outline'}
-                              onClick={() => handleUpdatePreference('enableFilmGrain', userPreferences.enableFilmGrain === false ? true : false)}
-                              className={`btn-spring text-xs h-8 px-3.5 font-medium shrink-0 ${
-                                userPreferences.enableFilmGrain !== false 
-                                  ? 'bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm' 
-                                  : 'border-border text-foreground hover:bg-muted'
-                              }`}
-                            >
-                              {userPreferences.enableFilmGrain !== false ? 'Enabled' : 'Disabled'}
-                            </Button>
+                            <Switch
+                              checked={userPreferences.enableFilmGrain !== false}
+                              onCheckedChange={(on) => handleUpdatePreference('enableFilmGrain', on)}
+                              aria-label="Tactile matte film grain"
+                              aria-describedby="film-grain-description"
+                            />
                           </div>
                         </div>
                       </div>
@@ -4057,26 +4108,21 @@ function AppContent() {
                       <div>
                         <div className="text-sm font-semibold text-foreground flex items-center gap-2">
                           Protect Pinned Tabs
-                          <Badge variant="outline" className={`text-[10px] font-medium border ${userPreferences.protectPinnedTabs ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground border-border'}`}>
-                            {userPreferences.protectPinnedTabs ? 'Enabled (Recommended)' : 'Disabled'}
+                          <Badge variant="outline" className="text-[10px] font-medium border text-muted-foreground border-border">
+                            Recommended
                           </Badge>
                         </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
+                        <p id="protect-pinned-description" className="text-xs text-muted-foreground leading-relaxed mt-0.5">
                           Never close or save pinned tabs when saving windows or the active tab. Keeps your pinned email, chat, and music tabs uninterrupted.
                         </p>
                       </div>
                     </div>
-                    <Button
-                      type="button"
-                      variant={userPreferences.protectPinnedTabs ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => handleUpdatePreference('protectPinnedTabs', !userPreferences.protectPinnedTabs)}
-                      className={`btn-spring shrink-0 text-xs font-semibold px-4 transition-all shadow-sm ${
-                        userPreferences.protectPinnedTabs ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'border-border text-foreground hover:bg-muted'
-                      }`}
-                    >
-                      {userPreferences.protectPinnedTabs ? 'Protected' : 'Unprotected'}
-                    </Button>
+                    <Switch
+                      checked={!!userPreferences.protectPinnedTabs}
+                      onCheckedChange={(on) => handleUpdatePreference('protectPinnedTabs', on)}
+                      aria-label="Protect pinned tabs"
+                      aria-describedby="protect-pinned-description"
+                    />
                   </div>
 
                   {/* 2. Keyboard Shortcuts (off by default: they close tabs) */}
@@ -4088,9 +4134,6 @@ function AppContent() {
                       <div>
                         <div className="text-sm font-semibold text-foreground flex items-center gap-2">
                           Keyboard Shortcuts
-                          <Badge variant="outline" className={`text-[10px] font-medium border ${shortcutsEnabled ? 'text-primary border-primary/30 bg-primary/10' : 'text-muted-foreground border-border'}`}>
-                            {shortcutsEnabled ? 'Enabled' : 'Off (Default)'}
-                          </Badge>
                         </div>
                         <p id="keyboard-shortcuts-description" className="text-xs text-muted-foreground leading-relaxed mt-0.5">
                           Save and close tabs from anywhere in Chrome with keys you choose: Save Window, Save All Windows and Save Active Tab. Off by default, and TwoTab reserves no keys until you choose them.
@@ -4150,20 +4193,12 @@ function AppContent() {
                         )}
                       </div>
                     </div>
-                    <Button
-                      type="button"
-                      variant={shortcutsEnabled ? 'default' : 'outline'}
-                      size="sm"
-                      aria-pressed={shortcutsEnabled}
+                    <Switch
+                      checked={shortcutsEnabled}
+                      onCheckedChange={() => void handleToggleKeyboardShortcuts()}
                       aria-label="Keyboard shortcuts"
                       aria-describedby="keyboard-shortcuts-description"
-                      onClick={handleToggleKeyboardShortcuts}
-                      className={`btn-spring shrink-0 text-xs font-semibold px-4 transition-all shadow-sm ${
-                        shortcutsEnabled ? 'bg-primary text-primary-foreground hover:bg-primary/90' : 'border-border text-foreground hover:bg-muted'
-                      }`}
-                    >
-                      {shortcutsEnabled ? 'On' : 'Off'}
-                    </Button>
+                    />
                   </div>
 
                   {/* 3. Restore Destination */}
@@ -4416,7 +4451,7 @@ function AppContent() {
                     {/* Format Selector Pills */}
                     <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                       {[
-                        { id: 'json', label: 'JSON Backup', icon: Database, desc: 'Full structured data' },
+                        { id: 'json', label: 'JSON Backup', icon: Database, desc: 'Full backup to import later' },
                         { id: 'markdown', label: 'Markdown (.md)', icon: FileText, desc: 'Obsidian / Notion' },
                         { id: 'onetab', label: 'OneTab (.txt)', icon: Code, desc: 'OneTab text list' },
                         { id: 'html', label: 'HTML Bookmarks', icon: Globe, desc: 'Browser bookmarks' },
@@ -4441,7 +4476,7 @@ function AppContent() {
                             </div>
                             <div>
                               <div className="text-xs font-semibold">{fmt.label}</div>
-                              <div className="text-[10px] text-muted-foreground line-clamp-1">{fmt.desc}</div>
+                              <div className="text-[10px] text-muted-foreground leading-snug">{fmt.desc}</div>
                             </div>
                           </button>
                         );
@@ -4568,7 +4603,7 @@ function AppContent() {
                           </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          Snapshots of all groups are taken every 6 hours and before every bulk change (imports, tools, Intelligent Grouping, Clear All). The {MAX_BACKUP_SNAPSHOTS} most recent are kept.
+                          Snapshots of all collections are taken every 6 hours and before every bulk change (imports, tools, Intelligent Grouping, Clear All). The {MAX_BACKUP_SNAPSHOTS} most recent are kept.
                         </p>
                       </div>
                       <Button
@@ -4657,7 +4692,71 @@ function AppContent() {
               </Card>
 
               {/* System & Storage Health Diagnostics */}
+              {/* On-device AI: everything the local model powers, in one place */}
               <Card style={{ '--stagger-index': 3 } as React.CSSProperties} className="animate-card-cascade card-interactive card-surface-elevated border-border/50 dark:border-border/70 shadow-apple-card hover:shadow-apple-card-hover">
+                <CardHeader>
+                  <CardTitle className="text-foreground text-xl flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-primary" />
+                    On-device AI
+                  </CardTitle>
+                  <CardDescription className="text-muted-foreground">
+                    Group Intelligently, search by meaning and sorting new tabs use a small AI model that runs in your
+                    browser. Your tabs never leave this device.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-foreground mb-0.5">AI model</div>
+                      <div className="text-xs text-foreground">
+                        {aiModelCached === null
+                          ? 'Checking…'
+                          : aiModelCached
+                          ? `Downloaded (${MODEL_DOWNLOAD_SIZE_LABEL}). Used by Intelligent Grouping, sorting new tabs and search by meaning.`
+                          : 'Not downloaded. It is fetched from Hugging Face only after you agree.'}
+                      </div>
+                    </div>
+                    {aiModelCached && (
+                      <Button variant="outline" size="sm" onClick={handleRemoveAiModel} className="btn-spring text-xs font-semibold border-border gap-1.5 shrink-0">
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Remove Model
+                      </Button>
+                    )}
+                  </div>
+                  <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-foreground mb-0.5">Search by meaning</div>
+                      <div id="search-by-meaning-description" className="text-xs text-muted-foreground leading-relaxed">
+                        The search box also finds tabs about the same thing in other words. You can also turn it on and off
+                        with the sparkles button in the search box.
+                      </div>
+                    </div>
+                    <Switch
+                      checked={meaningSearchOn}
+                      onCheckedChange={() => void handleToggleMeaningSearch()}
+                      aria-label="Search by meaning"
+                      aria-describedby="search-by-meaning-description"
+                    />
+                  </div>
+                  <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="text-xs font-semibold text-foreground mb-0.5">Offer to sort new tabs</div>
+                      <div id="offer-to-sort-description" className="text-xs text-muted-foreground leading-relaxed">
+                        After you save windows, suggest which of your named collections their tabs belong in. You review
+                        every move. Needs the model above.
+                      </div>
+                    </div>
+                    <Switch
+                      checked={userPreferences.offerToSortNewTabs !== false}
+                      onCheckedChange={(on) => handleUpdatePreference('offerToSortNewTabs', on)}
+                      aria-label="Offer to sort new tabs"
+                      aria-describedby="offer-to-sort-description"
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card style={{ '--stagger-index': 4 } as React.CSSProperties} className="animate-card-cascade card-interactive card-surface-elevated border-border/50 dark:border-border/70 shadow-apple-card hover:shadow-apple-card-hover">
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-foreground text-xl flex items-center gap-2">
@@ -4665,24 +4764,24 @@ function AppContent() {
                       System & Storage Diagnostics
                     </CardTitle>
                     <Badge variant={healthStatus && !healthStatus.valid ? "destructive" : "default"} className="text-xs font-semibold px-2.5 py-0.5">
-                      {healthStatus ? (healthStatus.valid ? '✓ Storage Healthy' : `⚠ ${healthStatus.errors.length} Issues`) : 'Ready'}
+                      {healthStatus ? (healthStatus.valid ? '✓ Storage Healthy' : `⚠ ${healthStatus.errors.length} ${healthStatus.errors.length === 1 ? 'Problem' : 'Problems'}`) : 'Checking…'}
                     </Badge>
                   </div>
                   <CardDescription className="text-muted-foreground">
-                    Inspect schema integrity, storage quota consumption, and real-time database health.
+                    How much space your library uses, and whether it is stored correctly.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="p-3 rounded-xl bg-muted/40 border border-border/60">
                       <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
-                        Storage Engine
+                        Stored In
                       </div>
                       <div className="text-sm font-bold text-foreground flex items-center gap-1.5">
                         <Database className="w-4 h-4 text-primary" />
-                        <span>MV3 Local Storage</span>
+                        <span>This browser</span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">Unlimited quota enabled</div>
+                      <div className="text-[10px] text-muted-foreground mt-0.5">No size limit</div>
                     </div>
 
                     <div className="p-3 rounded-xl bg-muted/40 border border-border/60">
@@ -4693,18 +4792,18 @@ function AppContent() {
                         <HardDrive className="w-4 h-4 text-primary" />
                         <span>{healthStatus ? `${(healthStatus.bytesUsed / 1024).toFixed(1)} KB` : 'Checking...'}</span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">Safe & within local limits</div>
+                      <div className="text-[10px] text-muted-foreground mt-0.5">On this device only</div>
                     </div>
 
                     <div className="p-3 rounded-xl bg-muted/40 border border-border/60">
                       <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
-                        Data Integrity
+                        Data Check
                       </div>
                       <div className="text-sm font-bold text-foreground flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4 text-success" />
-                        <span>{healthStatus?.valid !== false ? '100% Verified' : 'Attention Needed'}</span>
+                        <span>{healthStatus === null ? 'Checking…' : healthStatus.valid ? 'All good' : 'Needs attention'}</span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">Schema v1 synchronized</div>
+                      <div className="text-[10px] text-muted-foreground mt-0.5">{healthStatus === null || healthStatus.valid ? 'Every collection is readable' : 'See the problems below'}</div>
                     </div>
                   </div>
 
@@ -4721,47 +4820,7 @@ function AppContent() {
                     </div>
                   )}
 
-                  <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">
-                        On-Device AI Model
-                      </div>
-                      <div className="text-xs text-foreground">
-                        {aiModelCached === null
-                          ? 'Checking…'
-                          : aiModelCached
-                          ? `Downloaded (${MODEL_DOWNLOAD_SIZE_LABEL}). Used by Intelligent Grouping, sorting new tabs and search by meaning.`
-                          : 'Not downloaded. It is fetched from Hugging Face only after you agree.'}
-                      </div>
-                    </div>
-                    {aiModelCached && (
-                      <Button variant="outline" size="sm" onClick={handleRemoveAiModel} className="btn-spring text-xs font-semibold border-border gap-1.5 shrink-0">
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Remove Model
-                      </Button>
-                    )}
-                  </div>
 
-                  <div className="p-3 rounded-xl bg-muted/40 border border-border/60 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="text-xs font-semibold text-foreground mb-0.5">Offer to sort new tabs</div>
-                      <div className="text-xs text-muted-foreground leading-relaxed">
-                        After you save windows, suggest which of your named collections their tabs belong in. You review
-                        every move. Needs the model above.
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant={userPreferences.offerToSortNewTabs !== false ? 'default' : 'outline'}
-                      size="sm"
-                      aria-pressed={userPreferences.offerToSortNewTabs !== false}
-                      aria-label="Offer to sort new tabs"
-                      onClick={() => handleUpdatePreference('offerToSortNewTabs', userPreferences.offerToSortNewTabs === false)}
-                      className="btn-spring shrink-0 text-xs font-semibold px-4"
-                    >
-                      {userPreferences.offerToSortNewTabs !== false ? 'On' : 'Off'}
-                    </Button>
-                  </div>
 
                   <div className="flex items-center justify-end gap-2 pt-1">
                     <Button
@@ -4781,14 +4840,14 @@ function AppContent() {
                       className="btn-spring text-xs font-semibold border-border gap-1.5"
                     >
                       <RotateCcw className={`w-3.5 h-3.5 ${isRunningHealthCheck ? 'animate-spin' : ''}`} />
-                      {isRunningHealthCheck ? 'Checking Storage...' : 'Run Storage Diagnostic'}
+                      {isRunningHealthCheck ? 'Checking Storage…' : 'Check Storage'}
                     </Button>
                   </div>
                 </CardContent>
               </Card>
 
               {/* Danger Zone */}
-              <Card style={{ '--stagger-index': 4 } as React.CSSProperties} className="animate-card-cascade card-interactive border-destructive/30 bg-destructive/10 shadow-lg">
+              <Card style={{ '--stagger-index': 5 } as React.CSSProperties} className="animate-card-cascade card-interactive border-destructive/30 bg-destructive/10 shadow-lg">
                 <CardHeader>
                   <CardTitle className="text-destructive text-xl flex items-center gap-2">
                     <ShieldAlert className="w-5 h-5 text-destructive" /> Danger Zone

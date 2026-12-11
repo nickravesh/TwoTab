@@ -1,6 +1,6 @@
 # Development, Testing & Release
 
-> Describes v1.18.0. On 2026-12-10, `npm test` passed with 48 test files and 1144 tests, line coverage was about 91%, `npm run test:e2e` passed 10 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
+> Describes v1.18.0. On 2026-12-10, `npm test` passed with 48 test files and 1148 tests, line coverage was about 91%, `npm run test:e2e` passed 10 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
 
 ---
 

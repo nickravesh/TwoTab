@@ -27,25 +27,25 @@ export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
       id: 'link-health' as const,
       label: 'Link Health',
       icon: Activity,
-      description: 'Scan dead links (404/410), redirect optimizer, and Wayback lookup',
+      description: 'Find broken and redirected links, and update or remove them',
     },
     {
       id: 'duplicates' as const,
       label: 'Duplicates',
       icon: Copy,
-      description: '4-tier mirror detection, tracking param stripper & 1-click duplicate cleaner',
+      description: 'Find and remove tabs you saved more than once',
     },
     {
       id: 'domain-organizer' as const,
       label: 'Domain Sorter',
       icon: FolderTree,
-      description: 'Host & subdomain clustering engine, 1-click consolidation, and library auto-organizer',
+      description: 'See your tabs by website, and gather each site into one collection',
     },
     {
       id: 'stale-tabs' as const,
       label: 'Stale Tabs',
       icon: Clock,
-      description: 'Multi-horizon aging purifier, cold storage archiver & fragment consolidator',
+      description: 'Find collections you have not opened in a while, and archive or delete them',
     },
   ];
 

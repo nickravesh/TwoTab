@@ -41,9 +41,9 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
     fireEvent.click(powerToolsPill);
 
     // Should display all 4 power tools
-    expect(screen.getByText('Link Health & Dead Link Inspector')).toBeDefined();
-    expect(screen.getByText('Smart Duplicate & Mirror Cleaner')).toBeDefined();
-    expect(screen.getByText('Domain Sorter & Library Organizer')).toBeDefined();
+    expect(screen.getByText('Link Health', { selector: '[class*="font-bold"]' })).toBeDefined();
+    expect(screen.getByText('Duplicates', { selector: '[class*="font-bold"]' })).toBeDefined();
+    expect(screen.getByText('Domain Sorter', { selector: '[class*="font-bold"]' })).toBeDefined();
     expect(screen.getByText('Stale Tabs & Aging Purifier')).toBeDefined();
   });
 
@@ -54,7 +54,7 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
     fireEvent.change(searchInput, { target: { value: 'dead links' } });
 
     expect(screen.getByText(/matching result/i)).toBeDefined();
-    expect(screen.getByText('Link Health & Dead Link Inspector')).toBeDefined();
+    expect(screen.getByText('Link Health', { selector: '[class*="font-bold"]' })).toBeDefined();
     // Non-matching guides should not be found
     expect(screen.queryByText('Domain Sorter & Library Organizer')).toBeNull();
   });

@@ -70,7 +70,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 ### Cache
 
 - 7 days in general; 6 hours for `unreachable` and 429 results (`getCacheTtlForResult`).
-- **Re-scan All** re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping a re-scan midway loses nothing.
+- **Re-scan All** re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping a re-scan midway loses nothing. It appears only once there are results, so before the first scan **Scan Library** is the only scan button.
 
 ### Batch actions
 

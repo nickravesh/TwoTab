@@ -51,7 +51,7 @@ The full list of storage keys is in [data_schema.md](data_schema.md).
   - the Link Health and semantic caches, and the stored AI analysis.
 
   It keeps preferences, the theme and the snapshots, so the deletion can be undone. To remove everything, uninstall the extension.
-- **AI model files** stay in CacheStorage until you click Settings → System & Storage Diagnostics → **Remove Model**, or uninstall.
+- **AI model files** stay in CacheStorage until you click Settings → On-device AI → **Remove Model**, or uninstall.
 
 ---
 

@@ -124,7 +124,7 @@ The worker also sends unsolicited `PROGRESS` events with no `id`. These carry Tr
 
 **Removing the model**
 - `deleteCachedModel()` removes every cached file of the model.
-- Settings → System & Storage Diagnostics → **Remove Model** calls it, after terminating the worker and clearing the scan cache.
+- Settings → On-device AI → **Remove Model** calls it, after terminating the worker and clearing the scan cache.
 
 ---
 
@@ -359,7 +359,7 @@ The code comments describe this persistence accurately.
 - Explains that the model can be removed later.
 
 **Revoking**
-- Settings → System & Storage Diagnostics → **Remove Model** deletes the cached model files and the stored analysis, and turns search by meaning off.
+- Settings → On-device AI → **Remove Model** deletes the cached model files and the stored analysis, and turns search by meaning off.
 - The next use asks for consent again.
 
 ---
@@ -370,7 +370,7 @@ When windows were saved since the last sort, the dashboard offers to sort their 
 
 **When it is offered** (all must hold):
 - the model is already on the device (it is never downloaded for this);
-- **Offer to sort new tabs** is on in Settings (the default);
+- **Offer to sort new tabs** is on in Settings → On-device AI (the default);
 - at least one collection with an automatic name ("Window Group", a date, …) was saved after the marker `twotab_sorted_through`;
 - at least one named collection with 2 or more tabs exists to sort into.
 

@@ -35,9 +35,8 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
 | 3 | 🟡 | **Names of mixed topics can still be weak** | Most topics get a clear keyword name ("Python", "Tokyo & Japan"), and weak ones are now named after a general topic when one fits well. Topics that mix several subjects can still get a vague name ("Online"), or one taken from a common foreign word |
 | 8 | 🟡 | **The Arabic-script reference mean comes from only 18 sample tabs, and Cyrillic and CJK have none** (they use the Latin one) | Centring only leans on the reference for small selections. More non-Latin sample tabs, or a multilingual model, would improve small Persian, Russian or Japanese selections |
-| 9 | 🟡 | **Smaller UI/UX review findings** | Not fixed yet: the archive and unarchive icons look alike; page titles differ from the sidebar names; switches in Settings are styled in more than one way; AI settings are spread over several places; some labels use jargon; Link Health has three scan buttons; some long text is cut off; the "RAM saved" figure is a rough estimate; search results say "1 tab" without "of 3" |
 
-Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed).
+Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed). Item 9, the smaller UI/UX review findings, is fixed; see [UI/UX review fixes](#uiux-review-fixes-after-v1180).
 
 ### By design (documented, not bugs)
 
@@ -196,6 +195,20 @@ Each fix has a test that fails on the old code.
 | 🟠 | Keyboard focus on card buttons was invisible: the ✕ and the rename pencil stayed transparent when focused, and tab links had no focus ring | They appear on `:focus-visible`, and links and the pencil show a focus ring. The ✕ and the pencil have descriptive names ("Remove <tab>", "Rename <collection>") |
 | 🟡 | One thing had three names: groups, collections and stashes | The UI says "collection" everywhere. "Group" is kept for Chrome tab groups and the groups Intelligent Grouping proposes. The Help Center calls the Inspector the "Collection Inspector" and still finds the old words |
 | 🟡 | Removing one tab from a card needed a confirmation dialog, unlike the Inspector and the Tools | It is removed at once with **Undo** for 10 s (`removeTabWithUndo` / `restoreRemovedTab`). Undo puts the tab back in place; when the last tab took its collection with it, Undo brings the collection back where it was, following it to the Archive if it moved there |
+
+The smaller findings of the same review (open item 9) were fixed next:
+
+| Finding | Fix |
+|---|---|
+| A searched card said "1 tab" for a collection of 3, and matches were not highlighted | The count reads "1 of 3 tabs", and matching text is marked in tab titles and collection names |
+| Unarchive used Restore's circular-arrow icon on the same card | Unarchive uses the archive-restore icon, with a tooltip that says where the collection goes |
+| Page titles differed from the sidebar ("Preferences & Diagnostics", "Power Tools & Optimization", "Help & Shortcuts Guide") | Each page is titled with its sidebar name |
+| On/off settings were "Protected", "On", "Enabled" buttons in different styles, plus status badges | One `Switch` (`role="switch"`) for every on/off setting, named and described for screen readers |
+| AI settings sat under System & Storage Diagnostics, next to storage details | A Settings → **On-device AI** section holds the model status, Remove Model, Search by meaning and Offer to sort new tabs. The storage card uses plain words ("This browser", "No size limit", "Check Storage") |
+| Technical wording ("4-tier URL normalizer", "Mirror Cleaner", "1-click batch destination optimizer", "Web Worker", "embedding") | Tools are titled with their names (Link Health, Duplicates, Domain Sorter) and described in plain words. The AI progress and consent dialogs and the Help Center no longer use model or runtime jargon |
+| Link Health showed three scan buttons before any scan | **Scan Library** is the only one until there are results; then **Re-scan All** appears |
+| Theme and export-format descriptions were cut off with no way to read them | They wrap instead of being truncated, as do the display-option descriptions |
+| "Est. RAM Saved" assumed 95 MB per tab | It assumes 35 MB, the figure Duplicates already used, is shown as approximate ("~1.3 GB"), and a tooltip explains it |
 
 ### 🟡 Accessibility, polish, maintenance
 

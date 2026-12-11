@@ -58,10 +58,10 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
 
   describe('Feature 18: Granular Progress Feedback (R6)', () => {
     const titles: Record<Exclude<PipelineStage, 'idle'>, RegExp> = {
-      downloading: /Downloading Local AI Model/i,
-      loading: /Initializing/i,
-      embedding: /Analyzing Tab Semantics/i,
-      clustering: /Discovering Related Tab Groups/i,
+      downloading: /^Downloading the AI Model\.\.\.$/,
+      loading: /^Starting the AI Model/,
+      embedding: /^Reading Your Tabs/,
+      clustering: /^Finding Related Tabs/,
       error: /Analysis Failed/i,
     } as Record<Exclude<PipelineStage, 'idle'>, RegExp>;
 
@@ -81,7 +81,7 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
           downloadProgress={{ status: 'progress', file: 'onnx/model.onnx', progress: 50, loaded: 45 * 1024 * 1024, total: 90 * 1024 * 1024 } as any}
         />
       );
-      expect(screen.getByText(/45\.0 MB \/ 90\.0 MB — 50%/)).toBeDefined();
+      expect(screen.getByText(/45\.0 MB of 90\.0 MB, 50%/)).toBeDefined();
     });
 
     it('18.4 does not claim "zero network" while downloading', () => {

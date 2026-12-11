@@ -84,7 +84,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
   it('computes metrics and displays domain clusters correctly', () => {
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    expect(screen.getByText('Domain Sorter & Organizer')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Domain Sorter' })).toBeTruthy();
     expect(screen.getByText('Unique Domains')).toBeTruthy();
     expect(screen.getByText('Scattered Domains')).toBeTruthy();
 

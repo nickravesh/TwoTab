@@ -431,10 +431,10 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               </div>
               <div>
                 <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
-                  Link Health & Dead Link Inspector
+                  Link Health
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Background network evaluation, dead link detection (404/410), and 1-click batch destination optimizer.
+                  Finds saved links that are broken or now lead somewhere else, so you can update or remove them.
                 </p>
               </div>
             </div>
@@ -450,17 +450,20 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                   {progress.checked > 0 ? 'Resume / Check Unscanned' : `Scan Library (${allLibraryTabs.length})`}
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRescanAll}
-                disabled={progress.isScanning}
-                className="text-xs h-8 gap-1.5"
-                title="Check every link again. Current results stay visible until each link is rechecked."
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Re-scan All
-              </Button>
+              {/* Until there are results, "Scan Library" is the only way to start. */}
+              {Object.keys(results).length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleRescanAll}
+                  disabled={progress.isScanning}
+                  className="text-xs h-8 gap-1.5"
+                  title="Check every link again. Current results stay visible until each link is rechecked."
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Re-scan All
+                </Button>
+              )}
             </div>
           </div>
 
@@ -768,20 +771,10 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 </p>
                 <p className="text-xs text-muted-foreground max-w-sm">
                   {Object.keys(results).length === 0
-                    ? `Click 'Scan Library' to begin background health evaluation across ${allLibraryTabs.length} tabs.`
+                    ? `Click "Scan Library" above to check the links of your ${allLibraryTabs.length} saved ${allLibraryTabs.length === 1 ? 'tab' : 'tabs'}.`
                     : searchQuery ? 'Try clearing your search term.' : 'All evaluated links in this category are clear.'}
                 </p>
               </div>
-              {Object.keys(results).length === 0 && !progress.isScanning && (
-                <Button
-                  size="sm"
-                  onClick={() => handleStartScan(false)}
-                  className="text-xs h-8 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 mt-1 font-medium"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  Scan Library ({allLibraryTabs.length} tabs)
-                </Button>
-              )}
             </div>
           ) : (
             displayItems.map((item) => {

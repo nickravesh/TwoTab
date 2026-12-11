@@ -330,10 +330,10 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             </div>
             <div>
               <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
-                Domain Sorter & Organizer
+                Domain Sorter
               </h3>
               <p className="text-xs text-muted-foreground">
-                Cluster, analyze, and consolidate tabs across your library by website.
+                See your saved tabs by website, and gather a site's tabs into one collection.
               </p>
             </div>
           </div>

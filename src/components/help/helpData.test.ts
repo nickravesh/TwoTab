@@ -208,7 +208,7 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       const faq = FAQ_ITEMS.find((f) => f.id === 'faq-ai-privacy');
       expect(faq).not.toBeUndefined();
       expect(faq!.question).toContain('Intelligent Tab Grouping');
-      expect(faq!.answer).toMatch(/runs locally/);
+      expect(faq!.answer).toMatch(/runs inside your browser, on your device/);
       expect(faq!.answer).toMatch(/never sent to any server/);
     });
 

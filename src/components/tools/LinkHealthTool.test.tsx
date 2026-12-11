@@ -98,7 +98,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
   it('loads the stored cache on mount and displays the results', async () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
-    expect(screen.getByText('Link Health & Dead Link Inspector')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Link Health' })).toBeTruthy();
     expect(await screen.findByText(OK)).toBeTruthy();
     expect(screen.getByText(OLD)).toBeTruthy();
     expect(screen.getByText(DEAD)).toBeTruthy();
@@ -142,6 +142,15 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(screen.queryByText(OK)).toBeNull();
   });
 
+  it('offers a single scan button before the first scan', async () => {
+    setup({ [LINK_HEALTH_CACHE_KEY]: {}, [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ total: 0, checked: 0 }) });
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+
+    await screen.findByRole('button', { name: 'Scan Library (3)' });
+    expect(screen.getAllByRole('button', { name: /scan/i })).toHaveLength(1);
+    screen.getByText('Click "Scan Library" above to check the links of your 3 saved tabs.');
+  });
+
   it('starts a background scan and switches the UI to the scanning state', async () => {
     setup({ [LINK_HEALTH_CACHE_KEY]: {}, [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ total: 0, checked: 0 }) });
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
@@ -154,7 +163,8 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Scan Library/i })).toBeNull();
-    expect((screen.getByRole('button', { name: /Re-scan All/i }) as HTMLButtonElement).disabled).toBe(true);
+    // With no results yet there is nothing to re-scan, so only one scan button was ever shown.
+    expect(screen.queryByRole('button', { name: /Re-scan All/i })).toBeNull();
   });
 
   it('shows the offline banner and retries from it', async () => {
