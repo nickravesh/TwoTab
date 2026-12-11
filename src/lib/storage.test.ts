@@ -3,6 +3,8 @@ import {
   saveGroups,
   deleteGroup,
   deleteTabFromGroup,
+  removeTabWithUndo,
+  restoreRemovedTab,
   renameGroup,
   archiveGroup,
   unarchiveGroup,
@@ -1907,5 +1909,49 @@ describe('getFaviconUrl', () => {
     );
     expect(getFaviconUrl('github.com')).toContain('pageUrl=https%3A%2F%2Fgithub.com%2F&size=32');
     expect(getFaviconUrl('')).toBe('');
+  });
+});
+
+describe('removeTabWithUndo / restoreRemovedTab', () => {
+  const tab = (n: number) => ({ title: `T${n}`, url: `https://example.com/${n}` });
+  const g = (id: number, tabs: Array<{ title: string; url: string }>) => ({ id, date: '2026-01-01T00:00:00.000Z', name: `G${id}`, tabs });
+
+  it('removes one tab and puts it back at the same place', async () => {
+    seed({ tabGroups: [g(1, [tab(1), tab(2), tab(3)])], archivedGroups: [] });
+    const removed = await removeTabWithUndo(1, tab(2).url);
+    expect(removed).toMatchObject({ groupId: 1, list: 'tabGroups', index: 1, tab: tab(2) });
+    expect(db().tabGroups[0].tabs).toEqual([tab(1), tab(3)]);
+
+    expect(await restoreRemovedTab(removed!)).toBe(true);
+    expect(db().tabGroups[0].tabs).toEqual([tab(1), tab(2), tab(3)]);
+  });
+
+  it('removes a collection left empty, and restores it at its position', async () => {
+    seed({ tabGroups: [g(1, [tab(1)]), g(2, [tab(2)]), g(3, [tab(3)])], archivedGroups: [] });
+    const removed = await removeTabWithUndo(2, tab(2).url);
+    expect(removed?.removedGroup?.position).toBe(1);
+    expect(db().tabGroups.map((x: { id: number }) => x.id)).toEqual([1, 3]);
+
+    expect(await restoreRemovedTab(removed!)).toBe(true);
+    expect(db().tabGroups).toEqual([g(1, [tab(1)]), g(2, [tab(2)]), g(3, [tab(3)])]);
+  });
+
+  it('follows a collection archived meanwhile, and gives up when it was deleted', async () => {
+    seed({ tabGroups: [g(1, [tab(1), tab(2)])], archivedGroups: [] });
+    const removed = (await removeTabWithUndo(1, tab(1).url))!;
+    await archiveGroup(1);
+    expect(await restoreRemovedTab(removed)).toBe(true);
+    expect(db().archivedGroups[0].tabs).toEqual([tab(1), tab(2)]);
+
+    const again = (await removeTabWithUndo(1, tab(1).url))!;
+    await deleteArchivedGroup(1);
+    expect(await restoreRemovedTab(again)).toBe(false);
+    expect(db().archivedGroups).toEqual([]);
+  });
+
+  it('returns null when the tab is already gone', async () => {
+    seed({ tabGroups: [g(1, [tab(1)])], archivedGroups: [] });
+    expect(await removeTabWithUndo(1, 'https://example.com/missing')).toBeNull();
+    expect(await removeTabWithUndo(99, tab(1).url)).toBeNull();
   });
 });

@@ -145,7 +145,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       />
     );
 
-    const searchInput = screen.getByPlaceholderText(/Filter tabs in this group/i);
+    const searchInput = screen.getByPlaceholderText(/Filter tabs in this collection/i);
     fireEvent.change(searchInput, { target: { value: 'vue' } });
 
     // Vue tab matches (highlighted across <mark> elements)
@@ -194,7 +194,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     );
 
     // Click title to enter rename mode
-    const titleContainer = screen.getByTitle('Click to rename group');
+    const titleContainer = screen.getByTitle('Click to rename');
     fireEvent.click(titleContainer);
 
     const titleInput = screen.getByDisplayValue('Frontend Frameworks');
@@ -425,12 +425,12 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       />
     );
 
-    const deleteGroupBtn = screen.getByRole('button', { name: /Delete Group/i });
+    const deleteGroupBtn = screen.getByRole('button', { name: /Delete Collection/i });
     fireEvent.click(deleteGroupBtn);
 
     // Confirmation dialog appears
-    expect(screen.getByText('Delete Tab Group?')).toBeTruthy();
-    const confirmBtns = screen.getAllByRole('button', { name: 'Delete Group' });
+    expect(screen.getByText('Delete Collection?')).toBeTruthy();
+    const confirmBtns = screen.getAllByRole('button', { name: 'Delete Collection' });
     fireEvent.click(confirmBtns[confirmBtns.length - 1]);
 
     expect(mockOnDeleteGroup).toHaveBeenCalledWith(101, 'Frontend Frameworks');
@@ -552,7 +552,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
 
     it('Escape closes the delete confirmation without closing the inspector', () => {
       renderInspector();
-      fireEvent.click(screen.getByRole('button', { name: /Delete Group/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Delete Collection/i }));
       expect(screen.getByRole('alertdialog')).toBeTruthy();
 
       fireEvent.keyDown(window, { key: 'Escape' });
@@ -618,7 +618,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
 
       await waitFor(() =>
-        expect(onNotify).toHaveBeenCalledWith('This group no longer exists, so the change could not be undone.', 'error')
+        expect(onNotify).toHaveBeenCalledWith('This collection no longer exists, so the change could not be undone.', 'error')
       );
       expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs);
     });

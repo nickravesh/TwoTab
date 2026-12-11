@@ -260,7 +260,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold text-foreground">Tab Group Inspector</h4>
+                    <h4 className="text-xs font-bold text-foreground">Collection Inspector</h4>
                     <Badge variant="outline" className="text-[10px] py-0 px-1.5">Modal Workspace</Badge>
                   </div>
                   <p className="text-[11px] text-muted-foreground leading-relaxed">

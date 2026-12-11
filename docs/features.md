@@ -9,6 +9,8 @@ Related deep dives:
 - [design_system.md](design_system.md): themes and appearance
 - [privacy_and_network.md](privacy_and_network.md): what leaves the machine
 
+**Terms.** A *collection* is a saved set of tabs; the UI uses this word everywhere (earlier versions also said "group" and, in the popup, "stash"). *Group* is kept for Chrome's own tab groups and for the groups Intelligent Grouping proposes.
+
 ---
 
 ## 1. Saving tabs
@@ -35,7 +37,7 @@ Every save runs in the background service worker, so the same rules always apply
 ### Context-menu saves
 
 - **Save Selected Tabs** saves the tabs highlighted in the tab strip (Shift- or ⌘/Ctrl-click to select them).
-- **Save Link** saves the link as a new single-tab group without opening it.
+- **Save Link** saves the link as a new single-tab collection without opening it.
 
 ### Turning on and changing the keyboard shortcuts
 
@@ -60,7 +62,7 @@ The popup is a 360 px panel with:
 
 - **A header** with a theme picker (System, 5 dark and 4 light palettes) and a **Dashboard** button.
 - **Save Tab** and the **Save Window** split button.
-- **Recent Stashes**: the 3 newest groups, each with 2 tab previews, **Delete** (asks for confirmation) and **Restore** (follows your restore preferences).
+- **Recent Collections**: the 3 newest collections, each with 2 tab previews, **Delete** (asks for confirmation) and **Restore** (follows your restore preferences).
 - **A footer link** to the dashboard.
 
 An error boundary catches crashes and offers **Retry** and **Open Dashboard**.
@@ -78,10 +80,12 @@ The sidebar has two sections:
 
 It has two states:
 
-- **Expanded:** shows Workspace Stats (saved tabs, estimated RAM saved at 95 MB per tab, active and archived groups) and a GitHub card with the version.
+- **Expanded:** shows Workspace Stats (saved tabs, estimated RAM saved at 95 MB per tab, collections on the dashboard and in the Archive) and a GitHub card with the version.
 - **Collapsed:** an icon rail.
 
 Toggle it with **⌘/Ctrl+B** or **⌘/Ctrl+\\**.
+
+In windows narrower than 900 px the sidebar starts collapsed, so the cards keep their room. Opening it there lasts until the window is widened again and does not change the choice saved for wide windows.
 
 ### Header
 
@@ -97,9 +101,11 @@ From left to right, the header holds:
 
 The current view, search, filters and sort are not persisted.
 
+When the header is narrower than 900 px, Color, Sort, **Restore All** and **Group Intelligently** show only their icons (the name stays in the tooltip and for screen readers), below 760 px the search box narrows, and below 640 px the page title is kept for screen readers only (the sidebar rail still marks the current view). **Save Window** always keeps its label. The card grid fits as many columns as the space allows (cards at least 280 px wide, 240 px in Compact).
+
 ---
 
-## 4. Group cards
+## 4. Collection cards
 
 ### Layouts and card contents
 
@@ -107,7 +113,8 @@ The current view, search, filters and sort are not persisted.
 - **Name.** Long names scroll on hover; with reduced motion they are truncated instead, and the full name appears in the tooltip.
   - Rename with the pencil icon: **Enter** saves, **Esc** cancels.
 - **Color dot.** Shown in both grid and list layouts.
-- **Tab rows.** Each row shows the favicon (following *Favicon Style*) and a link. **✕** removes **that one tab** after you confirm.
+- **Tab rows.** Each row shows the favicon (following *Favicon Style*) and a link. **✕** removes **that one tab** at once, and the toast offers **Undo** for 10 seconds, which puts it back in the same place. Removing the last tab removes the collection too; Undo brings it back where it was.
+- **Keyboard.** The ✕ and the rename pencil appear on hover, and also when they receive keyboard focus; every card control shows a focus ring.
 
 ### Card actions
 
@@ -121,14 +128,14 @@ To open the Inspector, click the title area, double-click the card, or press the
 
 ### During a search
 
-While you search, a card shows only the tabs that match. **Inspect, Restore and Copy still act on the whole group.**
+While you search, a card shows only the tabs that match. **Inspect, Restore and Copy still act on the whole collection.**
 
 ### Restoring
 
 Restores follow **Settings → Tab Workflow & Restoration Rules**:
 
 - **Destination:** a new window (default) or the current window.
-- **After restoring:** keep the group (default) or remove it. Remove also works for archived groups.
+- **After restoring:** keep the collection (default) or remove it. Remove also works for archived collections.
 - **Dormant Tab Restoration:**
   - **Large Groups Only** (the default): restores with more than 10 tabs (configurable to 5, 10, 15 or 20) open as dormant placeholders, which load their page as soon as you switch to them, click them or type.
   - **Always.**
@@ -137,15 +144,15 @@ Restores follow **Settings → Tab Workflow & Restoration Rules**:
 
 ---
 
-## 5. Inspector (Tab Group Workspace)
+## 5. Collection Inspector
 
-The Inspector is an accessible modal dialog: it traps focus, returns focus to the card when closed, and is labelled by the group name. It opens with a morph from the card, which is skipped when you prefer reduced motion.
+The Inspector is an accessible modal dialog: it traps focus, returns focus to the card when closed, and is labelled by the collection name. It opens with a morph from the card, which is skipped when you prefer reduced motion.
 
 ### Header
 
 - **Color dot:** pick one of 9 colors; click the current one to clear it.
 - **Title:** click it to rename (**Enter** saves, **Esc** cancels).
-- **Search:** filters this group (⌘/Ctrl+F).
+- **Search:** filters this collection (⌘/Ctrl+F).
 - **Add Link:** the address is validated; `https://` is added when no scheme is given.
 
 ### Domain pills
@@ -161,7 +168,7 @@ One pill per website, with a count. Click a pill to filter; click it again to sh
 ### Batch bar
 
 - **Open**, **Extract** (to `<name> (Extract)`), **Copy**, **Delete**.
-- Deletes and extracts can be undone for 6 seconds with the **Undo** button or **⌘/Ctrl+Z**. Undoing an extract also removes the group it created.
+- Deletes and extracts can be undone for 6 seconds with the **Undo** button or **⌘/Ctrl+Z**. Undoing an extract also removes the collection it created.
 
 ### Footer
 
@@ -173,7 +180,7 @@ One pill per website, with a count. Click a pill to filter; click it again to sh
   - **Restore in New Window**
   - **Restore as Chrome Tab Group**
 
-  These keep the group, use your dormant-restore settings, and report the result.
+  These keep the collection, use your dormant-restore settings, and report the result.
 
 ### Keyboard
 
@@ -189,21 +196,21 @@ These keys apply when focus is not in a text field, a button or a menu:
 | ⌘/Ctrl+Z | Undo |
 | Delete / Backspace | Delete the selection, or the focused tab (undoable) |
 
-Edits work the same for archived groups.
+Edits work the same for archived collections.
 
 ---
 
 ## 6. Color tags, search and sorting
 
 - **Color tags.** There are 9 tags, set from the Inspector: Slate, Blue, Purple, Pink, Red, Orange, Amber, Emerald and Cyan. The color filter can combine several tags and adds an **Untagged** option.
-- **Search.** Case-insensitive; matches tab titles, URLs and group names.
+- **Search.** Case-insensitive; matches tab titles, URLs and collection names.
 - **Sorting.** Newest First (default) · Oldest First · Most Tabs · Fewest Tabs · Name (A → Z) · Name (Z → A) · Color Tag.
 
 ---
 
 ## 7. Archive
 
-The Archive is a second list of groups, shown with the same cards as the dashboard. Archiving and unarchiving move a group between the lists in a single write. Rename, recolor, Inspector edits and restore all work on archived groups.
+The Archive is a second list of collections, shown with the same cards as the dashboard. Archiving and unarchiving move a collection between the lists in a single write. Rename, recolor, Inspector edits and restore all work on archived collections.
 
 ---
 
@@ -240,7 +247,7 @@ The list is capped by **Recently Closed Retention Limit** (default 50).
    - **On-Device AI Model** status, with **Remove Model**.
    - "Inspect Link Health".
 5. **Danger Zone**
-   - **Clear All Saved Data** removes active groups, archived groups, Recently Closed, and the cached Link Health and AI results.
+   - **Clear All Saved Data** removes all collections (dashboard and Archive), Recently Closed, and the cached Link Health and AI results.
    - Preferences and theme are kept.
    - A snapshot is saved first, so you can restore it from Rolling Backups.
 
@@ -252,10 +259,10 @@ Every mutating action reads fresh data and takes a snapshot first. Removing a si
 
 | Tool | Summary |
 |---|---|
-| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive group), **Purge**, and a Wayback lookup. **Re-scan All** keeps the current results until each link is rechecked |
-| **Duplicates** | Exact, cleaned-URL and same-title matches; keep first / most recent / largest-group copy. **Clean** acts on what is shown; same-title matches are cleaned only on request. Merge overlapping groups (in either direction) |
+| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive collection), **Purge**, and a Wayback lookup. **Re-scan All** keeps the current results until each link is rechecked |
+| **Duplicates** | Exact, cleaned-URL and same-title matches; keep first / most recent / largest-collection copy. **Clean** acts on what is shown; same-title matches are cleaned only on request. Merge overlapping collections (in either direction) |
 | **Domain Sorter** | Groups tabs by website (hosting platforms such as github.io are kept separate). Consolidate (move or copy) and delete. **Auto-Organize** rebuilds the active library by website (names and colors are replaced, ages are kept) |
-| **Stale Tabs** | Collections older than 30 / 90 / 180 / 365 days: archive, bundle the selected small ones into an Archive group, delete, or export as Markdown |
+| **Stale Tabs** | Collections older than 30 / 90 / 180 / 365 days: archive, bundle the selected small ones into an Archive collection, delete, or export as Markdown |
 
 ---
 

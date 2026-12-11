@@ -98,7 +98,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             url: t.url,
             title: t.title || t.url,
             groupId: group.id,
-            groupName: group.name || 'Untitled Group',
+            groupName: group.name || 'Saved Collection',
           });
         }
       }
@@ -345,7 +345,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
         .map((r) => ({ oldUrl: r.url, newUrl: r.finalUrl! }));
 
       const res = await applyBatchRedirects(payload);
-      setActionSuccessMessage(`Successfully updated ${res.updatedCount} ${res.updatedCount === 1 ? 'URL' : 'URLs'} to their destination targets across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'group' : 'groups'}.`);
+      setActionSuccessMessage(`Successfully updated ${res.updatedCount} ${res.updatedCount === 1 ? 'URL' : 'URLs'} to their destination targets across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}.`);
       setConfirmAction(null);
       if (onDataMutated) onDataMutated();
       handleStartScan(false);
@@ -364,7 +364,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     try {
       const brokenUrls = brokenItems.map((r) => r.url);
       const res = await quarantineBrokenLinks(brokenUrls);
-      setActionSuccessMessage(`Moved ${res.quarantinedCount} dead ${res.quarantinedCount === 1 ? 'link' : 'links'} into a "Broken Links Archive" group in your Archive.`);
+      setActionSuccessMessage(`Moved ${res.quarantinedCount} dead ${res.quarantinedCount === 1 ? 'link' : 'links'} into a "Broken Links Archive" collection in your Archive.`);
       setConfirmAction(null);
       if (onDataMutated) onDataMutated();
       handleStartScan(false);
@@ -383,7 +383,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     try {
       const brokenUrls = brokenItems.map((r) => r.url);
       const res = await purgeBrokenLinks(brokenUrls);
-      setActionSuccessMessage(`Permanently deleted ${res.purgedCount} dead ${res.purgedCount === 1 ? 'link' : 'links'} across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'group' : 'groups'}.`);
+      setActionSuccessMessage(`Permanently deleted ${res.purgedCount} dead ${res.purgedCount === 1 ? 'link' : 'links'} across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}.`);
       setConfirmAction(null);
       if (onDataMutated) onDataMutated();
       handleStartScan(false);
@@ -403,7 +403,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
       setActionSuccessMessage(
         res.updatedCount > 0
           ? `Updated ${res.updatedCount} ${res.updatedCount === 1 ? 'tab' : 'tabs'} to the new address.`
-          : 'That link is no longer in your active groups.'
+          : 'That link is no longer in your collections.'
       );
       if (onDataMutated) onDataMutated();
       handleStartScan(false);
@@ -940,9 +940,9 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground pt-2">
               {confirmAction === 'update_redirects' &&
-                `This will replace ${redirectItems.length} old ${redirectItems.length === 1 ? 'URL' : 'URLs'} with their destination targets across all your saved tab groups.`}
+                `This will replace ${redirectItems.length} old ${redirectItems.length === 1 ? 'URL' : 'URLs'} with their destination targets across all your saved collections.`}
               {confirmAction === 'quarantine_broken' &&
-                `This will move ${brokenItems.length} broken (404/410) ${brokenItems.length === 1 ? 'tab' : 'tabs'} out of their current groups into a new 'Broken Links Archive' group in your Archive.`}
+                `This will move ${brokenItems.length} broken (404/410) ${brokenItems.length === 1 ? 'tab' : 'tabs'} out of their current collections into a new 'Broken Links Archive' collection in your Archive.`}
               {confirmAction === 'purge_broken' &&
                 `This will permanently delete ${brokenItems.length} broken ${brokenItems.length === 1 ? 'tab' : 'tabs'} from your TwoTab library.`}
             </DialogDescription>

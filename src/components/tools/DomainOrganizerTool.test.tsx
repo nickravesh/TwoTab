@@ -89,14 +89,14 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     expect(screen.getByText('Scattered Domains')).toBeTruthy();
 
     expect(domainOrder()).toEqual(['github.com', 'google.com', 'stackoverflow.com']);
-    expect(within(domainCard('github.com')).getByText('Scattered in 2 groups')).toBeTruthy();
-    expect(within(domainCard('stackoverflow.com')).getByText('Organized (1 group)')).toBeTruthy();
+    expect(within(domainCard('github.com')).getByText('Scattered in 2 collections')).toBeTruthy();
+    expect(within(domainCard('stackoverflow.com')).getByText('Organized (1 collection)')).toBeTruthy();
   });
 
   it('filters domain clusters using filter tabs (scattered, organized)', () => {
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(screen.getByTitle('Click to filter to websites saved across 2 or more different groups'));
+    fireEvent.click(screen.getByTitle('Click to filter to websites saved across 2 or more different collections'));
     expect(domainOrder()).toEqual(['github.com', 'google.com']);
     expect(screen.queryByText('stackoverflow.com')).toBeNull();
 
@@ -178,7 +178,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated collection'));
 
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Consolidate Domain Tabs')).toBeTruthy();
@@ -202,7 +202,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     });
 
     expect((await screen.findByRole('status')).textContent).toContain('Consolidated 3 GitHub tabs into "Code Hosting"');
-    expect(within(domainCard('github.com')).queryByText('Scattered in 2 groups')).not.toBeNull();
+    expect(within(domainCard('github.com')).queryByText('Scattered in 2 collections')).not.toBeNull();
   });
 
   it('consolidates in copy mode into an existing collection', async () => {
@@ -215,9 +215,9 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(within(domainCard('google.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
+    fireEvent.click(within(domainCard('google.com')).getByTitle('Gather all tabs of this domain into a single dedicated collection'));
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByText('Copy tabs to new group'));
+    fireEvent.click(within(dialog).getByText('Copy tabs to new collection'));
     fireEvent.click(within(dialog).getByRole('button', { name: /Existing Collection/i }));
     fireEvent.change(within(dialog).getByLabelText('Select Target Collection'), { target: { value: '102' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Consolidate Tabs/i }));
@@ -236,7 +236,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
       targetGroupColor: undefined,
     });
     expect((await screen.findByRole('status')).textContent).toContain(
-      'Consolidated 2 Google tabs into "Reference & Reading" (removed 1 empty group)'
+      'Consolidated 2 Google tabs into "Reference & Reading" (removed 1 empty collection)'
     );
   });
 
@@ -244,7 +244,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     const consolidateSpy = vi.spyOn(domainOrganizerLib, 'consolidateDomain');
     render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated collection'));
     fireEvent.change(screen.getByPlaceholderText('e.g. GitHub Collection'), { target: { value: '   ' } });
 
     const confirm = screen.getByRole('button', { name: /Consolidate Tabs/i }) as HTMLButtonElement;
@@ -260,7 +260,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     render(<DomainOrganizerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated group'));
+    fireEvent.click(within(domainCard('github.com')).getByTitle('Gather all tabs of this domain into a single dedicated collection'));
     fireEvent.click(screen.getByRole('button', { name: /Consolidate Tabs/i }));
 
     expect((await screen.findByRole('alert')).textContent).toContain('Could not consolidate: Storage full. Nothing was changed.');

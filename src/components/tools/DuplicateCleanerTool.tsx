@@ -55,7 +55,7 @@ type FilterTab = 'all' | 'exact' | 'canonical' | 'fuzzy_title';
 const STRATEGY_LABELS: Record<DeduplicationStrategy, string> = {
   keep_oldest: 'Keep First Saved',
   keep_newest: 'Keep Most Recent',
-  keep_largest: 'Keep in Largest Group',
+  keep_largest: 'Keep in Largest Collection',
 };
 
 const GROUP_COLOR_MAP: Record<string, string> = TAB_GROUP_COLOR_HSL;
@@ -179,7 +179,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
       flashStatus(
         `Cleaned ${result.removedCount} duplicate ${result.removedCount === 1 ? 'tab' : 'tabs'}${
           result.cleanedGroupsCount > 0
-            ? ` (removed ${result.cleanedGroupsCount} empty ${result.cleanedGroupsCount === 1 ? 'group' : 'groups'})`
+            ? ` (removed ${result.cleanedGroupsCount} empty ${result.cleanedGroupsCount === 1 ? 'collection' : 'collections'})`
             : ''
         }`
       );
@@ -244,14 +244,14 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
     try {
       const res = await mergeGroups(source.id, target.id);
       if (!res) {
-        flashStatus('One of these groups no longer exists. Nothing was merged.', 'error');
+        flashStatus('One of these collections no longer exists. Nothing was merged.', 'error');
       } else {
         flashStatus(`Merged "${source.name}" into "${target.name}" (${res.mergedCount} new ${res.mergedCount === 1 ? 'tab' : 'tabs'})`);
       }
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
       console.error('Failed to merge groups:', err);
-      flashStatus(`Could not merge groups: ${err?.message || 'unknown error'}`, 'error');
+      flashStatus(`Could not merge collections: ${err?.message || 'unknown error'}`, 'error');
     }
   };
 
@@ -272,7 +272,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                   Smart Duplicate & Mirror Cleaner
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  4-tier URL normalizer and intelligent tab cleaner. Review and remove redundant links across your groups while keeping originals safe.
+                  4-tier URL normalizer and intelligent tab cleaner. Review and remove redundant links across your collections while keeping originals safe.
                 </p>
               </div>
             </div>
@@ -312,13 +312,13 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-muted-foreground">Groups Affected</span>
+              <span className="text-[11px] font-medium text-muted-foreground">Collections Affected</span>
               <span className="text-lg font-bold text-foreground tracking-tight">
                 {affectedGroupsCount}
               </span>
             </div>
             <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-muted-foreground">Similar Groups</span>
+              <span className="text-[11px] font-medium text-muted-foreground">Similar Collections</span>
               <span className="text-lg font-bold text-foreground tracking-tight">
                 {summary.duplicateGroupsCount}
               </span>
@@ -356,7 +356,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
               }`}
             >
               <GitMerge className="w-3.5 h-3.5 text-primary" />
-              <span>Similar Groups</span>
+              <span>Similar Collections</span>
               <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 font-bold">
                 {groupPairs.length}
               </Badge>
@@ -426,7 +426,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                 >
                   <option value="keep_oldest" className="bg-card text-foreground">First Saved (Original)</option>
                   <option value="keep_newest" className="bg-card text-foreground">Most Recently Saved</option>
-                  <option value="keep_largest" className="bg-card text-foreground">In Largest Group</option>
+                  <option value="keep_largest" className="bg-card text-foreground">In Largest Collection</option>
                 </select>
               </div>
 
@@ -514,9 +514,9 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                   <GitMerge className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
-                  <h4 className="text-sm font-bold text-foreground">No Overlapping Groups Found</h4>
+                  <h4 className="text-sm font-bold text-foreground">No Overlapping Collections Found</h4>
                   <p className="text-xs text-muted-foreground max-w-sm">
-                    None of your tab collections share 70% or more identical links. Your collections are cleanly separated!
+                    None of your collections share 70% or more identical links. Your collections are cleanly separated!
                   </p>
                 </div>
               </div>
@@ -560,7 +560,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                         className="h-7 text-xs font-semibold gap-1.5 border-border hover:bg-primary hover:text-primary-foreground shrink-0 cursor-pointer"
                       >
                         <GitMerge className="w-3.5 h-3.5" />
-                        Merge Groups
+                        Merge Collections
                       </Button>
                     </div>
 
@@ -645,7 +645,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                     <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground truncate">
                       <span className="font-mono truncate max-w-xs">{cluster.canonicalUrl}</span>
                       <span className="text-muted-foreground/40 hidden sm:inline">•</span>
-                      <span className="truncate hidden sm:inline">Saved in {cluster.instances.length} {cluster.instances.length === 1 ? 'group' : 'groups'}</span>
+                      <span className="truncate hidden sm:inline">Saved in {cluster.instances.length} {cluster.instances.length === 1 ? 'collection' : 'collections'}</span>
                     </div>
                   </div>
                 </div>
@@ -667,7 +667,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
               {isExpanded && (
                 <CardContent className="p-3.5 sm:p-4 space-y-2 bg-background/20 animate-in fade-in-50 duration-150">
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground pb-0.5">
-                    <span>Saved copies across your groups:</span>
+                    <span>Saved copies across your collections:</span>
                     <span className="text-[10px]">
                       Rule: <strong className="text-foreground">{STRATEGY_LABELS[strategy]}</strong>
                     </span>
@@ -707,7 +707,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                                   <span
                                     className="w-2 h-2 rounded-full shrink-0 shadow-xs"
                                     style={{ backgroundColor: GROUP_COLOR_MAP[instance.groupColor] }}
-                                    title={`Group color: ${instance.groupColor}`}
+                                    title={`Collection color: ${instance.groupColor}`}
                                   />
                                 )}
                                 <span className="text-xs font-semibold text-foreground truncate max-w-[200px] sm:max-w-xs">
@@ -728,7 +728,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                                 )}
                                 {strategy === 'keep_largest' && isRecommendedKeep && (
                                   <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-highlight/40 text-highlight font-medium">
-                                    Largest Group
+                                    Largest Collection
                                   </Badge>
                                 )}
                                 <span className="text-[10px] text-muted-foreground flex items-center gap-1">
@@ -857,7 +857,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
           <DialogHeader>
             <DialogTitle className="text-foreground flex items-center gap-2 text-base font-bold">
               <GitMerge className="w-4 h-4 text-primary" />
-              Merge Overlapping Tab Groups
+              Merge Overlapping Collections
             </DialogTitle>
             <DialogDescription asChild className="text-muted-foreground text-xs leading-relaxed pt-2 space-y-2">
               <div>
@@ -868,10 +868,10 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                   return (
                     <>
                       <p>
-                        Merge <strong className="text-foreground">"{source.name || 'Saved Group'}"</strong> into <strong className="text-foreground">"{target.name || 'Saved Group'}"</strong>?
+                        Merge <strong className="text-foreground">"{source.name || 'Saved Collection'}"</strong> into <strong className="text-foreground">"{target.name || 'Saved Collection'}"</strong>?
                       </p>
                       <p>
-                        Tabs not already in "{target.name || 'Saved Group'}" are added to it, keeping its name and color. "{source.name || 'Saved Group'}" is then deleted. A backup snapshot is taken first.
+                        Tabs not already in "{target.name || 'Saved Collection'}" are added to it, keeping its name and color. "{source.name || 'Saved Collection'}" is then deleted. A backup snapshot is taken first.
                       </p>
                       <Button
                         type="button"

@@ -269,7 +269,7 @@ export function analyzeStaleLibrary(
 
     groups.push({
       id: group.id,
-      name: group.name || 'Saved Group',
+      name: group.name || 'Saved Collection',
       color: group.color || 'blue',
       date: group.date || '',
       ageDays,
@@ -455,7 +455,7 @@ export function exportStaleTabsToMarkdown(groups: StaleGroupInfo[]): string {
   const totalTabs = groups.reduce((acc, g) => acc + g.tabCount, 0);
 
   let md = `# TwoTab Dormant Collections Archive\n`;
-  md += `*Exported on ${timestamp} — ${groups.length} groups, ${totalTabs} total tabs*\n\n`;
+  md += `*Exported on ${timestamp} — ${groups.length} ${groups.length === 1 ? 'collection' : 'collections'}, ${totalTabs} total tabs*\n\n`;
 
   for (const group of groups) {
     md += `## ${group.name} (${group.tabCount} ${group.tabCount === 1 ? 'tab' : 'tabs'})\n`;

@@ -261,7 +261,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             result.consolidatedCount === 1 ? 'tab' : 'tabs'
           } into "${finalName}"${
             result.prunedGroupsCount > 0
-              ? ` (removed ${result.prunedGroupsCount} empty ${result.prunedGroupsCount === 1 ? 'group' : 'groups'})`
+              ? ` (removed ${result.prunedGroupsCount} empty ${result.prunedGroupsCount === 1 ? 'collection' : 'collections'})`
               : ''
           }`
         );
@@ -381,7 +381,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 ? 'bg-warning/15 border-warning/30 text-warning font-semibold'
                 : 'bg-muted/20 border-border/60 hover:bg-muted/40 text-muted-foreground'
             }`}
-            title="Click to filter to websites saved across 2 or more different groups"
+            title="Click to filter to websites saved across 2 or more different collections"
           >
             <span className="flex items-center gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 text-warning" />
@@ -440,12 +440,12 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 ? 'bg-warning text-warning-foreground font-semibold shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
-            title="Domains scattered across 2 or more groups"
+            title="Domains scattered across 2 or more collections"
           >
             {summary.scatteredDomainsCount > 0 && (
               <span className={`w-1.5 h-1.5 rounded-full ${activeFilter === 'scattered' ? 'bg-warning-foreground' : 'bg-warning'}`} />
             )}
-            <span>Scattered Across Groups ({summary.scatteredDomainsCount})</span>
+            <span>Scattered Across Collections ({summary.scatteredDomainsCount})</span>
           </button>
           <button
             onClick={() => setActiveFilter('organized')}
@@ -454,7 +454,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 ? 'bg-success text-success-foreground font-semibold shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
             }`}
-            title="Domains already consolidated into a single dedicated group"
+            title="Domains already consolidated into a single dedicated collection"
           >
             <CheckCircle2 className="w-3 h-3 text-success" />
             <span>Already Organized ({organizedCount})</span>
@@ -677,7 +677,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                       </span>
                       {cluster.groupsCount >= 2 ? (
                         <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-warning/40 text-warning bg-warning/10 font-medium shrink-0">
-                          Scattered in {cluster.groupsCount} groups
+                          Scattered in {cluster.groupsCount} collections
                         </Badge>
                       ) : isJustConsolidated ? (
                         <Badge variant="outline" className="text-[9px] px-2 py-0 h-4 border-success/60 text-success bg-success/10 font-bold gap-1 animate-pulse shrink-0">
@@ -687,7 +687,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                       ) : (
                         <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-success/40 text-success bg-success/10 font-medium gap-1 shrink-0">
                           <Check className="w-2.5 h-2.5 text-success" />
-                          Organized (1 group)
+                          Organized (1 collection)
                         </Badge>
                       )}
                     </div>
@@ -695,7 +695,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                     <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
                       <span>{cluster.totalTabs} {cluster.totalTabs === 1 ? 'tab' : 'tabs'}</span>
                       <span className="text-muted-foreground/40">•</span>
-                      <span>Saved across {cluster.groupsCount} {cluster.groupsCount === 1 ? 'group' : 'groups'}</span>
+                      <span>Saved across {cluster.groupsCount} {cluster.groupsCount === 1 ? 'collection' : 'collections'}</span>
                       {cluster.subdomains.length > 1 && (
                         <>
                           <span className="text-muted-foreground/40 hidden md:inline">•</span>
@@ -717,7 +717,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         handleOpenConsolidate(cluster);
                       }}
                       className="h-7 text-xs font-semibold px-2.5 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs cursor-pointer shrink-0"
-                      title="Gather all tabs of this domain into a single dedicated group"
+                      title="Gather all tabs of this domain into a single dedicated collection"
                     >
                       <Layers className="w-3.5 h-3.5" />
                       <span>Consolidate</span>
@@ -731,7 +731,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         handleOpenConsolidate(cluster);
                       }}
                       className="h-7 px-2.5 text-xs font-medium border-border/80 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-                      title="Move tabs of this domain into another group"
+                      title="Move tabs of this domain into another collection"
                     >
                       Move
                     </Button>
@@ -892,9 +892,9 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                           className="mt-0.5 text-primary focus:ring-primary cursor-pointer"
                         />
                         <div>
-                          <strong className="text-foreground font-semibold">Move tabs to new group</strong>
+                          <strong className="text-foreground font-semibold">Move tabs to new collection</strong>
                           <span className="text-[11px] text-muted-foreground block">
-                            Extracts tabs from old groups and automatically removes empty groups. (Recommended)
+                            Moves the tabs out of their old collections and removes any left empty. (Recommended)
                           </span>
                         </div>
                       </label>
@@ -908,9 +908,9 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                           className="mt-0.5 text-primary focus:ring-primary cursor-pointer"
                         />
                         <div>
-                          <strong className="text-foreground font-semibold">Copy tabs to new group</strong>
+                          <strong className="text-foreground font-semibold">Copy tabs to new collection</strong>
                           <span className="text-[11px] text-muted-foreground block">
-                            Copies tabs into the new collection, leaving original groups untouched.
+                            Copies tabs into the new collection, leaving the original collections untouched.
                           </span>
                         </div>
                       </label>
@@ -1051,7 +1051,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                   TwoTab will rebuild your active library of <strong className="text-foreground">{summary.totalTabs} {summary.totalTabs === 1 ? 'tab' : 'tabs'}</strong> as domain-based collections.
                 </p>
                 <p className="text-destructive font-medium">
-                  All current active groups are replaced: their names and color tags are not kept. Archived groups are not touched.
+                  All current collections on the dashboard are replaced: their names and color tags are not kept. Archived collections are not touched.
                 </p>
 
                 <div className="p-3 bg-muted/30 rounded-xl border border-border/70 space-y-2 text-xs">
@@ -1117,7 +1117,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                     Automatic Rolling Backup Snapshot
                   </div>
                   <p className="text-[10px] text-muted-foreground">
-                    A snapshot is created first, so you can restore your previous groups from Settings → Rolling Backups.
+                    A snapshot is created first, so you can restore your previous collections from Settings → Rolling Backups.
                   </p>
                 </div>
               </div>

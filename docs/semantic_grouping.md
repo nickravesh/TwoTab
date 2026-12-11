@@ -298,7 +298,7 @@ On the labelled sample, names that fit their topic rose from 68% to 92%. On a la
 
 1. **Conflict check.** Every scanned group must still exist with the same tabs (same URLs and titles, in the same order). If anything changed since the scan, nothing is written and the function returns `{ success: false, conflict: true }`. The dashboard then offers **Re-scan**, which starts again from the scope step.
 2. **Plan** (`planReorganization`, pure). Each tab of a proposed group claims one occurrence in the scanned collections: same URL and title, first unclaimed occurrence in library order, so duplicates move one copy at a time.
-   - **Dates:** each new group gets the **newest date** of the collections its tabs came from (the same rule as Bundle Small Groups), so Stale Tabs and date sorting keep working.
+   - **Dates:** each new group gets the **newest date** of the collections its tabs came from (the same rule as Bundle Small Collections), so Stale Tabs and date sorting keep working.
    - **Leftovers:** every unclaimed tab stays in its collection, which keeps its id, name, date, color and position. A collection left empty is removed.
 3. **Snapshot.** A rolling snapshot of the current library is written. With no proposed group nothing is written at all.
 4. **New ids.** Every proposed group gets a new id from `generateUniqueGroupId`. Ids supplied by the caller are ignored.

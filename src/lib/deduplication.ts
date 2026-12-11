@@ -587,14 +587,14 @@ export function findDuplicateGroups(
         groupPairs.push({
           groupA: {
             id: groupUrlSets[i].group.id,
-            name: groupUrlSets[i].group.name || 'Untitled Group',
+            name: groupUrlSets[i].group.name || 'Saved Collection',
             date: groupUrlSets[i].group.date || new Date().toISOString(),
             tabCount: groupUrlSets[i].rawTabs.length,
             color: groupUrlSets[i].group.color,
           },
           groupB: {
             id: groupUrlSets[j].group.id,
-            name: groupUrlSets[j].group.name || 'Untitled Group',
+            name: groupUrlSets[j].group.name || 'Saved Collection',
             date: groupUrlSets[j].group.date || new Date().toISOString(),
             tabCount: groupUrlSets[j].rawTabs.length,
             color: groupUrlSets[j].group.color,

@@ -221,7 +221,7 @@ describe('<App /> dashboard', () => {
       // Workspace stats: 3 saved tabs, 2 active groups, 1 archived
       const stats = screen.getByText('Workspace Stats').closest('div.p-2\\.5') as HTMLElement;
       expect(within(stats).getByText('Saved Tabs').previousElementSibling?.textContent).toBe('3');
-      expect(within(stats).getByText('Active Groups').previousElementSibling?.textContent).toBe('2');
+      expect(within(stats).getByText('Collections').previousElementSibling?.textContent).toBe('2');
       expect(within(stats).getByText('Archived').previousElementSibling?.textContent).toBe('1');
     });
 
@@ -290,8 +290,8 @@ describe('<App /> dashboard', () => {
 
       fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'zzz-nothing' } });
 
-      await screen.findByText('No Matching Tab Groups');
-      screen.getByText('No tab collections match "zzz-nothing".');
+      await screen.findByText('No Matching Collections');
+      screen.getByText('No collections match "zzz-nothing".');
       fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
       await groupCard('Beta Secondary Group');
     });
@@ -302,7 +302,7 @@ describe('<App /> dashboard', () => {
       expect(cardOrder()).toEqual([1, 2]); // Newest first
 
       const chooseSort = async (label: string) => {
-        fireEvent.pointerDown(screen.getByTitle('Sort tab groups'), { button: 0, ctrlKey: false });
+        fireEvent.pointerDown(screen.getByRole('button', { name: /^Sort:/ }), { button: 0, ctrlKey: false });
         fireEvent.click(await screen.findByText(label));
       };
 
@@ -336,7 +336,7 @@ describe('<App /> dashboard', () => {
       fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'Google' } });
       await waitFor(() => expect(screen.queryByText('GitHub Repository')).toBeNull());
 
-      fireEvent.click(screen.getAllByTitle('Inspect & expand group')[0]);
+      fireEvent.click(screen.getAllByTitle('Open collection')[0]);
 
       const dialog = await screen.findByRole('dialog');
       within(dialog).getByText('Google Search');
@@ -353,11 +353,11 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await groupCard('Alpha Research Group');
 
-      fireEvent.click(screen.getAllByTitle('Rename group')[0]);
+      fireEvent.click(screen.getAllByTitle('Rename collection')[0]);
       fireEvent.change(screen.getByDisplayValue('Alpha Research Group'), { target: { value: 'Renamed Alpha Workspace' } });
       fireEvent.click(screen.getByTitle('Save name'));
 
-      await screen.findByText('Group renamed');
+      await screen.findByText('Collection renamed');
       await screen.findByText('Renamed Alpha Workspace');
       expect(mock.local.tabGroups.find((g) => g.id === 1)?.name).toBe('Renamed Alpha Workspace');
     });
@@ -366,7 +366,7 @@ describe('<App /> dashboard', () => {
       render(<App />);
       await groupCard('Alpha Research Group');
 
-      fireEvent.click(screen.getAllByTitle('Rename group')[0]);
+      fireEvent.click(screen.getAllByTitle('Rename collection')[0]);
       const input = screen.getByDisplayValue('Alpha Research Group');
       fireEvent.change(input, { target: { value: 'Discarded name' } });
       fireEvent.keyDown(input, { key: 'Escape' });
@@ -379,16 +379,16 @@ describe('<App /> dashboard', () => {
     it('archives a group and unarchives it from the Archive view', async () => {
       render(<App />);
 
-      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Archive group'));
-      await screen.findByText('Group archived');
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Archive collection'));
+      await screen.findByText('Collection archived');
       await waitFor(() => expect(screen.queryByText('Alpha Research Group')).toBeNull());
       expect(ids(mock.local.tabGroups)).toEqual([2]);
       expect(ids(mock.local.archivedGroups).sort()).toEqual([1, 3]);
 
       fireEvent.click(nav('Archive'));
       await groupCard('Old Archived Project');
-      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Unarchive group'));
-      await screen.findByText('Group unarchived');
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Unarchive collection'));
+      await screen.findByText('Collection moved back to the dashboard');
       await waitFor(() => expect(screen.queryByText('Alpha Research Group')).toBeNull());
 
       fireEvent.click(nav('Dashboard'));
@@ -403,7 +403,7 @@ describe('<App /> dashboard', () => {
       const card = await groupCard('Alpha Research Group');
       mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
 
-      fireEvent.click(within(card).getByTitle('Archive group'));
+      fireEvent.click(within(card).getByTitle('Archive collection'));
 
       expect((await screen.findByRole('alert')).textContent).toContain('Could not archive');
       expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
@@ -414,13 +414,13 @@ describe('<App /> dashboard', () => {
     it('deletes a group after confirming', async () => {
       render(<App />);
 
-      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Delete group'));
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Delete collection'));
       const dialog = await screen.findByRole('alertdialog');
       within(dialog).getByText('Confirm Deletion');
       expect(dialog.textContent).toContain('"Beta Secondary Group"');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
-      await screen.findByText('Group deleted');
+      await screen.findByText('Collection deleted');
       await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
       expect(ids(mock.local.tabGroups)).toEqual([1]);
     });
@@ -428,7 +428,7 @@ describe('<App /> dashboard', () => {
     it('keeps the group when deletion is cancelled', async () => {
       render(<App />);
 
-      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Delete group'));
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Delete collection'));
       const dialog = await screen.findByRole('alertdialog');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
@@ -437,29 +437,55 @@ describe('<App /> dashboard', () => {
       expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
     });
 
-    it('removes a single tab from a card after confirming', async () => {
+    it('removes a single tab from a card at once, and Undo puts it back in place', async () => {
       render(<App />);
       const alpha = await groupCard('Alpha Research Group');
 
-      fireEvent.click(within(alpha).getAllByTitle('Remove tab')[1]);
-      const dialog = await screen.findByRole('alertdialog');
-      expect(dialog.textContent).toContain('remove "GitHub Repository" from this group');
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-
+      fireEvent.click(within(alpha).getByRole('button', { name: 'Remove Google Search' }));
       await screen.findByText('Tab removed');
-      expect(mock.local.tabGroups.find((g) => g.id === 1)?.tabs).toEqual([ALPHA.tabs[0]]);
-      await waitFor(() => expect(screen.queryByText('GitHub Repository')).toBeNull());
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(mock.local.tabGroups.find((g) => g.id === 1)?.tabs).toEqual([ALPHA.tabs[1]]);
+      await waitFor(() => expect(screen.queryByText('Google Search')).toBeNull());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await screen.findByText('Tab restored');
+      expect(mock.local.tabGroups.find((g) => g.id === 1)?.tabs).toEqual(ALPHA.tabs);
+    });
+
+    it('removing the last tab removes the collection, and Undo brings it back where it was', async () => {
+      setupChrome({ tabGroups: [ALPHA, BETA, { ...ALPHA, id: 3, name: 'Gamma' }] });
+      render(<App />);
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: 'Remove GitHub Repository Copy' }));
+
+      await screen.findByText('Tab removed, and its empty collection with it');
+      expect(ids(mock.local.tabGroups)).toEqual([1, 3]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await screen.findByText('Tab restored');
+      expect(ids(mock.local.tabGroups)).toEqual([1, 2, 3]);
+      expect(mock.local.tabGroups[1]).toEqual(BETA);
+      await groupCard('Beta Secondary Group');
+    });
+
+    it('shows the tab controls to keyboard users, with names that say what they act on', async () => {
+      render(<App />);
+      const alpha = await groupCard('Alpha Research Group');
+      const remove = within(alpha).getByRole('button', { name: 'Remove GitHub Repository' });
+      const rename = within(alpha).getByRole('button', { name: 'Rename Alpha Research Group' });
+      // Hidden until hover, but shown when focused from the keyboard.
+      expect(remove.className).toContain('focus-visible:opacity-100');
+      expect(rename.className).toContain('focus-visible:opacity-100');
     });
 
     it('copies a group\'s URLs and pluralizes the toast', async () => {
       const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
       render(<App />);
 
-      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Copy all URLs in group'));
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Copy all URLs in this collection'));
       await screen.findByText('Copied 2 URLs to clipboard');
       expect(writeText).toHaveBeenLastCalledWith('https://www.google.com\nhttps://github.com/nickravesh/TwoTab');
 
-      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Copy all URLs in group'));
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByTitle('Copy all URLs in this collection'));
       await screen.findByText('Copied 1 URL to clipboard');
     });
 
@@ -470,7 +496,7 @@ describe('<App /> dashboard', () => {
       try {
         render(<App />);
 
-        fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Copy all URLs in group'));
+        fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Copy all URLs in this collection'));
 
         expect((await screen.findByRole('alert')).textContent).toContain('Failed to copy URLs to clipboard');
       } finally {
@@ -501,7 +527,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: 'Restore' }));
 
-      await screen.findByText('Restored 1 tab & removed the group');
+      await screen.findByText('Restored 1 tab & removed the collection');
       expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: [BETA.tabs[0].url], focused: true });
       await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
       expect(ids(mock.local.tabGroups)).toEqual([1]);
@@ -515,7 +541,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: 'Restore' }));
 
-      expect((await screen.findByRole('alert')).textContent).toContain('Failed to restore group');
+      expect((await screen.findByRole('alert')).textContent).toContain('Failed to restore collection');
       expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
     });
 
@@ -525,7 +551,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Restore All/ }));
       const dialog = await screen.findByRole('alertdialog');
-      expect(dialog.textContent).toContain('This will open 3 tabs across 2 groups');
+      expect(dialog.textContent).toContain('This will open 3 tabs across 2 collections');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -541,7 +567,7 @@ describe('<App /> dashboard', () => {
       const dialog = await screen.findByRole('alertdialog');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Restore All' }));
 
-      await screen.findByText('Restored 3 tabs across 2 groups');
+      await screen.findByText('Restored 3 tabs from 2 collections');
       expect(mock.chrome.windows.create).toHaveBeenCalledWith({
         url: [...ALPHA.tabs, ...BETA.tabs].map((t) => t.url),
         focused: true,
@@ -784,6 +810,28 @@ describe('<App /> dashboard', () => {
       expect(localStorage.getItem('twotab_sidebar_collapsed')).toBe('true');
     });
 
+    it('starts collapsed in a narrow window, and expanding it there does not change the saved choice', async () => {
+      vi.spyOn(window, 'matchMedia').mockImplementation(
+        (query: string) =>
+          ({
+            matches: query === '(max-width: 899px)',
+            media: query,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+          }) as unknown as MediaQueryList
+      );
+      localStorage.setItem('twotab_sidebar_collapsed', 'false');
+      const { container } = render(<App />);
+      const aside = container.querySelector('aside') as HTMLElement;
+      expect(aside.getAttribute('data-collapsed')).toBe('true');
+
+      fireEvent.click(screen.getByTestId('toolbar-sidebar-toggle'));
+      expect(aside.getAttribute('data-collapsed')).toBe('false');
+      await new Promise((r) => setTimeout(r, 400)); // past the debounced save
+      expect(localStorage.getItem('twotab_sidebar_collapsed')).toBe('false');
+      expect(mock.local.data[PREFERENCES_STORAGE_KEY].sidebarCollapsed).toBe(false);
+    });
+
     it('does not toggle the sidebar while typing in an input', () => {
       const { container } = render(<App />);
       const aside = container.querySelector('aside') as HTMLElement;
@@ -981,7 +1029,7 @@ describe('<App /> dashboard', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Always/ }));
       await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].lazyLoadRestoration).toBe('always'));
 
-      fireEvent.click(screen.getByRole('button', { name: /Large Groups Only/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Large Collections Only/i }));
       fireEvent.click(await screen.findByRole('button', { name: '20' }));
       await waitFor(() => expect(mock.local.data[PREFERENCES_STORAGE_KEY].lazyLoadThreshold).toBe(20));
     });
@@ -1032,7 +1080,9 @@ describe('<App /> dashboard', () => {
       await screen.findByText('Rolling snapshot created successfully!');
       expect(mock.local.snapshots).toHaveLength(1);
       expect(ids(mock.local.snapshots[0].data.tabGroups ?? [])).toEqual([1, 2]);
-      screen.getByText('3 groups • 4 tabs');
+      screen.getByText('3 collections • 4 tabs');
+      // The count matches how many snapshots are really kept (10), not a stale 5.
+      screen.getByText('1 of 10 kept');
     });
 
     it('restores a snapshot after confirming', async () => {
@@ -1043,7 +1093,7 @@ describe('<App /> dashboard', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
       const dialog = await screen.findByRole('alertdialog');
       within(dialog).getByText('Restore Rolling Snapshot?');
-      expect(dialog.textContent).toContain('(1 groups, 1 tabs)');
+      expect(dialog.textContent).toContain('(1 collection, 1 tab)');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Restore Snapshot' }));
 
       await screen.findByText('Snapshot restored successfully!');
@@ -1247,7 +1297,7 @@ describe('<App /> dashboard', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
 
-      await screen.findByText(/^Imported 2 tabs in 1 group.*\(Merged\)!$/);
+      await screen.findByText(/^Imported 2 tabs in 1 collection.*\(Merged\)!$/);
       expect(ids(mock.local.tabGroups)).toEqual(expect.arrayContaining([1, 2]));
       expect(newGroups()).toHaveLength(1);
       expect(newGroups()[0].tabs).toEqual([
@@ -1313,7 +1363,7 @@ describe('<App /> dashboard', () => {
 
       chooseFile('list.txt', 'https://vitest.dev | Vitest\nhttps://wxt.dev | WXT');
 
-      await screen.findByText(/^Imported 2 tabs in 1 group.*\(Merged\)!$/);
+      await screen.findByText(/^Imported 2 tabs in 1 collection.*\(Merged\)!$/);
       expect(newGroups()[0].tabs).toEqual([
         { title: 'Vitest', url: 'https://vitest.dev' },
         { title: 'WXT', url: 'https://wxt.dev' },
@@ -1346,7 +1396,7 @@ describe('<App /> dashboard', () => {
       dialog = await screen.findByRole('alertdialog');
       fireEvent.click(within(dialog).getByRole('button', { name: /Replace Library/i }));
 
-      await screen.findByText(/^Imported 1 tab in 1 group.*\(Replaced\)!$/);
+      await screen.findByText(/^Imported 1 tab in 1 collection.*\(Replaced\)!$/);
       expect(mock.local.tabGroups.flatMap((g) => g.tabs)).toEqual([{ title: 'Only', url: 'https://only.example.com' }]);
       expect(mock.local.archivedGroups).toEqual([]);
     });

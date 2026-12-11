@@ -29,7 +29,7 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
 
     expect(screen.getByText('Core Workflows at a Glance')).toBeDefined();
     expect(screen.getAllByText('1-Click Window Capture').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Tab Group Inspector').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Collection Inspector').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Power Tools Hub').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Zero-Bandwidth Restoration').length).toBeGreaterThan(0);
   });

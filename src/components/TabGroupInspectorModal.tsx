@@ -379,7 +379,7 @@ export function TabGroupInspectorModal({
       await deleteGroupFromAnyList(snapshot.extractedGroupId);
     }
     setSelectedIndices(new Set());
-    if (!restored) onNotify?.('This group no longer exists, so the change could not be undone.', 'error');
+    if (!restored) onNotify?.('This collection no longer exists, so the change could not be undone.', 'error');
     onGroupUpdated();
   };
 
@@ -742,7 +742,7 @@ export function TabGroupInspectorModal({
                         setIsEditingTitle(false);
                       }
                     }}
-                    aria-label="Group name"
+                    aria-label="Collection name"
                     className="h-8 text-sm font-semibold bg-background border-input text-foreground focus-visible:ring-1 focus-visible:ring-primary"
                     autoFocus
                   />
@@ -765,11 +765,11 @@ export function TabGroupInspectorModal({
                       setIsEditingTitle(true);
                     }
                   }}
-                  title="Click to rename group"
-                  aria-label={`Rename group ${group.name || 'Saved Group'}`}
+                  title="Click to rename"
+                  aria-label={`Rename ${group.name || 'Saved Collection'}`}
                 >
                   <h2 id={titleId} className="text-base font-bold tracking-tight text-foreground truncate group-hover/title:text-primary transition-colors">
-                    {group.name || 'Saved Group'}
+                    {group.name || 'Saved Collection'}
                   </h2>
                   <Edit2 className="w-3.5 h-3.5 opacity-0 group-hover/title:opacity-70 transition-opacity text-muted-foreground shrink-0" />
                 </div>
@@ -792,8 +792,8 @@ export function TabGroupInspectorModal({
                 ref={searchInputRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter tabs in this group... (⌘F)"
-                aria-label="Filter tabs in this group"
+                placeholder="Filter tabs in this collection... (⌘F)"
+                aria-label="Filter tabs in this collection"
                 className="h-8 pl-8 pr-7 text-xs bg-background/80 border-input text-foreground focus-visible:ring-1 focus-visible:ring-primary rounded-lg w-full"
               />
               {searchQuery && (
@@ -1137,7 +1137,7 @@ export function TabGroupInspectorModal({
               onClick={() => setShowDeleteConfirm(true)}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Group</span>
+              <span>Delete Collection</span>
             </Button>
 
             {/* Export Dropdown */}
@@ -1197,7 +1197,7 @@ export function TabGroupInspectorModal({
               type="button"
               className="h-8 px-3.5 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
               onClick={handleRestoreCurrent}
-              title="Open this group's tabs in the current window"
+              title="Open this collection's tabs in the current window"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Restore</span>
@@ -1245,10 +1245,10 @@ export function TabGroupInspectorModal({
               <div className="space-y-2 text-left">
                 <h3 id="inspector-delete-title" className="text-base font-semibold text-foreground flex items-center gap-2">
                   <Trash2 className="w-4 h-4 text-destructive" />
-                  Delete Tab Group?
+                  Delete Collection?
                 </h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Are you sure you want to delete <strong className="text-foreground font-medium">"{group.name || 'Saved Group'}"</strong>? All {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} in this collection will be permanently deleted.
+                  Are you sure you want to delete <strong className="text-foreground font-medium">"{group.name || 'Saved Collection'}"</strong>? All {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} in this collection will be permanently deleted.
                 </p>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -1267,11 +1267,11 @@ export function TabGroupInspectorModal({
                   className="h-8 text-xs font-medium bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm"
                   onClick={() => {
                     setShowDeleteConfirm(false);
-                    onDeleteGroup(group.id, group.name || 'Saved Group');
+                    onDeleteGroup(group.id, group.name || 'Saved Collection');
                     handleClose();
                   }}
                 >
-                  Delete Group
+                  Delete Collection
                 </Button>
               </div>
             </div>

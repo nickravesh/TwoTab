@@ -90,8 +90,8 @@ describe('<PopupApp />', () => {
     screen.getByRole('button', { name: /Save Tab/i });
     screen.getByRole('button', { name: /Save Window/i });
 
-    await screen.findByText('Recent Stashes');
-    expect(await screen.findByText('2 stashes')).toBeTruthy();
+    await screen.findByText('Recent Collections');
+    expect(await screen.findByText('2 collections')).toBeTruthy();
     const research = await stashCard('Research Paper Tabs');
     within(research).getByText('3 tabs');
     within(research).getByText('arXiv Quantum Computing');
@@ -103,7 +103,7 @@ describe('<PopupApp />', () => {
     setupChrome({ tabGroups: [] });
     render(<App />);
 
-    await screen.findByText('No recent stashes');
+    await screen.findByText('No saved collections yet');
     screen.getByText(/Save your active tab or window above to clear clutter/i);
     expect(screen.queryByText(/^\d+ stash(es)?$/)).toBeNull();
   });
@@ -212,14 +212,14 @@ describe('<PopupApp />', () => {
       cb({ status: 'success', count: 2 });
     });
     render(<App />);
-    await screen.findByText('2 stashes');
+    await screen.findByText('2 collections');
 
     fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
     await screen.findByText('Saved 2 tabs!');
     expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
     await screen.findByText('Fresh Window');
-    screen.getByText('3 stashes');
+    screen.getByText('3 collections');
   });
 
   it('uses singular wording when one tab was saved', async () => {
@@ -320,7 +320,7 @@ describe('<PopupApp />', () => {
     await waitFor(() => expect(screen.queryByText('Social Media Feed')).toBeNull());
     expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: [SOCIAL.tabs[0].url], focused: true });
     expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101]);
-    screen.getByText('1 stash');
+    screen.getByText('1 collection');
   });
 
   it('keeps the stash when opening its tabs fails', async () => {
@@ -347,7 +347,7 @@ describe('<PopupApp />', () => {
     fireEvent.click(within(await stashCard('Research Paper Tabs')).getByRole('button', { name: /Delete/i }));
 
     const dialog = await screen.findByRole('dialog');
-    within(dialog).getByText('Delete Stash');
+    within(dialog).getByText('Delete Collection');
     expect(dialog.textContent).toContain('"Research Paper Tabs"');
 
     fireEvent.click(within(dialog).getByRole('button', { name: /^Delete$/i }));

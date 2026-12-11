@@ -220,7 +220,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     render(<StaleTabsTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Collections/i }));
     expect(screen.getByText('Bundle Small Collections into One')).toBeTruthy();
     const nameInput = screen.getByPlaceholderText(/Cold Storage Archive \(Q1 2026\)/) as HTMLInputElement;
     expect(nameInput.value).toMatch(/^Cold Storage Archive \(.+\)$/);
@@ -230,7 +230,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
     expect(bundleSpy).toHaveBeenCalledWith([102, 101], { groupName: nameInput.value, groupColor: 'purple' });
     expect((await screen.findByRole('status')).textContent).toContain(
-      'Bundled 2 small collections (3 tabs) into one group in your Archive'
+      'Bundled 2 small collections (3 tabs) into one collection in your Archive'
     );
   });
 
@@ -243,7 +243,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     const { unmount } = render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Collections/i }));
     let dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByPlaceholderText(/Cold Storage Archive/), { target: { value: '  Trip leftovers  ' } });
     fireEvent.click(within(dialog).getByTitle('Cyan'));
@@ -254,7 +254,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     unmount();
 
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
-    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Collections/i }));
     dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByPlaceholderText(/Cold Storage Archive/), { target: { value: '   ' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Bundle into 1 Collection/i }));
@@ -269,7 +269,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Bundle Small Collections/i }));
     fireEvent.click(screen.getByRole('button', { name: /Bundle into 1 Collection/i }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -407,7 +407,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     await waitFor(() => expect(copySpy).toHaveBeenCalledTimes(1));
     const md = copySpy.mock.calls[0][0];
     expect(md).toContain('# TwoTab Dormant Collections Archive');
-    expect(md).toContain('2 groups, 3 total tabs');
+    expect(md).toContain('2 collections, 3 total tabs');
     expect(md).toContain('## Legacy Project Spec (2 tabs)');
     expect(md).toContain('- [Project Spec RFC](https://docs.google.com/document/d/1)');
     expect(md).toContain('- [Legacy Architecture](https://github.com/org/repo)');

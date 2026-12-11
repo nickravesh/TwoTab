@@ -87,7 +87,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
     expect(screen.getByText('Smart Duplicate & Mirror Cleaner')).toBeTruthy();
     expect(screen.getByText('Redundant Tabs')).toBeTruthy();
     expect(screen.getByText('Duplicated Pages')).toBeTruthy();
-    expect(screen.getByText('Groups Affected')).toBeTruthy();
+    expect(screen.getByText('Collections Affected')).toBeTruthy();
     expect(screen.queryByText('Est. Memory Saved')).toBeNull();
 
     // 3 pages saved twice: 3 redundant copies
@@ -140,7 +140,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
     // Both groups have 3 tabs: the tie keeps the first-saved copy
     fireEvent.change(strategySelect, { target: { value: 'keep_largest' } });
     expect(keptGroupIn('GitHub Documentation')).toBe('Work Research');
-    expect(within(clusterCard('GitHub Documentation')).getByText('Largest Group')).toBeTruthy();
+    expect(within(clusterCard('GitHub Documentation')).getByText('Largest Collection')).toBeTruthy();
   });
 
   it('toggles collapse and expand for duplicate clusters', () => {
@@ -183,7 +183,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
       ['Vite Guide', 'canonical'],
     ]);
 
-    expect((await screen.findByRole('status')).textContent).toContain('Cleaned 3 duplicate tabs (removed 1 empty group)');
+    expect((await screen.findByRole('status')).textContent).toContain('Cleaned 3 duplicate tabs (removed 1 empty collection)');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -329,15 +329,15 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
 
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Similar Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Similar Collections/i }));
 
     expect(screen.getByText(/"Work Research"/i)).toBeTruthy();
     expect(screen.getByText(/"Duplicate Group"/i)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Merge Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Merge Collections/i }));
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Merge Overlapping Tab Groups')).toBeTruthy();
+    expect(within(dialog).getByText('Merge Overlapping Collections')).toBeTruthy();
     expect(dialog.textContent).toContain('Merge "Work Research" into "Duplicate Group"?');
 
     fireEvent.click(within(dialog).getByRole('button', { name: /Confirm & Merge/i }));
@@ -354,8 +354,8 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
 
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Similar Groups/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Merge Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Similar Collections/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Merge Collections/i }));
     fireEvent.click(screen.getByRole('button', { name: /Swap direction/i }));
     expect(screen.getByRole('dialog').textContent).toContain('Merge "Duplicate Group" into "Work Research"?');
     fireEvent.click(screen.getByRole('button', { name: /Confirm & Merge/i }));
@@ -371,12 +371,12 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
 
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(screen.getByRole('button', { name: /Similar Groups/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Merge Groups/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Similar Collections/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Merge Collections/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm & Merge/i }));
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'One of these groups no longer exists. Nothing was merged.'
+      'One of these collections no longer exists. Nothing was merged.'
     );
   });
 });

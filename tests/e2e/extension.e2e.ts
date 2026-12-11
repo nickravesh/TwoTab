@@ -181,3 +181,45 @@ test.describe('clustering worker', () => {
     expect(result.clusters.map((c: { name: string }) => c.name)).toEqual(['Python', 'Bread']);
   });
 });
+
+test.describe('narrow windows', () => {
+  test('the header never overflows, the title and Save Window stay visible, and cards get fewer columns', async ({ openExtensionPage, serviceWorker }) => {
+    await serviceWorker.evaluate(async () => {
+      const tabs = [{ title: 'A tab', url: 'https://example.com/a' }];
+      const date = new Date().toISOString();
+      await chrome.storage.local.set({
+        tabGroups: Array.from({ length: 6 }, (_, i) => ({ id: i + 1, name: `Collection ${i + 1}`, date, tabs })),
+      });
+    });
+    const page = await openExtensionPage('tabs.html');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByText('Collection 1').waitFor();
+
+    for (const width of [1440, 1024, 800, 700]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect
+        .poll(async () => page.evaluate(() => {
+          const header = document.querySelector('header')!;
+          return header.scrollWidth <= header.clientWidth + 1;
+        }), { message: `header fits at ${width}px` })
+        .toBe(true);
+      await expect
+        .poll(async () => page.evaluate(() => {
+          // Either fully shown, or deliberately visible to screen readers only.
+          const title = document.querySelector('header h2')!;
+          return title.classList.contains('sr-only') || title.scrollWidth <= title.clientWidth;
+        }), { message: `page title not cut off at ${width}px` })
+        .toBe(true);
+      const save = page.getByRole('button', { name: /Save Window/ }).first();
+      const box = (await save.boundingBox())!;
+      expect(box.x + box.width, `Save Window visible at ${width}px`).toBeLessThanOrEqual(width);
+      // Cards never get narrower than the minimum width (280 px) the grid allows.
+      await expect
+        .poll(async () => page.evaluate(() => document.querySelector('[data-group-id]')!.getBoundingClientRect().width), {
+          message: `card width at ${width}px`,
+        })
+        .toBeGreaterThanOrEqual(280);
+    }
+  });
+});
+

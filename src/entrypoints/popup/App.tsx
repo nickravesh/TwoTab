@@ -244,7 +244,7 @@ function PopupContent() {
           <DialogHeader>
             <DialogTitle className="text-sm font-bold text-foreground flex items-center gap-2">
               <Trash2 className="w-4 h-4 text-destructive" />
-              Delete Stash
+              Delete Collection
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground pt-1 leading-relaxed">
               Are you sure you want to delete <strong className="text-foreground">"{deleteConfirm?.title}"</strong>? This action cannot be undone.
@@ -454,11 +454,11 @@ function PopupContent() {
       <section className="flex-1 flex flex-col min-h-0 px-3.5 pb-3">
         <div className="flex items-center justify-between py-1.5 px-0.5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 flex items-center gap-1.5">
-            <Clock className="w-3 h-3 text-primary" /> Recent Stashes
+            <Clock className="w-3 h-3 text-primary" /> Recent Collections
           </span>
           {groups.length > 0 && (
             <span className="text-[10px] font-semibold text-muted-foreground bg-card px-2 py-0.5 rounded-full border border-border/60 shadow-2xs">
-              {groups.length} {groups.length === 1 ? 'stash' : 'stashes'}
+              {groups.length} {groups.length === 1 ? 'collection' : 'collections'}
             </span>
           )}
         </div>
@@ -468,7 +468,7 @@ function PopupContent() {
             <div className="w-10 h-10 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mb-2 text-primary animate-float">
               <Sparkles className="w-5 h-5" />
             </div>
-            <p className="text-xs font-semibold text-foreground mb-0.5">No recent stashes</p>
+            <p className="text-xs font-semibold text-foreground mb-0.5">No saved collections yet</p>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
               Save your active tab or window above to clear clutter.
             </p>
@@ -485,7 +485,7 @@ function PopupContent() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
                     <span className="font-semibold text-xs text-foreground truncate" title={group.name}>
-                      {group.name || 'Window Stash'}
+                      {group.name || 'Saved Collection'}
                     </span>
                     <span className="text-[10px] text-muted-foreground/70 shrink-0">
                       • {getRelativeTime(group.date)}
@@ -539,7 +539,7 @@ function PopupContent() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setDeleteConfirm({ id: group.id, title: group.name || 'Window Stash' })}
+                    onClick={() => setDeleteConfirm({ id: group.id, title: group.name || 'Saved Collection' })}
                     className="btn-spring h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors"
                   >
                     <Trash2 className="w-3 h-3 mr-1" /> Delete

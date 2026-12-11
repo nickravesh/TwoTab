@@ -1,6 +1,6 @@
 # Known Issues & Remediation Log
 
-> Last updated for v1.18.0 (the audit of v1.17.0, its fixes, and the grouping redesign).
+> Last updated after v1.18.0 (the audit of v1.17.0, its fixes, the grouping redesign, and the UI/UX review).
 >
 > - **Part 1** lists what is still open.
 > - **Part 2** records every issue found in the audit and how it was fixed, so reviewers can trace each change.
@@ -35,6 +35,7 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
 | 3 | 🟡 | **Names of mixed topics can still be weak** | Most topics get a clear keyword name ("Python", "Tokyo & Japan"), and weak ones are now named after a general topic when one fits well. Topics that mix several subjects can still get a vague name ("Online"), or one taken from a common foreign word |
 | 8 | 🟡 | **The Arabic-script reference mean comes from only 18 sample tabs, and Cyrillic and CJK have none** (they use the Latin one) | Centring only leans on the reference for small selections. More non-Latin sample tabs, or a multilingual model, would improve small Persian, Russian or Japanese selections |
+| 9 | 🟡 | **Smaller UI/UX review findings** | Not fixed yet: the archive and unarchive icons look alike; page titles differ from the sidebar names; switches in Settings are styled in more than one way; AI settings are spread over several places; some labels use jargon; Link Health has three scan buttons; some long text is cut off; the "RAM saved" figure is a rough estimate; search results say "1 tab" without "of 3" |
 
 Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed).
 
@@ -104,9 +105,9 @@ Commits on `fix/audit-remediation`:
 | The popup's Save Tab ignored Protect Pinned Tabs | It uses the background `saveActiveTab` |
 | Tabs closed by a save appeared in Recently Closed | They are excluded (`tabsClosedBySave`) |
 | Inspector restore ignored preferences, and was labelled "Restore All" | It uses the user's lazy-load settings with explicit destination overrides, reports its result, and is labelled "Restore" |
-| Lazy-load settings had no UI | Settings → Dormant Tab Restoration (Large Groups Only 5/10/15/20, Always, Never) |
+| Lazy-load settings had no UI | Settings → Dormant Tab Restoration (Large Collections Only 5/10/15/20, Always, Never) |
 | The Clear All dialog claimed preferences were wiped | The text matches the behaviour. Clear All also removes caches and keeps a snapshot |
-| Removing one card tab removed every duplicate of its URL | `deleteTabFromGroup` removes a single tab |
+| Removing one card tab removed every duplicate of its URL | A single tab is removed (`deleteTabFromGroup`; since the UI/UX review, `removeTabWithUndo`) |
 | The dashboard listened for a misspelled key (`archivedTabGroups`) | Listens to `archivedGroups`. Preference changes merge over defaults |
 | Link Health scans could hang (Stop, or the offline timeout) and orphan the controller; the worker died with "scanning" persisted | Both wait gates are woken. Superseded controllers are ignored. Stale state is recovered on worker startup |
 | Paused requests were recorded as "Aborted by parent signal" | Abort controllers are created when a request starts, and scan aborts are re-queued |
@@ -185,6 +186,16 @@ Each fix has a test that fails on the old code.
 | Open #4 | Every progress tick broadcast the full results map (O(n²) messaging); a HEAD timeout was not retried | Progress messages carry only the newest result; the full map is sent once on completion. A HEAD timeout is retried once with GET before the link is reported as timed out |
 | Open #6 | About 65 raw palette classes (blue/purple/orange…) in Link Health, Stale Tabs and Duplicates | Replaced by the `info` token and two new category tokens, `archive` and `highlight`, defined for every theme. `src/assets/designTokens.test.ts` fails on any new raw palette class and checks that every theme defines every status and category token |
 | Manual browser checklist | Chrome-only behaviour was verified by hand | Playwright tests (`npm run test:e2e`) load the built extension in Chromium and check the shortcut bindings, cross-context locking, the pre-paint theme, favicons and the ORT files |
+
+### UI/UX review fixes (after v1.18.0)
+
+| Sev | Finding | Fix |
+|---|---|---|
+| 🟠 | Narrow windows broke the dashboard: at 1024 px the header overflowed and cut off Save Window; the grid kept 3 columns at every width, so card titles collapsed and Restore buttons were clipped; the sidebar stayed open | The grid's width observer never attached, because the grid first renders a loading placeholder without its ref; it now follows the element through a callback ref, so columns follow the real width (cards ≥ 280 px). Below 900 px the header shows icon-only buttons (names kept in tooltips and `aria-label`), and the sidebar starts collapsed without changing the saved choice |
+| 🟠 | Settings said "1 of 5 preserved" while 10 snapshots are kept | The label reads `MAX_BACKUP_SNAPSHOTS`: "1 of 10 kept" |
+| 🟠 | Keyboard focus on card buttons was invisible: the ✕ and the rename pencil stayed transparent when focused, and tab links had no focus ring | They appear on `:focus-visible`, and links and the pencil show a focus ring. The ✕ and the pencil have descriptive names ("Remove <tab>", "Rename <collection>") |
+| 🟡 | One thing had three names: groups, collections and stashes | The UI says "collection" everywhere. "Group" is kept for Chrome tab groups and the groups Intelligent Grouping proposes. The Help Center calls the Inspector the "Collection Inspector" and still finds the old words |
+| 🟡 | Removing one tab from a card needed a confirmation dialog, unlike the Inspector and the Tools | It is removed at once with **Undo** for 10 s (`removeTabWithUndo` / `restoreRemovedTab`). Undo puts the tab back in place; when the last tab took its collection with it, Undo brings the collection back where it was, following it to the Archive if it moved there |
 
 ### 🟡 Accessibility, polish, maintenance
 

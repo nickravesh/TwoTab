@@ -40,8 +40,8 @@ export interface SortOptionItem {
 }
 
 export const SORT_OPTIONS: SortOptionItem[] = [
-  { id: 'date-desc', label: 'Newest First', description: 'Recent groups first' },
-  { id: 'date-asc', label: 'Oldest First', description: 'Earliest groups first' },
+  { id: 'date-desc', label: 'Newest First', description: 'Recent collections first' },
+  { id: 'date-asc', label: 'Oldest First', description: 'Earliest collections first' },
   { id: 'tabs-desc', label: 'Most Tabs', description: 'Largest collections first' },
   { id: 'tabs-asc', label: 'Fewest Tabs', description: 'Smallest collections first' },
   { id: 'title-asc', label: 'Name (A → Z)', description: 'Alphabetical order' },
@@ -135,9 +135,9 @@ export function filterAndSortTabGroups(
       case 'tabs-asc':
         return (a.tabs?.length || 0) - (b.tabs?.length || 0);
       case 'title-asc':
-        return (a.name || 'Saved Group').localeCompare(b.name || 'Saved Group');
+        return (a.name || 'Saved Collection').localeCompare(b.name || 'Saved Collection');
       case 'title-desc':
-        return (b.name || 'Saved Group').localeCompare(a.name || 'Saved Group');
+        return (b.name || 'Saved Collection').localeCompare(a.name || 'Saved Collection');
       case 'color': {
         const colorOrder = ['blue', 'cyan', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'grey', 'none'];
         const aIdx = colorOrder.indexOf(a.color || 'none');
@@ -845,6 +845,84 @@ export async function deleteTabFromGroup(groupId: number, tabUrl: string, tabInd
   );
 }
 
+/** What `removeTabWithUndo` removed, so `restoreRemovedTab` can put it back. */
+export interface RemovedTab {
+  groupId: number;
+  list: 'tabGroups' | 'archivedGroups';
+  tab: Tab;
+  index: number;
+  /** The whole collection, when removing its last tab removed it, with its place in the list. */
+  removedGroup?: { group: TabGroup; position: number };
+}
+
+/**
+ * Removes one tab (found at `tabIndex` if it is still there, otherwise by URL)
+ * and returns what is needed to undo it. A collection left empty is removed.
+ * Returns null when the collection or tab no longer exists.
+ */
+export async function removeTabWithUndo(groupId: number, tabUrl: string, tabIndex?: number): Promise<RemovedTab | null> {
+  return storageQueue.enqueue(async () => {
+    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+    for (const key of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
+      const list = normaliseGroupList(data[key]);
+      const position = list.findIndex((g) => g.id === groupId);
+      if (position === -1) continue;
+      const group = list[position];
+      const index =
+        typeof tabIndex === 'number' && group.tabs[tabIndex]?.url === tabUrl
+          ? tabIndex
+          : group.tabs.findIndex((t) => t.url === tabUrl);
+      if (index === -1) return null;
+
+      const tabs = [...group.tabs];
+      const [tab] = tabs.splice(index, 1);
+      const next = [...list];
+      const removed: RemovedTab = { groupId, list: key, tab, index };
+      if (tabs.length === 0) {
+        next.splice(position, 1);
+        removed.removedGroup = { group, position };
+      } else {
+        next[position] = { ...group, tabs };
+      }
+      await safeStorageSet({ [key]: next });
+      return removed;
+    }
+    return null;
+  });
+}
+
+/**
+ * Undoes `removeTabWithUndo`: puts the tab back at its place, or the whole
+ * collection back if it was removed. Returns false when the collection was
+ * deleted since (and was not removed by this tab).
+ */
+export async function restoreRemovedTab(removed: RemovedTab): Promise<boolean> {
+  return storageQueue.enqueue(async () => {
+    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
+    const lists: Record<GroupListKey, TabGroup[]> = {
+      tabGroups: normaliseGroupList(data.tabGroups),
+      archivedGroups: normaliseGroupList(data.archivedGroups),
+    };
+    for (const key of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
+      const position = lists[key].findIndex((g) => g.id === removed.groupId);
+      if (position === -1) continue;
+      // The collection exists (it may have moved to the other list): put the tab back.
+      const group = lists[key][position];
+      const tabs = [...group.tabs];
+      tabs.splice(Math.min(removed.index, tabs.length), 0, removed.tab);
+      const next = [...lists[key]];
+      next[position] = { ...group, tabs };
+      await safeStorageSet({ [key]: next });
+      return true;
+    }
+    if (!removed.removedGroup) return false;
+    const next = [...lists[removed.list]];
+    next.splice(Math.min(removed.removedGroup.position, next.length), 0, removed.removedGroup.group);
+    await safeStorageSet({ [removed.list]: next });
+    return true;
+  });
+}
+
 export async function renameGroup(id: number, newName: string): Promise<void> {
   const trimmed = newName.trim();
   if (!trimmed) return;
@@ -918,7 +996,7 @@ export async function extractTabsToNewGroup(
     const newGroup: TabGroup = {
       id: newGroupId,
       date: new Date().toISOString(),
-      name: (newGroupName || `${sourceGroup.name || 'Saved Group'} (Extract)`).trim(),
+      name: (newGroupName || `${sourceGroup.name || 'Saved Collection'} (Extract)`).trim(),
       tabs: extractedTabs,
       color: sourceGroup.color,
     };
@@ -934,7 +1012,7 @@ export async function extractTabsToNewGroup(
 
 export function exportSingleGroupAsMarkdown(group: TabGroup): string {
   const lines: string[] = [];
-  lines.push(`## ${group.name || 'Saved Group'} (${group.tabs.length} tabs)`);
+  lines.push(`## ${group.name || 'Saved Collection'} (${group.tabs.length} tabs)`);
   lines.push(`*Created: ${new Date(group.date).toLocaleString()}*\n`);
   for (const tab of group.tabs) {
     const title = (tab.title || tab.url).replace(/[\[\]]/g, '');
@@ -1317,7 +1395,7 @@ export async function exportAsMarkdown(): Promise<string> {
   if (tabGroups.length > 0) {
     md += `## 📂 Active Tab Groups (${tabGroups.length})\n\n`;
     for (const g of tabGroups) {
-      const title = g.name || 'Saved Group';
+      const title = g.name || 'Saved Collection';
       const date = g.date ? new Date(g.date).toLocaleString() : 'Unknown date';
       md += `### ${title} — *${date}* (${g.tabs.length} tabs)\n\n`;
       for (const t of g.tabs) {
@@ -1331,7 +1409,7 @@ export async function exportAsMarkdown(): Promise<string> {
   if (archivedGroups.length > 0) {
     md += `## 📦 Archived Groups (${archivedGroups.length})\n\n`;
     for (const g of archivedGroups) {
-      const title = g.name || 'Archived Group';
+      const title = g.name || 'Archived Collection';
       const date = g.date ? new Date(g.date).toLocaleString() : 'Unknown date';
       md += `### ${title} — *${date}* (${g.tabs.length} tabs)\n\n`;
       for (const t of g.tabs) {
@@ -1393,7 +1471,7 @@ export async function exportAsHtmlBookmarks(): Promise<string> {
 `;
 
   for (const g of tabGroups) {
-    const groupName = g.name || 'Saved Group';
+    const groupName = g.name || 'Saved Collection';
     const groupDate = Math.floor(new Date(g.date).getTime() / 1000) || Math.floor(Date.now() / 1000);
     html += `        <DT><H3 ADD_DATE="${groupDate}">${escapeHtml(groupName)}</H3>\n        <DL><p>\n`;
     for (const t of g.tabs) {
@@ -1405,7 +1483,7 @@ export async function exportAsHtmlBookmarks(): Promise<string> {
   if (archivedGroups.length > 0) {
     html += `        <DT><H3 ADD_DATE="${Math.floor(Date.now() / 1000)}">Archive</H3>\n        <DL><p>\n`;
     for (const g of archivedGroups) {
-      const groupName = g.name || 'Archived Group';
+      const groupName = g.name || 'Archived Collection';
       const groupDate = Math.floor(new Date(g.date).getTime() / 1000) || Math.floor(Date.now() / 1000);
       html += `            <DT><H3 ADD_DATE="${groupDate}">${escapeHtml(groupName)}</H3>\n            <DL><p>\n`;
       for (const t of g.tabs) {
@@ -1428,7 +1506,7 @@ export async function exportAsCsv(): Promise<string> {
   const rows: string[] = ['"Section","Group Name","Tab Title","URL","Saved Date"'];
 
   const addGroup = (section: string, g: TabGroup) => {
-    const gName = (g.name || 'Saved Group').replace(/"/g, '""');
+    const gName = (g.name || 'Saved Collection').replace(/"/g, '""');
     const gDate = (g.date || '').replace(/"/g, '""');
     for (const t of g.tabs) {
       const title = (t.title || t.url || '').replace(/"/g, '""');

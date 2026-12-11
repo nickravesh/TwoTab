@@ -1,6 +1,6 @@
 # Development, Testing & Release
 
-> Describes v1.18.0. On 2026-12-10, `npm test` passed with 48 test files and 1137 tests, line coverage was about 91%, `npm run test:e2e` passed 9 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
+> Describes v1.18.0. On 2026-12-10, `npm test` passed with 48 test files and 1144 tests, line coverage was about 91%, `npm run test:e2e` passed 10 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
 
 ---
 
@@ -100,7 +100,7 @@ npx vitest run --sequence.shuffle               # check for order-dependent test
 
 ### Browser tests (Playwright)
 
-Some behaviour exists only in a real Chrome: shortcut bindings, Web Locks shared between the service worker and pages, the pre-paint theme script, the `_favicon` endpoint and the extension CSP. `tests/e2e/` checks these against the built extension.
+Some behaviour exists only in a real Chrome: shortcut bindings, Web Locks shared between the service worker and pages, the pre-paint theme script, the `_favicon` endpoint, the extension CSP and real layout (the dashboard at narrow window widths). `tests/e2e/` checks these against the built extension.
 
 ```bash
 npx playwright install chromium      # once: downloads Playwright's Chromium

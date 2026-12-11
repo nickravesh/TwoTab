@@ -98,7 +98,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
       return {
         id: g.id,
-        name: g.name || 'Saved Group',
+        name: g.name || 'Saved Collection',
         color: g.color || 'blue',
         date: g.date || '',
         ageDays,
@@ -262,7 +262,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       showFeedback(
         `Bundled ${res.prunedGroupsCount} small ${res.prunedGroupsCount === 1 ? 'collection' : 'collections'} (${res.consolidatedTabsCount} ${
           res.consolidatedTabsCount === 1 ? 'tab' : 'tabs'
-        }) into one group in your Archive. A backup snapshot was saved first.`
+        }) into one collection in your Archive. A backup snapshot was saved first.`
       );
       if (onDataMutated) onDataMutated();
     } catch (err) {
@@ -520,13 +520,13 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-card border border-border/80 shadow-xs shrink-0 text-xs">
               <div className="text-center px-1">
                 <div className="text-[10px] text-muted-foreground uppercase font-medium">Current</div>
-                <div className="font-bold text-foreground">{impactSummary.totalActiveGroups} groups</div>
+                <div className="font-bold text-foreground">{impactSummary.totalActiveGroups} {impactSummary.totalActiveGroups === 1 ? 'collection' : 'collections'}</div>
               </div>
               <span className="text-muted-foreground font-light text-sm">→</span>
               <div className="text-center px-1">
                 <div className="text-[10px] text-success uppercase font-medium">After Clean</div>
                 <div className="font-bold text-success">
-                  {impactSummary.remainingActiveGroups} groups
+                  {impactSummary.remainingActiveGroups} {impactSummary.remainingActiveGroups === 1 ? 'collection' : 'collections'}
                 </div>
               </div>
             </div>
@@ -559,7 +559,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                 className="h-6 px-2 text-[10px] gap-1 text-highlight border-highlight/30 hover:bg-highlight/20 font-medium shrink-0"
               >
                 <Layers className="w-3 h-3" />
-                <span>Bundle Small Groups</span>
+                <span>Bundle Small Collections</span>
               </Button>
             </div>
           )}
@@ -985,7 +985,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               <span>Bundle Small Collections into One</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Combine the {bundleCandidates.length} selected {bundleCandidates.length === 1 ? 'collection' : 'collections'} with 1–2 tabs ({bundleCandidateTabs} {bundleCandidateTabs === 1 ? 'tab' : 'tabs'}) into one group in your Archive. The original collections are removed.
+              Combine the {bundleCandidates.length} selected {bundleCandidates.length === 1 ? 'collection' : 'collections'} with 1–2 tabs ({bundleCandidateTabs} {bundleCandidateTabs === 1 ? 'tab' : 'tabs'}) into one collection in your Archive. The original collections are removed.
             </DialogDescription>
           </DialogHeader>
 

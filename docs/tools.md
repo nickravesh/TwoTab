@@ -123,23 +123,23 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 |---|---|
 | First Saved | The oldest copy |
 | Most Recently Saved | The newest copy |
-| In Largest Group | The copy in the largest group (ties: the oldest) |
+| In Largest Collection | The copy in the largest collection (ties: the oldest) |
 
 ### Clean
 
 **Clean** acts on the clusters **currently shown** (filter and search). It excludes same-title clusters unless the **Similar Titles** filter is selected; the dialog says how many were left out.
 
-### Similar groups and the summary
+### Similar collections and the summary
 
-**Similar groups:**
-- Two groups are shown when the Jaccard similarity of their normalised URLs is at least 0.7.
+**Similar collections:**
+- Two collections are shown when the Jaccard similarity of their normalised URLs is at least 0.7.
 - **Merge** adds the source's new URLs to the target and deletes the source. **Swap direction** is available.
 
 **Summary tiles:**
 - Redundant Tabs
 - Duplicated Pages
-- Groups Affected
-- Similar Groups
+- Collections Affected
+- Similar Collections
 
 ---
 
@@ -193,7 +193,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 | Action | Function | Behaviour |
 |---|---|---|
 | Move to Archive | `archiveStaleGroups` | Moves the groups to the Archive in one write |
-| Bundle Small Groups | `consolidateStaleFragments` | Merges the **selected** groups that have 2 tabs or fewer into one purple `Cold Storage Archive (<Mon YYYY>)` group **in the Archive**. It keeps the newest source date, and de-duplicates by URL (host case-insensitive, path case-sensitive) |
+| Bundle Small Collections | `consolidateStaleFragments` | Merges the **selected** collections that have 2 tabs or fewer into one purple `Cold Storage Archive (<Mon YYYY>)` collection **in the Archive**. It keeps the newest source date, and de-duplicates by URL (host case-insensitive, path case-sensitive) |
 | Delete | `deleteStaleGroups` | Permanent; snapshot first |
 | Delete one tab | `deleteSingleStaleTab(groupId, index, url)` | Verified by URL; Undo for 10 s |
 | Export | `exportStaleTabsToMarkdown` | Copies Markdown to the clipboard, falling back to a download. URLs are escaped (`escapeMarkdownUrl`) |

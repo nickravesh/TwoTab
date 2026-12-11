@@ -3,7 +3,8 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { 
   getGroups, 
   deleteGroupFromAnyList, 
-  deleteTabFromGroup, 
+  removeTabWithUndo,
+  restoreRemovedTab, 
   getRelativeTime, 
   type Tab,
   type TabGroup, 
@@ -175,11 +176,9 @@ import {
 } from '@/lib/semantic';
 
 interface DeleteConfirmState {
-  type: 'group' | 'tab';
-  id?: number;
-  groupId?: number;
-  url?: string;
-  title?: string;
+  type: 'group';
+  id: number;
+  title: string;
 }
 
 // =============================================================================
@@ -189,7 +188,7 @@ interface DeleteConfirmState {
 const GRID_PADDING = 32; // p-8 = 32px
 
 function useContainerColumnCount(
-  containerRef: React.RefObject<HTMLDivElement | null>,
+  el: HTMLDivElement | null,
   minCardWidth: number = 280,
   gap: number = 20,
   isSidebarCollapsed: boolean = false
@@ -208,8 +207,9 @@ function useContainerColumnCount(
   const latestColsRef = useRef(cols);
   latestColsRef.current = cols;
 
+  // Keyed on the element itself: the grid first renders a loading placeholder
+  // without it, so a ref read at mount would never attach the observer.
   useEffect(() => {
-    const el = containerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -271,9 +271,41 @@ function useContainerColumnCount(
       clearTimeout(transitionTimer);
       observer.disconnect();
     };
-  }, [containerRef, minCardWidth, gap, isSidebarCollapsed]);
+  }, [el, minCardWidth, gap, isSidebarCollapsed]);
 
   return cols;
+}
+
+/** Width of an element, kept current with a ResizeObserver. Infinity until measured. */
+function useElementWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [el, setEl] = useState<T | null>(null);
+  const [width, setWidth] = useState(Number.POSITIVE_INFINITY);
+  useEffect(() => {
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => setWidth(el.clientWidth > 0 ? el.clientWidth : Number.POSITIVE_INFINITY);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return [setEl, width];
+}
+
+/** Below this window width the sidebar starts collapsed, without changing the saved preference. */
+const NARROW_WINDOW_QUERY = '(max-width: 899px)';
+
+function useMediaQuery(query: string): boolean {
+  const get = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const [matches, setMatches] = useState(get);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const list = window.matchMedia(query);
+    const onChange = () => setMatches(list.matches);
+    onChange();
+    list.addEventListener?.('change', onChange);
+    return () => list.removeEventListener?.('change', onChange);
+  }, [query]);
+  return matches;
 }
 
 interface VirtualizedCardGridProps {
@@ -293,6 +325,7 @@ interface VirtualizedCardGridProps {
   handleRestoreGroup: (group: TabGroup) => void;
   handleCopyGroupUrls: (group: TabGroup) => void;
   setDeleteConfirm: (state: DeleteConfirmState | null) => void;
+  handleRemoveTab: (groupId: number, tab: Tab) => void;
   cardDensity?: 'comfortable' | 'compact' | 'list';
   faviconStyle?: 'color' | 'monochrome' | 'hidden';
   search?: string;
@@ -405,7 +438,7 @@ function MarqueeText({
           href={href}
           target={target}
           rel={rel}
-          className={`block truncate hover:underline ${linkClassName}`}
+          className={`block truncate rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${linkClassName}`}
         >
           {inner}
         </a>
@@ -428,6 +461,7 @@ function ListCardItem({
   setEditingGroupId,
   faviconStyle,
   setDeleteConfirm,
+  handleRemoveTab,
   handleCopyGroupUrls,
   activeTab,
   handleArchiveGroup,
@@ -445,6 +479,7 @@ function ListCardItem({
   setEditingGroupId: (id: number | null) => void;
   faviconStyle: 'color' | 'monochrome' | 'hidden';
   setDeleteConfirm: (state: DeleteConfirmState | null) => void;
+  handleRemoveTab: (groupId: number, tab: Tab) => void;
   handleCopyGroupUrls: (group: TabGroup) => void;
   activeTab: string;
   handleArchiveGroup: (id: number) => void;
@@ -493,7 +528,7 @@ function ListCardItem({
                     setEditingGroupId(null);
                   }
                 }}
-                aria-label="Group name"
+                aria-label="Collection name"
               />
               <Button size="icon" variant="ghost" className="btn-spring h-7 w-7 text-primary hover:bg-primary/20 shrink-0" onClick={() => handleSaveRename(group.id)} title="Save name">
                 <Check className="w-3.5 h-3.5" />
@@ -511,7 +546,7 @@ function ListCardItem({
               }}
             >
               <MarqueeText
-                text={group.name || 'Saved Group'}
+                text={group.name || 'Saved Collection'}
                 delayMs={1000}
                 isParentHovered={isCardHovered}
                 speedPxPerSec={40}
@@ -523,8 +558,9 @@ function ListCardItem({
                   e.stopPropagation();
                   handleStartRename(group);
                 }}
-                className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground opacity-0 group-hover/title:opacity-100 transition-opacity shrink-0 cursor-pointer"
-                title="Rename group"
+                className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-opacity shrink-0 cursor-pointer"
+                title="Rename collection"
+                aria-label={`Rename ${group.name || 'Saved Collection'}`}
               >
                 <Edit2 className="w-3 h-3" />
               </button>
@@ -539,8 +575,8 @@ function ListCardItem({
             variant="ghost" 
             size="sm" 
             className="btn-spring h-7 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md" 
-            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: group.name || 'Saved Group' })}
-            title="Delete group"
+            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: group.name || 'Saved Collection' })}
+            title="Delete collection"
           >
             <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
           </Button>
@@ -583,7 +619,7 @@ function ListCardItem({
                 e.stopPropagation();
                 handleInspectGroup(group, e.currentTarget.closest('[data-group-id]'));
               }}
-              title="Inspect & expand group"
+              title="Open collection"
             >
               <Maximize2 className="h-3.5 w-3.5 mr-1" /> Expand
             </Button>
@@ -594,7 +630,7 @@ function ListCardItem({
             className="btn-spring h-7 px-3 text-xs font-medium bg-primary/15 hover:bg-primary/25 text-primary border border-primary/20 rounded-lg shadow-xs flex items-center gap-1.5" 
             onClick={() => handleRestoreGroup(group)}
           >
-            <RotateCcw className="h-3 w-3 text-primary" /> Restore Group
+            <RotateCcw className="h-3 w-3 text-primary" /> Restore Collection
           </Button>
         </div>
       </div>
@@ -637,9 +673,10 @@ function ListCardItem({
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="absolute right-1 top-1/2 -translate-y-1/2 btn-spring h-5 w-5 opacity-0 group-hover/tab:opacity-100 transition-all text-muted-foreground bg-card hover:bg-destructive hover:text-destructive-foreground border border-border hover:border-destructive shadow-sm rounded-md z-10 flex items-center justify-center" 
-                onClick={() => setDeleteConfirm({ type: 'tab', groupId: group.id, url: tab.url, title: tab.title || tab.url })}
+                className="absolute right-1 top-1/2 -translate-y-1/2 btn-spring h-5 w-5 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:ring-offset-0 transition-all text-muted-foreground bg-card hover:bg-destructive hover:text-destructive-foreground border border-border hover:border-destructive shadow-sm rounded-md z-10 flex items-center justify-center" 
+                onClick={() => handleRemoveTab(group.id, tab)}
                 title="Remove tab"
+                aria-label={`Remove ${tab.title || tab.url}`}
               >
                 <X className="h-3 w-3" />
               </Button>
@@ -665,6 +702,7 @@ function GridCardItem({
   setEditingGroupId,
   faviconStyle,
   setDeleteConfirm,
+  handleRemoveTab,
   handleCopyGroupUrls,
   activeTab,
   handleArchiveGroup,
@@ -684,6 +722,7 @@ function GridCardItem({
   setEditingGroupId: (id: number | null) => void;
   faviconStyle: 'color' | 'monochrome' | 'hidden';
   setDeleteConfirm: (state: DeleteConfirmState | null) => void;
+  handleRemoveTab: (groupId: number, tab: Tab) => void;
   handleCopyGroupUrls: (group: TabGroup) => void;
   activeTab: string;
   handleArchiveGroup: (id: number) => void;
@@ -730,7 +769,7 @@ function GridCardItem({
                     setEditingGroupId(null);
                   }
                 }}
-                aria-label="Group name"
+                aria-label="Collection name"
               />
               <Button size="icon" variant="ghost" className="btn-spring h-7 w-7 text-primary hover:bg-primary/20 shrink-0" onClick={() => handleSaveRename(group.id)} title="Save name">
                 <Check className="w-3.5 h-3.5" />
@@ -754,7 +793,7 @@ function GridCardItem({
                 />
               )}
               <MarqueeText
-                text={group.name || 'Saved Group'}
+                text={group.name || 'Saved Collection'}
                 delayMs={1000}
                 isParentHovered={isCardHovered}
                 speedPxPerSec={40}
@@ -766,8 +805,9 @@ function GridCardItem({
                   e.stopPropagation();
                   handleStartRename(group);
                 }}
-                className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground opacity-0 group-hover/title:opacity-100 transition-opacity shrink-0 cursor-pointer"
-                title="Rename group"
+                className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-opacity shrink-0 cursor-pointer"
+                title="Rename collection"
+                aria-label={`Rename ${group.name || 'Saved Collection'}`}
               >
                 <Edit2 className="w-3 h-3" />
               </button>
@@ -819,9 +859,10 @@ function GridCardItem({
               <Button 
                 variant="ghost" 
                 size="icon" 
-                className="absolute right-1 top-1/2 -translate-y-1/2 btn-spring h-5 w-5 opacity-0 group-hover/tab:opacity-100 transition-all text-muted-foreground bg-card hover:bg-destructive hover:text-destructive-foreground border border-border hover:border-destructive shadow-sm rounded-md z-10 flex items-center justify-center" 
-                onClick={() => setDeleteConfirm({ type: 'tab', groupId: group.id, url: tab.url, title: tab.title || tab.url })}
+                className="absolute right-1 top-1/2 -translate-y-1/2 btn-spring h-5 w-5 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:ring-offset-0 transition-all text-muted-foreground bg-card hover:bg-destructive hover:text-destructive-foreground border border-border hover:border-destructive shadow-sm rounded-md z-10 flex items-center justify-center" 
+                onClick={() => handleRemoveTab(group.id, tab)}
                 title="Remove tab"
+                aria-label={`Remove ${tab.title || tab.url}`}
               >
                 <X className="h-3 w-3" />
               </Button>
@@ -837,8 +878,8 @@ function GridCardItem({
             variant="ghost" 
             size="icon" 
             className="btn-spring h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors" 
-            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: group.name || 'Saved Group' })}
-            title="Delete group"
+            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: group.name || 'Saved Collection' })}
+            title="Delete collection"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
@@ -847,7 +888,7 @@ function GridCardItem({
             size="icon" 
             className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors" 
             onClick={() => handleCopyGroupUrls(group)}
-            title="Copy all URLs in group"
+            title="Copy all URLs in this collection"
           >
             <Copy className="h-3.5 w-3.5" />
           </Button>
@@ -857,7 +898,7 @@ function GridCardItem({
               size="icon" 
               className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors" 
               onClick={() => handleArchiveGroup(group.id)}
-              title="Archive group"
+              title="Archive collection"
             >
               <Archive className="h-3.5 w-3.5" />
             </Button>
@@ -867,7 +908,7 @@ function GridCardItem({
               size="icon" 
               className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors" 
               onClick={() => handleUnarchiveGroup(group.id)}
-              title="Unarchive group"
+              title="Unarchive collection"
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </Button>
@@ -883,7 +924,7 @@ function GridCardItem({
                 e.stopPropagation();
                 handleInspectGroup(group, e.currentTarget.closest('[data-group-id]'));
               }}
-              title="Inspect & expand group"
+              title="Open collection"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </Button>
@@ -919,6 +960,7 @@ function VirtualizedCardGrid({
   handleRestoreGroup,
   handleCopyGroupUrls,
   setDeleteConfirm,
+  handleRemoveTab,
   cardDensity = 'comfortable',
   faviconStyle = 'color',
   search = '',
@@ -935,8 +977,13 @@ function VirtualizedCardGrid({
   const currentCardGap = isCompact ? 16 : 20;
   const currentRowHeight = currentCardHeight + currentCardGap;
 
-  const parentRef = useRef<HTMLDivElement>(null);
-  const cols = useContainerColumnCount(parentRef, minCardWidth, currentCardGap, isSidebarCollapsed);
+  const parentRef = useRef<HTMLDivElement | null>(null);
+  const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  const setParentRef = useCallback((el: HTMLDivElement | null) => {
+    parentRef.current = el;
+    setScrollEl(el);
+  }, []);
+  const cols = useContainerColumnCount(scrollEl, minCardWidth, currentCardGap, isSidebarCollapsed);
 
   const rowCount = Math.ceil(filteredGroups.length / cols);
 
@@ -971,19 +1018,19 @@ function VirtualizedCardGrid({
         </div>
         <h3 className="text-sm font-semibold text-foreground mb-1.5">
           {isSearching 
-            ? `No Matching ${activeTab === 'dashboard' ? 'Tab Groups' : 'Archived Groups'}`
+            ? `No Matching ${activeTab === 'dashboard' ? 'Collections' : 'Archived Collections'}`
             : hasColorFilters
-            ? 'No Groups Match Selected Color Tags'
-            : activeTab === 'dashboard' ? 'No Saved Tabs Yet' : 'No Archived Groups'}
+            ? 'No Collections Match Selected Color Tags'
+            : activeTab === 'dashboard' ? 'No Saved Tabs Yet' : 'No Archived Collections'}
         </h3>
         <p className="text-xs text-muted-foreground max-w-sm mb-6 leading-relaxed">
           {isSearching
-            ? `No tab collections match "${search}".`
+            ? `No collections match "${search}".`
             : hasColorFilters
-            ? 'Try selecting different color tags or clear all color filters to view your tab collections.'
+            ? 'Try selecting different color tags or clear all color filters to view your collections.'
             : activeTab === 'dashboard' 
               ? 'Click "+ Save Window" in the top bar to save all open tabs from this window into a clean collection.'
-              : 'Archived tab collections will appear here for long-term safekeeping.'}
+              : 'Archived collections will appear here for long-term safekeeping.'}
         </p>
         {isSearching && setSearch ? (
           <Button 
@@ -1020,7 +1067,7 @@ function VirtualizedCardGrid({
   if (cardDensity === 'list') {
     return (
       <div 
-        ref={parentRef} 
+        ref={setParentRef} 
         className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 max-w-5xl mx-auto w-full space-y-3"
       >
         {filteredGroups.map((group, groupIdx) => {
@@ -1038,6 +1085,7 @@ function VirtualizedCardGrid({
               setEditingGroupId={setEditingGroupId}
               faviconStyle={faviconStyle}
               setDeleteConfirm={setDeleteConfirm}
+              handleRemoveTab={handleRemoveTab}
               handleCopyGroupUrls={handleCopyGroupUrls}
               activeTab={activeTab}
               handleArchiveGroup={handleArchiveGroup}
@@ -1054,7 +1102,7 @@ function VirtualizedCardGrid({
   // 2. Virtualized Grid View (Comfortable & Compact Deck)
   return (
     <div 
-      ref={parentRef} 
+      ref={setParentRef} 
       className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-8"
       style={{ contain: 'strict' }}
     >
@@ -1115,6 +1163,7 @@ function VirtualizedCardGrid({
                       setEditingGroupId={setEditingGroupId}
                       faviconStyle={faviconStyle}
                       setDeleteConfirm={setDeleteConfirm}
+                      handleRemoveTab={handleRemoveTab}
                       handleCopyGroupUrls={handleCopyGroupUrls}
                       activeTab={activeTab}
                       handleArchiveGroup={handleArchiveGroup}
@@ -1243,12 +1292,28 @@ function AppContent() {
   const [sourceRect, setSourceRect] = useState<DOMRect | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+  const [sidebarPrefCollapsed, setSidebarPrefCollapsed] = useState<boolean>(() => {
     if (typeof localStorage !== 'undefined') {
       return localStorage.getItem('twotab_sidebar_collapsed') === 'true';
     }
     return false;
   });
+  // In a narrow window the sidebar starts collapsed so the collections have
+  // room. Expanding it there is temporary and never changes the saved choice.
+  const narrowWindow = useMediaQuery(NARROW_WINDOW_QUERY);
+  const [expandedWhileNarrow, setExpandedWhileNarrow] = useState(false);
+  useEffect(() => {
+    if (!narrowWindow) setExpandedWhileNarrow(false);
+  }, [narrowWindow]);
+  const isSidebarCollapsed = narrowWindow ? !expandedWhileNarrow : sidebarPrefCollapsed;
+  // The toolbar drops its secondary labels when the header itself is narrow
+  // (small window or open sidebar), so Save Window always stays visible.
+  const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
+  const compactToolbar = headerWidth < 900;
+  const tightToolbar = headerWidth < 760;
+  // Below this, the page title has no room left; the collapsed sidebar rail
+  // already highlights the current view, so the title stays for screen readers only.
+  const minimalToolbar = headerWidth < 640;
 
   // Intelligent Tab Grouping State
   const [aiConsentOpen, setAiConsentOpen] = useState(false);
@@ -1277,7 +1342,7 @@ function AppContent() {
   const openGroupingScope = () => {
     if (aiBusy) return;
     if (allDashboardGroups.length === 0) {
-      showMessage('No saved tab groups to organize', 'error');
+      showMessage('No saved collections to organize', 'error');
       return;
     }
     setAiScopeOpen(true);
@@ -1288,7 +1353,7 @@ function AppContent() {
     if (aiBusy) return; // a run is already in progress
     const targets = targetGroups || allDashboardGroups;
     if (targets.length === 0) {
-      showMessage('No saved tab groups to organize', 'error');
+      showMessage('No saved collections to organize', 'error');
       return;
     }
 
@@ -1736,7 +1801,7 @@ function AppContent() {
   useEffect(() => {
     if (userPreferences.sidebarCollapsed !== undefined && userPreferences.sidebarCollapsed !== prevPrefCollapsedRef.current) {
       prevPrefCollapsedRef.current = userPreferences.sidebarCollapsed;
-      setIsSidebarCollapsed(userPreferences.sidebarCollapsed);
+      setSidebarPrefCollapsed(userPreferences.sidebarCollapsed);
       try {
         // Keep the fast-start mirror in sync with the stored preference.
         localStorage.setItem('twotab_sidebar_collapsed', String(userPreferences.sidebarCollapsed));
@@ -1749,15 +1814,19 @@ function AppContent() {
   // Debounced persistence for sidebar collapsed state (avoids Chrome storage I/O and root re-renders during animation)
   useEffect(() => {
     const timer = setTimeout(() => {
-      setUserPreferences({ sidebarCollapsed: isSidebarCollapsed }).catch((err) =>
+      setUserPreferences({ sidebarCollapsed: sidebarPrefCollapsed }).catch((err) =>
         console.error('Error saving sidebar collapse state:', err)
       );
     }, 350);
     return () => clearTimeout(timer);
-  }, [isSidebarCollapsed]);
+  }, [sidebarPrefCollapsed]);
 
   const handleToggleSidebar = useCallback(() => {
-    setIsSidebarCollapsed((prev) => {
+    if (narrowWindow) {
+      setExpandedWhileNarrow((prev) => !prev);
+      return;
+    }
+    setSidebarPrefCollapsed((prev) => {
       const next = !prev;
       prevPrefCollapsedRef.current = next;
       if (typeof localStorage !== 'undefined') {
@@ -1767,7 +1836,7 @@ function AppContent() {
       }
       return next;
     });
-  }, []);
+  }, [narrowWindow]);
 
   // Global Keyboard Shortcuts (⌘B / Ctrl+B, ⌘\, ⌘K)
   useEffect(() => {
@@ -2000,17 +2069,42 @@ function AppContent() {
     }
   };
 
+  /**
+   * Removes one tab straight away (it is easy to undo) instead of asking first.
+   * Removing the last tab removes the collection; Undo brings it back.
+   */
+  const handleRemoveTab = async (groupId: number, tab: Tab) => {
+    try {
+      const removed = await removeTabWithUndo(groupId, tab.url);
+      await loadData();
+      if (!removed) {
+        showMessage('That tab was already removed.', 'error');
+        return;
+      }
+      showMessage(removed.removedGroup ? 'Tab removed, and its empty collection with it' : 'Tab removed', 'success', {
+        label: 'Undo',
+        onClick: async () => {
+          try {
+            const ok = await restoreRemovedTab(removed);
+            await loadData();
+            showMessage(ok ? 'Tab restored' : 'Could not undo: the collection was deleted since.', ok ? 'success' : 'error');
+          } catch (e: any) {
+            showMessage(`Could not undo: ${e?.message || 'unknown error'}`, 'error');
+          }
+        },
+      });
+    } catch (e: any) {
+      console.error('Error removing tab:', e);
+      showMessage(`Could not remove the tab: ${e?.message || 'unknown error'}`, 'error');
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!deleteConfirm) return;
 
     try {
-      if (deleteConfirm.type === 'group' && deleteConfirm.id) {
-        await deleteGroupFromAnyList(deleteConfirm.id);
-        showMessage('Group deleted');
-      } else if (deleteConfirm.type === 'tab' && deleteConfirm.groupId && deleteConfirm.url) {
-        await deleteTabFromGroup(deleteConfirm.groupId, deleteConfirm.url);
-        showMessage('Tab removed');
-      }
+      await deleteGroupFromAnyList(deleteConfirm.id);
+      showMessage('Collection deleted');
     } catch (e: any) {
       console.error('Error deleting:', e);
       showMessage(`Could not delete: ${e?.message || 'unknown error'}`, 'error');
@@ -2035,7 +2129,7 @@ function AppContent() {
   const handleArchiveGroup = async (id: number) => {
     try {
       await archiveGroup(id);
-      showMessage('Group archived');
+      showMessage('Collection archived');
     } catch (e: any) {
       console.error('Error archiving group:', e);
       showMessage(`Could not archive: ${e?.message || 'unknown error'}`, 'error');
@@ -2046,7 +2140,7 @@ function AppContent() {
   const handleUnarchiveGroup = async (id: number) => {
     try {
       await unarchiveGroup(id);
-      showMessage('Group unarchived');
+      showMessage('Collection moved back to the dashboard');
     } catch (e: any) {
       console.error('Error unarchiving group:', e);
       showMessage(`Could not unarchive: ${e?.message || 'unknown error'}`, 'error');
@@ -2061,14 +2155,14 @@ function AppContent() {
       const result = await restoreTabGroup(group, userPreferences);
       const tabsLabel = `${result.count} ${result.count === 1 ? 'tab' : 'tabs'}`;
       if (result.removed) {
-        showMessage(`Restored ${tabsLabel} & removed the group`);
+        showMessage(`Restored ${tabsLabel} & removed the collection`);
         loadData();
       } else {
         showMessage(`Restored ${tabsLabel}`);
       }
     } catch (e) {
       console.error('Error restoring group:', e);
-      showMessage('Failed to restore group', 'error');
+      showMessage('Failed to restore collection', 'error');
     }
   };
 
@@ -2079,11 +2173,11 @@ function AppContent() {
         showMessage(`Restored ${result.count} tabs & cleared all collections`);
         loadData();
       } else {
-        showMessage(`Restored ${result.count} tabs across ${result.groupsCount} groups`);
+        showMessage(`Restored ${result.count} ${result.count === 1 ? 'tab' : 'tabs'} from ${result.groupsCount} ${result.groupsCount === 1 ? 'collection' : 'collections'}`);
       }
     } catch (e) {
       console.error('Error restoring all groups:', e);
-      showMessage('Failed to restore groups', 'error');
+      showMessage('Failed to restore collections', 'error');
     }
   };
 
@@ -2099,7 +2193,7 @@ function AppContent() {
     if (!next || next === current) return;
     try {
       await renameGroup(id, next);
-      showMessage('Group renamed');
+      showMessage('Collection renamed');
     } catch (e: any) {
       showMessage(`Could not rename: ${e?.message || 'unknown error'}`, 'error');
     }
@@ -2241,7 +2335,7 @@ function AppContent() {
     }
     const res = await importOneTabOrPlainText(content, mode);
     if (res.success) {
-      const groupsLabel = `${res.importedGroupsCount} ${res.importedGroupsCount === 1 ? 'group' : 'groups'}`;
+      const groupsLabel = `${res.importedGroupsCount} ${res.importedGroupsCount === 1 ? 'collection' : 'collections'}`;
       const tabsLabel = `${res.importedTabsCount} ${res.importedTabsCount === 1 ? 'tab' : 'tabs'}`;
       const fmt = res.format ? ` from ${IMPORT_FORMAT_LABELS[res.format] ?? 'text'}` : '';
       showMessage(`Imported ${tabsLabel} in ${groupsLabel}${fmt} (${verb})!`);
@@ -2596,11 +2690,8 @@ function AppContent() {
               Confirm Deletion
             </AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
-              {deleteConfirm?.type === 'group' && (
+              {deleteConfirm && (
                 <>Are you sure you want to delete <strong className="text-foreground font-medium">"{deleteConfirm.title}"</strong>? This action cannot be undone.</>
-              )}
-              {deleteConfirm?.type === 'tab' && (
-                <>Are you sure you want to remove <strong className="text-foreground font-medium">"{deleteConfirm.title}"</strong> from this group?</>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2624,7 +2715,7 @@ function AppContent() {
               Restore All Saved Tabs?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
-              This will open <strong className="text-foreground font-semibold">{groups.reduce((acc, g) => acc + g.tabs.length, 0)} {groups.reduce((acc, g) => acc + g.tabs.length, 0) === 1 ? 'tab' : 'tabs'}</strong> across <strong className="text-foreground font-semibold">{groups.length} {groups.length === 1 ? 'group' : 'groups'}</strong>. Do you want to proceed?
+              This will open <strong className="text-foreground font-semibold">{groups.reduce((acc, g) => acc + g.tabs.length, 0)} {groups.reduce((acc, g) => acc + g.tabs.length, 0) === 1 ? 'tab' : 'tabs'}</strong> across <strong className="text-foreground font-semibold">{groups.length} {groups.length === 1 ? 'collection' : 'collections'}</strong>. Do you want to proceed?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:gap-0 pt-4">
@@ -2678,7 +2769,7 @@ function AppContent() {
               Clear Recently Closed history?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
-              This removes {recentlyClosed.length} {recentlyClosed.length === 1 ? 'entry' : 'entries'} from the history. Your saved groups are not affected. This cannot be undone.
+              This removes {recentlyClosed.length} {recentlyClosed.length === 1 ? 'entry' : 'entries'} from the history. Your saved collections are not affected. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:gap-0 pt-4">
@@ -2771,7 +2862,7 @@ function AppContent() {
         onDeleteGroup={async (id) => {
           try {
             await deleteGroupFromAnyList(id);
-            showMessage('Group deleted');
+            showMessage('Collection deleted');
           } catch (e: any) {
             console.error('Error deleting group:', e);
             showMessage(`Could not delete: ${e?.message || 'unknown error'}`, 'error');
@@ -2915,7 +3006,7 @@ function AppContent() {
               {/* Collapsed Mini Workspace Stats Badge */}
               <div 
                 className="w-10 h-10 rounded-lg border border-border/70 bg-muted/30 dark:bg-muted/20 flex flex-col items-center justify-center cursor-default text-muted-foreground shadow-2xs hover:border-primary/40 transition-colors"
-                title={`Workspace Stats: ${totalSavedTabs} saved tabs, ${estRamSaved} RAM saved, ${allDashboardGroups.length} active groups, ${archivedGroups.length} archived`}
+                title={`Workspace Stats: ${totalSavedTabs} saved tabs, ${estRamSaved} RAM saved, ${allDashboardGroups.length} collections, ${archivedGroups.length} archived`}
                 aria-label={`Workspace Stats: ${totalSavedTabs} saved tabs`}
               >
                 <span className="text-[11px] font-bold text-foreground leading-none">{totalSavedTabs}</span>
@@ -2972,7 +3063,7 @@ function AppContent() {
                       <span className="text-xs font-bold text-foreground">{allDashboardGroups.length}</span>
                       <Folder className="w-3 h-3 text-primary/80" />
                     </div>
-                    <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Active Groups</span>
+                    <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Collections</span>
                   </div>
 
                   {/* Stat 4: Archived Groups */}
@@ -3018,7 +3109,7 @@ function AppContent() {
       {/* Main Content Deck (Floating Glass Pane) */}
       <div className="flex-1 min-w-0 h-full rounded-2xl glass-macos-deck flex flex-col z-10 relative overflow-hidden animate-dashboard-in">
         {/* Header with macOS Chrome Tone & Optical Ledge Shadow */}
-        <header className="h-14 glass-macos-header flex items-center justify-between px-5 shrink-0 z-20 transition-colors">
+        <header ref={headerRef} className={`h-14 glass-macos-header flex items-center justify-between gap-3 ${tightToolbar ? 'px-3' : 'px-5'} shrink-0 z-20 transition-colors`}>
           {/* Title & Context Badge (Left) */}
           {(() => {
             const ctx = getHeaderContext();
@@ -3038,12 +3129,16 @@ function AppContent() {
                     <PanelLeft className="w-4 h-4 text-primary" />
                   </Button>
                 )}
-                <div className="w-8 h-8 rounded-lg bg-background/80 dark:bg-background/60 border border-border/80 flex items-center justify-center text-primary shadow-2xs shrink-0">
-                  <Icon className="w-4 h-4" />
-                </div>
+                {/* In a tight header the sidebar toggle already sits here, so the
+                    page icon gives its room to the title. */}
+                {!(isSidebarCollapsed && tightToolbar) && (
+                  <div className="w-8 h-8 rounded-lg bg-background/80 dark:bg-background/60 border border-border/80 flex items-center justify-center text-primary shadow-2xs shrink-0">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                )}
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <h2 className="text-base font-bold tracking-tight text-foreground truncate">{ctx.title}</h2>
-                  {ctx.badge && (
+                  <h2 className={minimalToolbar ? 'sr-only' : 'text-base font-bold tracking-tight text-foreground truncate'} title={ctx.title}>{ctx.title}</h2>
+                  {ctx.badge && !compactToolbar && (
                     <Badge
                       variant={ctx.badgeVariant}
                       className="hidden sm:inline-flex text-[11px] font-medium px-2 py-0.5 h-5 bg-background/80 dark:bg-background/60 border-border/80 text-muted-foreground shadow-2xs"
@@ -3057,10 +3152,10 @@ function AppContent() {
           })()}
           
           {/* Action Cluster (Right) */}
-          <div className="flex items-center gap-2">
+          <div className={`flex items-center shrink-0 ${tightToolbar ? 'gap-1.5' : 'gap-2'}`}>
             {/* 1. Search input */}
             {(activeTab === 'dashboard' || activeTab === 'archive' || activeTab === 'closed') && (
-              <div className="relative max-w-xs w-56 sm:w-60 group">
+              <div className={`relative max-w-xs group ${tightToolbar ? 'w-44' : 'w-56 sm:w-60'}`}>
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground transition-colors group-focus-within:text-primary pointer-events-none" />
                 <Input 
                   ref={searchInputRef}
@@ -3117,9 +3212,10 @@ function AppContent() {
                         : 'bg-card dark:bg-card/90 border-border/80 text-muted-foreground hover:text-foreground hover:bg-muted/70'
                     }`}
                     title="Filter by color tag"
+                    aria-label="Filter by color tag"
                   >
                     <Tag className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Color</span>
+                    {!compactToolbar && <span>Color</span>}
                     {selectedColorFilters.size > 0 && (
                       <span className="w-4 h-4 rounded-full bg-primary text-primary-foreground text-[10px] flex items-center justify-center font-bold">
                         {selectedColorFilters.size}
@@ -3199,16 +3295,15 @@ function AppContent() {
                         ? 'bg-primary/10 border-primary/50 text-primary hover:bg-primary/20'
                         : 'bg-card dark:bg-card/90 border-border/80 text-muted-foreground hover:text-foreground hover:bg-muted/70'
                     }`}
-                    title="Sort tab groups"
+                    title={`Sort: ${SORT_OPTIONS.find((s) => s.id === sortOption)?.label || 'Sort'}`}
+                    aria-label={`Sort: ${SORT_OPTIONS.find((s) => s.id === sortOption)?.label || 'Sort'}`}
                   >
                     <ArrowUpDown className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">
-                      {SORT_OPTIONS.find((s) => s.id === sortOption)?.label || 'Sort'}
-                    </span>
+                    {!compactToolbar && <span>{SORT_OPTIONS.find((s) => s.id === sortOption)?.label || 'Sort'}</span>}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56 p-1.5 bg-popover border-border shadow-apple-popover rounded-xl text-popover-foreground">
-                  <div className="px-2 py-1 text-xs font-semibold text-foreground">Sort Groups By</div>
+                  <div className="px-2 py-1 text-xs font-semibold text-foreground">Sort Collections By</div>
                   <Separator className="my-1 bg-border/60" />
                   {SORT_OPTIONS.map((opt) => (
                     <DropdownMenuItem
@@ -3241,9 +3336,12 @@ function AppContent() {
                 variant="outline" 
                 size="sm" 
                 onClick={() => setRestoreAllConfirm(true)} 
+                title="Restore All"
+                aria-label="Restore All"
                 className="btn-spring h-9 gap-1.5 text-xs text-muted-foreground hover:text-foreground border-border/80 bg-card hover:bg-muted/70 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.7),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.3)] rounded-lg font-medium transition-all"
               >
-                <RotateCcw className="w-3.5 h-3.5" /> Restore All
+                <RotateCcw className="w-3.5 h-3.5" />
+                {!compactToolbar && <span>Restore All</span>}
               </Button>
             )}
 
@@ -3256,10 +3354,11 @@ function AppContent() {
                 disabled={aiBusy}
                 aria-busy={aiBusy}
                 className="btn-spring h-9 gap-1.5 text-xs text-primary hover:text-primary-foreground hover:bg-primary border-primary/40 bg-primary/5 hover:border-primary shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.3)] rounded-lg font-medium transition-all"
-                title="Group saved tabs semantically using local on-device AI"
+                title="Group Intelligently: group related tabs by topic, on your device"
+                aria-label="Group Intelligently"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Group Intelligently</span>
+                {!compactToolbar && <span>Group Intelligently</span>}
               </Button>
             )}
 
@@ -3459,6 +3558,7 @@ function AppContent() {
             handleRestoreGroup={handleRestoreGroup}
             handleCopyGroupUrls={handleCopyGroupUrls}
             setDeleteConfirm={setDeleteConfirm}
+            handleRemoveTab={handleRemoveTab}
             cardDensity={userPreferences.cardDensity}
             faviconStyle={userPreferences.faviconStyle}
             search={search}
@@ -3962,7 +4062,7 @@ function AppContent() {
                           </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                          Never close or stash pinned tabs when saving windows or stashing active tabs. Keeps your pinned email, chat, and music tabs uninterrupted.
+                          Never close or save pinned tabs when saving windows or the active tab. Keeps your pinned email, chat, and music tabs uninterrupted.
                         </p>
                       </div>
                     </div>
@@ -4074,7 +4174,7 @@ function AppContent() {
                         Restore Destination
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Choose where tab collections open when clicking Restore Group.
+                        Choose where collections open when you restore them.
                       </p>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4134,7 +4234,7 @@ function AppContent() {
                         After Restoring Collection
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Decide whether saved tab groups remain stored in TwoTab after opening.
+                        Decide whether collections stay in TwoTab after you restore them.
                       </p>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4156,7 +4256,7 @@ function AppContent() {
                             {userPreferences.restoreBehavior === 'keep' && <span className="text-xs text-primary font-bold">✓</span>}
                           </div>
                           <p className="text-[11px] text-muted-foreground font-normal mt-0.5 leading-snug">
-                            Preserves the group in your dashboard so you can restore it repeatedly (Bookmark style).
+                            Keeps the collection in your dashboard so you can restore it again (Bookmark style).
                           </p>
                         </div>
                       </button>
@@ -4231,12 +4331,12 @@ function AppContent() {
                         Dormant Tab Restoration
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Dormant tabs open as lightweight placeholders and load their page only when you switch to them, saving memory and bandwidth for large groups.
+                        Dormant tabs open as lightweight placeholders and load their page only when you switch to them, saving memory and bandwidth for large collections.
                       </p>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       {([
-                        { id: 'threshold', label: 'Large Groups Only', desc: `More than ${userPreferences.lazyLoadThreshold ?? 10} tabs` },
+                        { id: 'threshold', label: 'Large Collections Only', desc: `More than ${userPreferences.lazyLoadThreshold ?? 10} tabs` },
                         { id: 'always', label: 'Always', desc: 'Every restore' },
                         { id: 'never', label: 'Never', desc: 'Load all tabs immediately' },
                       ] as const).map((opt) => {
@@ -4262,7 +4362,7 @@ function AppContent() {
                     {(userPreferences.lazyLoadRestoration ?? 'threshold') === 'threshold' && (
                       <div className="flex items-center justify-between gap-3">
                         <label htmlFor="lazy-threshold" className="text-xs text-muted-foreground">
-                          Restore as dormant when a group has more than
+                          Restore as dormant when a collection has more than
                         </label>
                         <div className="flex items-center gap-1" role="group" aria-label="Dormant restore threshold">
                           {[5, 10, 15, 20].map((n) => {
@@ -4492,7 +4592,7 @@ function AppContent() {
                       <div className="space-y-2">
                         <div className="text-xs font-semibold text-foreground flex items-center justify-between">
                           <span>Stored Rolling Snapshots:</span>
-                          <span className="text-[10px] text-muted-foreground">{backupSnapshots.length} of 5 preserved</span>
+                          <span className="text-[10px] text-muted-foreground">{backupSnapshots.length} of {MAX_BACKUP_SNAPSHOTS} kept</span>
                         </div>
                         <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
                           {backupSnapshots.map((snap) => {
@@ -4511,7 +4611,7 @@ function AppContent() {
                                       {new Date(snap.timestamp).toLocaleString()}
                                     </div>
                                     <div className="text-[11px] text-muted-foreground">
-                                      {groupCount} {groupCount === 1 ? 'group' : 'groups'} • {totalTabs} {totalTabs === 1 ? 'tab' : 'tabs'}
+                                      {groupCount} {groupCount === 1 ? 'collection' : 'collections'} • {totalTabs} {totalTabs === 1 ? 'tab' : 'tabs'}
                                     </div>
                                   </div>
                                 </div>
@@ -4532,7 +4632,7 @@ function AppContent() {
                                         Restore Rolling Snapshot?
                                       </AlertDialogTitle>
                                       <AlertDialogDescription className="text-muted-foreground pt-2 text-xs leading-relaxed">
-                                        This will restore your workspace with the snapshot captured on <strong className="text-foreground">{new Date(snap.timestamp).toLocaleString()}</strong> ({groupCount} groups, {totalTabs} tabs).
+                                        This will restore your workspace with the snapshot captured on <strong className="text-foreground">{new Date(snap.timestamp).toLocaleString()}</strong> ({groupCount} {groupCount === 1 ? 'collection' : 'collections'}, {totalTabs} {totalTabs === 1 ? 'tab' : 'tabs'}).
                                       </AlertDialogDescription>
                                     </AlertDialogHeader>
                                     <AlertDialogFooter className="pt-4">
@@ -4694,7 +4794,7 @@ function AppContent() {
                     <ShieldAlert className="w-5 h-5 text-destructive" /> Danger Zone
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
-                    Delete all saved groups, archived groups and Recently Closed history from this browser. Preferences and themes are kept.
+                    Delete all saved and archived collections and Recently Closed history from this browser. Preferences and themes are kept.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-2">
@@ -4712,7 +4812,7 @@ function AppContent() {
                         </AlertDialogTitle>
                         <AlertDialogDescription className="text-muted-foreground pt-2">
                           This deletes <strong className="text-destructive font-semibold">all {allDashboardGroups.length} active and {archivedGroups.length} archived groups</strong>, your Recently Closed history and cached Link Health and Intelligent Grouping results.
-                          Preferences and themes are kept. A snapshot of your groups is saved to Rolling Backups first, so you can restore them later.
+                          Preferences and themes are kept. A snapshot of your collections is saved to Rolling Backups first, so you can restore them later.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter className="pt-4">

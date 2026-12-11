@@ -313,7 +313,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
     expect(updateRedirectsSpy).toHaveBeenCalledWith([{ oldUrl: OLD, newUrl: 'https://example.com/new-path' }]);
     expect((await screen.findByRole('status')).textContent).toContain(
-      'Successfully updated 1 URL to their destination targets across 1 group.'
+      'Successfully updated 1 URL to their destination targets across 1 collection.'
     );
     // A follow-up scan re-checks the library
     expect(sentActions()).toEqual([{ action: 'startLinkHealthScan', forceRefresh: false }]);
@@ -335,7 +335,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
     expect(quarantineSpy).toHaveBeenCalledWith([DEAD]);
     expect((await screen.findByRole('status')).textContent).toContain(
-      'Moved 1 dead link into a "Broken Links Archive" group in your Archive.'
+      'Moved 1 dead link into a "Broken Links Archive" collection in your Archive.'
     );
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -384,7 +384,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
     expect(purgeSpy).toHaveBeenCalledWith([DEAD]);
-    expect((await screen.findByRole('status')).textContent).toContain('Permanently deleted 1 dead link across 1 group.');
+    expect((await screen.findByRole('status')).textContent).toContain('Permanently deleted 1 dead link across 1 collection.');
   });
 
   it('opens the Wayback Machine for a broken link', async () => {
