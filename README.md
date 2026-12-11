@@ -6,7 +6,7 @@
 
   **A privacy-first, ultra-lightweight tab manager and OneTab alternative for modern Chromium browsers.**
 
-  [![Version](https://img.shields.io/badge/version-1.17.0-blue.svg)](package.json)
+  [![Version](https://img.shields.io/badge/version-1.18.0-blue.svg)](package.json)
   [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
   [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
   [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)

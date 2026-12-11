@@ -1,6 +1,6 @@
 # TwoTab Documentation
 
-These documents were rebuilt from a full read of the source at **v1.17.0**, then updated for the fixes on the `fix/audit-remediation` branch. Each describes what the code does, not what it was meant to do. [known_issues.md](known_issues.md) lists what is still open and records every fix made by the audit.
+These documents were rebuilt from a full read of the source at **v1.17.0**, then kept up to date through **v1.18.0** (the audit fixes and the grouping redesign). Each describes what the code does, not what it was meant to do. [known_issues.md](known_issues.md) lists what is still open and records every fix made by the audit.
 
 | Document | Read it when you want to… |
 |---|---|

@@ -1,6 +1,6 @@
 # Design System, Theming & UI Primitives
 
-> Describes the `fix/audit-remediation` branch (v1.17.0 plus the audit fixes).
+> Describes v1.18.0.
 >
 > **Code locations:**
 > - Theme logic: `src/lib/theme.ts`, `src/hooks/useTheme.ts`

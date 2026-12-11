@@ -1,6 +1,6 @@
 # TwoTab Architecture
 
-> Describes the code on the `fix/audit-remediation` branch: v1.17.0 plus the audit fixes. Open limitations are tracked in [known_issues.md](known_issues.md).
+> Describes the code of v1.18.0. Open limitations are tracked in [known_issues.md](known_issues.md).
 
 TwoTab is a Chromium **Manifest V3** extension built with:
 

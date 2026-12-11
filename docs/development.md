@@ -1,6 +1,6 @@
 # Development, Testing & Release
 
-> Describes the `fix/audit-remediation` branch. On 2026-12-10, `npm test` passed with 40 test files and 1044 tests, line coverage was about 91%, `npm run test:e2e` passed 7 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
+> Describes v1.18.0. On 2026-12-10, `npm test` passed with 48 test files and 1137 tests, line coverage was about 91%, `npm run test:e2e` passed 9 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
 
 ---
 

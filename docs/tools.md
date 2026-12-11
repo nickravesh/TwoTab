@@ -1,6 +1,6 @@
 # Tools Hub: Technical Reference
 
-> Describes the `fix/audit-remediation` branch.
+> Describes v1.18.0.
 >
 > Code:
 > - UI: `src/components/tools/`

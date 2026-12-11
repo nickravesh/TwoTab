@@ -1,6 +1,6 @@
 # Known Issues & Remediation Log
 
-> Last updated on the `fix/audit-remediation` branch (after the v1.17.0 audit).
+> Last updated for v1.18.0 (the audit of v1.17.0, its fixes, and the grouping redesign).
 >
 > - **Part 1** lists what is still open.
 > - **Part 2** records every issue found in the audit and how it was fixed, so reviewers can trace each change.

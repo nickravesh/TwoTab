@@ -1,6 +1,6 @@
 # TwoTab Data Schema
 
-> Describes the `fix/audit-remediation` branch (v1.17.0 plus the audit fixes).
+> Describes v1.18.0.
 >
 > Sources of truth:
 > - `src/lib/storage.ts`

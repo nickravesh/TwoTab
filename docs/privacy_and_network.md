@@ -1,6 +1,6 @@
 # Privacy & Network Behaviour
 
-> Describes the `fix/audit-remediation` branch. Every network call and remote URL in the source was audited.
+> Describes v1.18.0. Every network call and remote URL in the source was audited.
 
 ## Where your data lives
 
