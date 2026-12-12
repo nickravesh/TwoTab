@@ -1,6 +1,6 @@
 # Intelligent Tab Grouping (On-Device Semantic Subsystem)
 
-> Describes v1.18.0: Phase 1 of the grouping redesign (choose collections, keep dates and leftovers, quantised model), Phase 2 (broad topics, "Needs a look", keep or skip each group, clustering in a worker) and Phase 3 (stored analysis, general topic names, sorting new tabs, search by meaning).
+> Describes v1.18.1: Phase 1 of the grouping redesign (choose collections, keep dates and leftovers, quantised model), Phase 2 (broad topics, "Needs a look", keep or skip each group, clustering in a worker) and Phase 3 (stored analysis, general topic names, sorting new tabs, search by meaning).
 >
 > **Code locations:**
 > - `src/lib/semantic/`

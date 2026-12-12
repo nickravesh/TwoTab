@@ -1,6 +1,6 @@
 # TwoTab Features & User Guide
 
-> Describes v1.18.0. Open issues are listed in [known_issues.md](known_issues.md).
+> Describes v1.18.1. Open issues are listed in [known_issues.md](known_issues.md).
 
 Related deep dives:
 

@@ -1,6 +1,6 @@
 # Known Issues & Remediation Log
 
-> Last updated after v1.18.0 (the audit of v1.17.0, its fixes, the grouping redesign, and the UI/UX review).
+> Last updated for v1.18.1 (the audit of v1.17.0, its fixes, the grouping redesign, and the UI/UX review fixes).
 >
 > - **Part 1** lists what is still open.
 > - **Part 2** records every issue found in the audit and how it was fixed, so reviewers can trace each change.
@@ -36,7 +36,7 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 | 3 | 🟡 | **Names of mixed topics can still be weak** | Most topics get a clear keyword name ("Python", "Tokyo & Japan"), and weak ones are now named after a general topic when one fits well. Topics that mix several subjects can still get a vague name ("Online"), or one taken from a common foreign word |
 | 8 | 🟡 | **The Arabic-script reference mean comes from only 18 sample tabs, and Cyrillic and CJK have none** (they use the Latin one) | Centring only leans on the reference for small selections. More non-Latin sample tabs, or a multilingual model, would improve small Persian, Russian or Japanese selections |
 
-Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed). Item 9, the smaller UI/UX review findings, is fixed; see [UI/UX review fixes](#uiux-review-fixes-after-v1180).
+Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed). Item 9, the smaller UI/UX review findings, is fixed; see [UI/UX review fixes](#uiux-review-fixes-v1181).
 
 ### By design (documented, not bugs)
 
@@ -186,7 +186,7 @@ Each fix has a test that fails on the old code.
 | Open #6 | About 65 raw palette classes (blue/purple/orange…) in Link Health, Stale Tabs and Duplicates | Replaced by the `info` token and two new category tokens, `archive` and `highlight`, defined for every theme. `src/assets/designTokens.test.ts` fails on any new raw palette class and checks that every theme defines every status and category token |
 | Manual browser checklist | Chrome-only behaviour was verified by hand | Playwright tests (`npm run test:e2e`) load the built extension in Chromium and check the shortcut bindings, cross-context locking, the pre-paint theme, favicons and the ORT files |
 
-### UI/UX review fixes (after v1.18.0)
+### UI/UX review fixes (v1.18.1)
 
 | Sev | Finding | Fix |
 |---|---|---|

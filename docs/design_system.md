@@ -1,6 +1,6 @@
 # Design System, Theming & UI Primitives
 
-> Describes v1.18.0.
+> Describes v1.18.1.
 >
 > **Code locations:**
 > - Theme logic: `src/lib/theme.ts`, `src/hooks/useTheme.ts`

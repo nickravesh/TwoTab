@@ -1,6 +1,6 @@
 # Tools Hub: Technical Reference
 
-> Describes v1.18.0.
+> Describes v1.18.1.
 >
 > Code:
 > - UI: `src/components/tools/`
