@@ -153,6 +153,8 @@ TWOTAB_EXPORT=path/to/export.json npm run eval          # a specific export
 
 In CI the real-world export is absent, so those evaluation tests are skipped.
 
+The browser tests (`npm run test:e2e`) do not run in CI yet. This and other planned changes are listed in [ci_improvements.md](ci_improvements.md).
+
 ---
 
 ## 5. Versioning and releases

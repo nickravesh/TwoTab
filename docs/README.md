@@ -12,6 +12,7 @@ These documents were rebuilt from a full read of the source at **v1.17.0**, then
 | [design_system.md](design_system.md) | Work on themes, tokens, the view-transition ripple, UI primitives or the Help Center |
 | [privacy_and_network.md](privacy_and_network.md) | See exactly what network requests happen and which sensitive data is stored |
 | [development.md](development.md) | Set up, build, test, run the real-world evaluation, understand CI, and cut a release |
+| [ci_improvements.md](ci_improvements.md) | See the planned improvements to the CI pipeline and why each one matters |
 | [known_issues.md](known_issues.md) | See open issues, the items that need verification in a browser, and the audit's remediation log |
 
 ## Keeping these docs accurate
