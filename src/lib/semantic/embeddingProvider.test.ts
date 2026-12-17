@@ -318,14 +318,11 @@ describe('Embedding provider audit remediation', () => {
     expect(p.getState()).toBe('ready');
   });
 
-  it('sends INIT with the extension ort/ base URL and resolves to ready', async () => {
-    vi.stubGlobal('chrome', { runtime: { getURL: (path: string) => `chrome-extension://abc/${path}` } });
+  it('sends INIT (the worker finds the bundled runtime itself) and resolves to ready', async () => {
     const p = new SemanticEmbeddingProvider();
     await p.initialize();
 
-    expect(FakeWorker.last?.messages).toEqual([
-      { id: 1, type: 'INIT', payload: { wasmBaseUrl: 'chrome-extension://abc/ort/' } },
-    ]);
+    expect(FakeWorker.last?.messages).toEqual([{ id: 1, type: 'INIT', payload: {} }]);
     expect(p.getState()).toBe('ready');
   });
 

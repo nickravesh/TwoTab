@@ -122,17 +122,27 @@ test.describe('favicons', () => {
 });
 
 test.describe('ONNX Runtime files', () => {
-  test('load and compile from the extension origin without web-accessible resources', async ({ openExtensionPage }) => {
+  test('ship once and compile from the extension origin without web-accessible resources', async ({ openExtensionPage }) => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const root = resolve('.output/chrome-mv3');
+    const wasmFiles = (readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.wasm'));
+    // One copy only: the bundled asset the embedding worker points at.
+    expect(wasmFiles).toHaveLength(1);
+    expect(wasmFiles[0]).toMatch(/^assets\/ort-wasm-simd-threaded\.asyncify-[\w-]+\.wasm$/);
+    const worker = readdirSync(resolve(root, 'assets')).find((f) => /^embedding\.worker-.*\.js$/.test(f));
+    expect(worker, 'the build should contain the embedding worker').toBeTruthy();
+    const workerSource = readFileSync(resolve(root, 'assets', worker!), 'utf8');
+    expect(workerSource).toContain(`/${wasmFiles[0]}`);
+
     const page = await openExtensionPage('tabs.html');
-    const result = await page.evaluate(async () => {
-      const base = chrome.runtime.getURL('ort/');
-      const glue = await fetch(`${base}ort-wasm-simd-threaded.asyncify.mjs`);
-      const wasm = await fetch(`${base}ort-wasm-simd-threaded.asyncify.wasm`);
+    const result = await page.evaluate(async (path) => {
+      const wasm = await fetch(chrome.runtime.getURL(path));
       // Compiling needs 'wasm-unsafe-eval' in the extension CSP.
       const module = await WebAssembly.compile(await wasm.arrayBuffer());
-      return { glue: glue.ok, wasm: wasm.ok, exports: WebAssembly.Module.exports(module).length };
-    });
-    expect(result).toMatchObject({ glue: true, wasm: true });
+      return { wasm: wasm.ok, exports: WebAssembly.Module.exports(module).length };
+    }, wasmFiles[0]);
+    expect(result.wasm).toBe(true);
     expect(result.exports).toBeGreaterThan(0);
   });
 });

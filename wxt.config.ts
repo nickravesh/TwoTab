@@ -12,8 +12,8 @@ export default defineConfig({
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
     },
-    // No web_accessible_resources: the ONNX Runtime files in public/ort are
-    // loaded by the dashboard's own Web Worker (same extension origin), so
+    // No web_accessible_resources: the ONNX Runtime files bundled under assets/
+    // are loaded by the dashboard's own Web Worker (same extension origin), so
     // exposing them to every website was unnecessary and allowed websites to
     // detect the extension.
     icons: {

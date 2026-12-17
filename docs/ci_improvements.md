@@ -111,4 +111,4 @@ Keep the local scripts as they are. They are meant to be run one at a time.
 
 - **Pin actions to commit SHAs** instead of version tags, so a moved tag cannot change what runs. Dependabot (item 7) can keep the SHAs current.
 - **A coverage floor.** Line coverage is about 91% (`npm run test:coverage`). A threshold in `vitest.config.ts`, a little below the current figure, would catch large drops.
-- **A size check on the zip.** The zip is about 13–14 MB, mostly the AI runtime, and the unpacked build carries it twice ([known_issues.md](known_issues.md), open item 1). A step that fails when the zip grows past a set limit would catch accidental growth.
+- **A size check on the zip.** The zip is about 7.4 MB, mostly the AI runtime (it was about 14 MB while the runtime shipped twice). A step that fails when the zip grows past a set limit would catch accidental growth.

@@ -52,7 +52,7 @@ describe('Embedding worker (embedding.worker.ts)', () => {
   /** Installs `extractor` as the loaded pipeline and runs INIT. */
   async function initWith(extractor: unknown) {
     pipelineMock.mockResolvedValue(extractor);
-    await send(1, 'INIT', { wasmBaseUrl: 'chrome-extension://abc/ort/' });
+    await send(1, 'INIT', {});
     posted.length = 0;
   }
 
@@ -80,41 +80,31 @@ describe('Embedding worker (embedding.worker.ts)', () => {
   });
 
   describe('INIT', () => {
-    it('uses payload.wasmBaseUrl, adds a trailing slash, and pins single-threaded WASM', async () => {
+    it('points ONNX Runtime at the bundled .wasm only and pins single-threaded WASM', async () => {
       pipelineMock.mockResolvedValue(vi.fn());
-      await send(7, 'INIT', { wasmBaseUrl: 'chrome-extension://abc/ort' });
+      await send(7, 'INIT', {});
 
-      expect(env.backends.onnx.wasm).toEqual({
-        wasmPaths: {
-          mjs: 'chrome-extension://abc/ort/ort-wasm-simd-threaded.asyncify.mjs',
-          wasm: 'chrome-extension://abc/ort/ort-wasm-simd-threaded.asyncify.wasm',
-        },
-        numThreads: 1,
-        proxy: false,
-      });
-      expect(chrome.runtime.getURL).not.toHaveBeenCalled();
+      const { wasmPaths, ...rest } = env.backends.onnx.wasm;
+      expect(rest).toEqual({ numThreads: 1, proxy: false });
+      // Only the .wasm URL: onnxruntime-web then uses the JS glue bundled into
+      // the worker instead of importing a separate .mjs file.
+      expect(Object.keys(wasmPaths)).toEqual(['wasm']);
+      // An absolute URL on the worker's own origin, never a CDN.
+      const url = new URL(wasmPaths.wasm);
+      expect(url.origin).toBe(new URL(self.location.href).origin);
+      expect(url.pathname).toMatch(/ort-wasm-simd-threaded\.asyncify.*\.wasm$/);
+      expect(wasmPaths.wasm).not.toMatch(/jsdelivr|unpkg|huggingface/);
       expect(posted).toEqual([{ id: 7, type: 'INIT_SUCCESS' }]);
     });
 
-    it("falls back to chrome.runtime.getURL('ort/') without a payload URL", async () => {
-      pipelineMock.mockResolvedValue(vi.fn());
-      await send(2, 'INIT', {});
-
-      expect(chrome.runtime.getURL).toHaveBeenCalledWith('ort/');
-      expect(env.backends.onnx.wasm.wasmPaths).toEqual({
-        mjs: 'chrome-extension://from-runtime/ort/ort-wasm-simd-threaded.asyncify.mjs',
-        wasm: 'chrome-extension://from-runtime/ort/ort-wasm-simd-threaded.asyncify.wasm',
-      });
-    });
-
-    it('still pins numThreads/proxy and creates missing backend objects when no URL is available', async () => {
-      vi.stubGlobal('chrome', undefined);
+    it('creates missing backend objects and still sets the paths', async () => {
       env.backends.onnx = undefined;
       pipelineMock.mockResolvedValue(vi.fn());
 
       await send(3, 'INIT', {});
 
-      expect(env.backends.onnx.wasm).toEqual({ numThreads: 1, proxy: false });
+      expect(env.backends.onnx.wasm).toMatchObject({ numThreads: 1, proxy: false });
+      expect(env.backends.onnx.wasm.wasmPaths.wasm).toMatch(/\.wasm$/);
       expect(posted).toEqual([{ id: 3, type: 'INIT_SUCCESS' }]);
     });
 
@@ -124,8 +114,8 @@ describe('Embedding worker (embedding.worker.ts)', () => {
         return vi.fn();
       });
 
-      await send(1, 'INIT', { wasmBaseUrl: 'chrome-extension://abc/ort/' });
-      await send(2, 'INIT', { wasmBaseUrl: 'chrome-extension://abc/ort/' });
+      await send(1, 'INIT', {});
+      await send(2, 'INIT', {});
 
       expect(pipelineMock).toHaveBeenCalledTimes(1);
       expect(pipelineMock).toHaveBeenCalledWith('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {

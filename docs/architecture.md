@@ -79,7 +79,6 @@ The dashboard is an unlisted WXT page, not an `options_page`. It is opened from:
 ```text
 public/
 ├── icons/                         Extension icons and logo
-├── ort/                           ONNX Runtime Web asyncify build (.mjs + 26 MB .wasm)
 └── theme-init.js                  Pre-paint theme bootstrap (external because MV3 CSP blocks inline scripts)
 
 src/
@@ -343,8 +342,8 @@ Toasts use `role="status"` or `"alert"` with `aria-live`, and can carry one acti
 - `manifest.json`, `background.js`
 - `popup.html`, `tabs.html`, `dormant.html`
 - `theme-init.js`
-- `chunks/`, `assets/`, `icons/`, `ort/`
+- `chunks/`, `assets/`, `icons/`
 
-The roughly 26 MB ORT WASM is still emitted twice (`assets/` and `ort/`), so the unpacked build is about 55 MB; see [known_issues.md](known_issues.md).
+The unpacked build is about 28 MB, almost all of it the ONNX Runtime WebAssembly binary (`assets/ort-wasm-simd-threaded.asyncify-<hash>.wasm`, about 26 MB). It ships once: Vite emits it from `onnxruntime-web`, and the embedding worker points at that same file. The zip is about 7.4 MB.
 
 `npm run zip` packages the build. CI uploads it, and on `v*.*.*` tags attaches it to a GitHub Release (see [development.md](development.md)).

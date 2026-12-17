@@ -117,22 +117,20 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
       .split('\0')
       .filter(Boolean);
 
-    // The ONNX Runtime WebAssembly build is the only large file allowed.
-    const KNOWN_LARGE_RUNTIME_FILES = new Set(['public/ort/ort-wasm-simd-threaded.asyncify.wasm']);
+    // The ONNX Runtime WebAssembly build comes from node_modules (bundled by
+    // Vite), so nothing large belongs under public/.
     const MAX_BYTES = 5 * 1024 * 1024;
 
     it('20.1 git lists the files under public/ (sanity check for the guards below)', () => {
-      expect(publicFiles).toContain('public/ort/ort-wasm-simd-threaded.asyncify.mjs');
+      expect(publicFiles).toContain('public/theme-init.js');
     });
 
     it('20.2 no ONNX model file is committed under public/', () => {
       expect(publicFiles.filter((f) => /\.onnx$/i.test(f))).toEqual([]);
     });
 
-    it('20.3 nothing over 5 MB is committed under public/ except the known ORT runtime', () => {
-      const oversized = publicFiles.filter(
-        (f) => !KNOWN_LARGE_RUNTIME_FILES.has(f) && fs.statSync(path.resolve(process.cwd(), f)).size > MAX_BYTES
-      );
+    it('20.3 nothing over 5 MB is committed under public/', () => {
+      const oversized = publicFiles.filter((f) => fs.statSync(path.resolve(process.cwd(), f)).size > MAX_BYTES);
       expect(oversized).toEqual([]);
     });
   });

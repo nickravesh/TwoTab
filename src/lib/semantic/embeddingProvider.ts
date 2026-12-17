@@ -217,13 +217,8 @@ export class SemanticEmbeddingProvider implements IEmbeddingProvider {
           };
         }
 
-        // Send INIT command to worker with extension base URL for local WASM assets
-        const wasmBaseUrl =
-          typeof chrome !== 'undefined' && chrome.runtime?.getURL
-            ? chrome.runtime.getURL('ort/')
-            : undefined;
-
-        await this.postWorkerMessage('INIT', { wasmBaseUrl });
+        // The worker finds the bundled ONNX Runtime files itself.
+        await this.postWorkerMessage('INIT', {});
         this.state = 'ready';
         console.log('[TwoTab AI] Model pipeline successfully initialized.');
         // The new weights are loaded, so the old fp32 copy is no longer needed.

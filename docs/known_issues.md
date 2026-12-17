@@ -23,8 +23,8 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
    - **Manual:** choosing keys, the setting on and off, and the update case (Playwright cannot bind keys or simulate an update).
 2. **Web Locks across contexts.** `storageQueue` uses `navigator.locks`. *Automated:* a slow locked write from the dashboard and a background save both survive (the test fails when the lock is not shared).
 3. **ORT loading without `web_accessible_resources`.**
-   - *Automated:* the `ort/*.mjs|wasm` files load from the extension origin and the WASM compiles under the extension CSP.
-   - **Manual:** run Intelligent Grouping once (the model download is not automated).
+   - *Automated:* the build holds exactly one `.wasm` (the bundled ONNX Runtime under `assets/`), the embedding worker points at it, and it loads from the extension origin and compiles under the extension CSP.
+   - **Manual:** run Intelligent Grouping once (the model download is not automated). Done on 2026-12-17 after the runtime moved from `ort/` to the copy bundled into the worker: grouping started and showed its preview.
 4. **`public/theme-init.js` runs before first paint** in the popup and the dashboard. *Automated:* the dark theme is set before `<body>` exists.
 5. **Favicons from `chrome-extension://<id>/_favicon/`.** *Automated:* the endpoint serves an image, and saved tabs show loaded favicons in the dashboard. **Manual:** a glance at the popup, the Inspector and the Domain Sorter.
 
@@ -32,11 +32,10 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 
 | # | Sev | Issue | Notes |
 |---|---|---|---|
-| 1 | 🟡 | **The ORT WASM (~26 MB) ships twice** (`assets/` and `ort/`), so the unpacked build is about 55 MB | The worker uses the `ort/` copy. Vite still emits a hashed copy because onnxruntime-web references it. A fix (point `wasmPaths.wasm` at the bundled asset URL and drop `public/ort/*.wasm`) needs browser verification |
 | 3 | 🟡 | **Names of mixed topics can still be weak** | Most topics get a clear keyword name ("Python", "Tokyo & Japan"), and weak ones are now named after a general topic when one fits well. Topics that mix several subjects can still get a vague name ("Online"), or one taken from a common foreign word |
 | 8 | 🟡 | **The Arabic-script reference mean comes from only 18 sample tabs, and Cyrillic and CJK have none** (they use the Latin one) | Centring only leans on the reference for small selections. More non-Latin sample tabs, or a multilingual model, would improve small Persian, Russian or Japanese selections |
 
-Items 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed). Item 9, the smaller UI/UX review findings, is fixed; see [UI/UX review fixes](#uiux-review-fixes-v1181).
+Items 1, 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed). Item 9, the smaller UI/UX review findings, is fixed; see [UI/UX review fixes](#uiux-review-fixes-v1181).
 
 ### By design (documented, not bugs)
 
@@ -184,6 +183,7 @@ Each fix has a test that fails on the old code.
 | Product question | Re-scan All cleared every Link Health result before re-checking | Re-scan All re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping midway loses nothing |
 | Open #4 | Every progress tick broadcast the full results map (O(n²) messaging); a HEAD timeout was not retried | Progress messages carry only the newest result; the full map is sent once on completion. A HEAD timeout is retried once with GET before the link is reported as timed out |
 | Open #6 | About 65 raw palette classes (blue/purple/orange…) in Link Health, Stale Tabs and Duplicates | Replaced by the `info` token and two new category tokens, `archive` and `highlight`, defined for every theme. `src/assets/designTokens.test.ts` fails on any new raw palette class and checks that every theme defines every status and category token |
+| Open #1 | The ONNX Runtime WebAssembly binary (~26 MB) shipped twice, once copied from `public/ort/` (used) and once emitted by Vite from `onnxruntime-web` (unused), so the unpacked build was about 53 MB and the zip about 14 MB | The worker imports the bundled binary's URL and sets only `wasmPaths.wasm`, so onnxruntime-web uses the glue bundled into the worker; `public/ort/` is deleted. The build is about 28 MB and the zip about 7.4 MB. A browser test checks that the build holds one `.wasm` and that the worker points at it |
 | Manual browser checklist | Chrome-only behaviour was verified by hand | Playwright tests (`npm run test:e2e`) load the built extension in Chromium and check the shortcut bindings, cross-context locking, the pre-paint theme, favicons and the ORT files |
 
 ### UI/UX review fixes (v1.18.1)

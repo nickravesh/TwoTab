@@ -68,7 +68,7 @@ graph LR
 | Output | 384-dimensional unit vectors |
 | Download source | `https://huggingface.co/Xenova/all-MiniLM-L6-v2/resolve/main/…` (library default host) |
 | Model cache | Browser CacheStorage `transformers-cache` (`env.useBrowserCache = true`, `env.allowLocalModels = false`) |
-| ORT runtime | Bundled at `public/ort/ort-wasm-simd-threaded.asyncify.{mjs,wasm}` and loaded through `wasmPaths` from `chrome.runtime.getURL('ort/')` |
+| ORT runtime | Bundled by Vite from `onnxruntime-web`. The worker imports the binary's URL (`onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url`, emitted once under `assets/`) and sets `wasmPaths = { wasm: <that URL> }`. With only the `.wasm` given, onnxruntime-web uses the JavaScript glue bundled into the worker, so no `.mjs` is imported at run time. `wasmPaths` must always be set: left empty, Transformers.js would load the runtime from `cdn.jsdelivr.net` |
 | Threads | `numThreads = 1`, `proxy = false` |
 | WASM cache | `env.useWasmCache = false`, because MV3's CSP blocks `blob:` module imports |
 | Context | Dedicated module Worker created by the dashboard page (not the service worker, and not an offscreen document) |
@@ -79,7 +79,7 @@ Requests take the form `{ id, type, payload }`.
 
 | Request | Payload | Reply |
 |---|---|---|
-| `INIT` | `{ wasmBaseUrl }` | `INIT_SUCCESS` |
+| `INIT` | `{}` | `INIT_SUCCESS` |
 | `EMBED` | `{ texts }` | `EMBED_SUCCESS { embeddings: Float32Array[] }` |
 | `DISPOSE` | — | `DISPOSE_SUCCESS` |
 | (any failure) | — | `ERROR { error }` |

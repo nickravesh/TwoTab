@@ -11,6 +11,10 @@
 // =============================================================================
 
 import { pipeline, env } from '@huggingface/transformers';
+// The ONNX Runtime WebAssembly binary (~26 MB). Vite emits it once, under
+// assets/, because onnxruntime-web references it; importing it with ?url gives
+// this worker that same file's URL, so the extension ships a single copy.
+import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import { MODEL_ID, MODEL_DTYPE } from '../lib/semantic/constants';
 
 // Strict local browser and Chrome Extension MV3 configuration
@@ -27,29 +31,17 @@ self.onmessage = async (event: MessageEvent) => {
 
   try {
     if (type === 'INIT') {
-      const wasmBaseUrl =
-        payload?.wasmBaseUrl ||
-        (typeof chrome !== 'undefined' && chrome.runtime?.getURL
-          ? chrome.runtime.getURL('ort/')
-          : undefined);
-
       const onnxBackend = (env.backends.onnx ??= {}) as any;
       const wasmBackend = (onnxBackend.wasm ??= {});
 
-      if (wasmBaseUrl) {
-        const ortBase = wasmBaseUrl.endsWith('/') ? wasmBaseUrl : `${wasmBaseUrl}/`;
-        const paths = {
-          mjs: `${ortBase}ort-wasm-simd-threaded.asyncify.mjs`,
-          wasm: `${ortBase}ort-wasm-simd-threaded.asyncify.wasm`,
-        };
-
-        wasmBackend.wasmPaths = paths;
-        wasmBackend.numThreads = 1;
-        wasmBackend.proxy = false;
-      } else {
-        wasmBackend.numThreads = 1;
-        wasmBackend.proxy = false;
-      }
+      // Always set wasmPaths: when it is empty, Transformers.js loads the
+      // runtime from a public CDN (cdn.jsdelivr.net), which an extension must
+      // not do. Giving only the .wasm URL makes onnxruntime-web use the
+      // JavaScript glue already bundled into this worker, so nothing is loaded
+      // with a dynamic import (blocked for blob: URLs by the MV3 CSP).
+      wasmBackend.wasmPaths = { wasm: new URL(ortWasmUrl, self.location.href).href };
+      wasmBackend.numThreads = 1;
+      wasmBackend.proxy = false;
 
       if (!extractor) {
         extractor = await pipeline('feature-extraction', MODEL_ID, {
