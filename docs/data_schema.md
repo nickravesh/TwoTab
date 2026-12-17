@@ -1,6 +1,6 @@
 # TwoTab Data Schema
 
-> Describes v1.18.1.
+> Describes v1.18.2.
 >
 > Sources of truth:
 > - `src/lib/storage.ts`
