@@ -1,240 +1,180 @@
 <div align="center">
 
-  <img src="public/icons/logo.svg" alt="TwoTab Logo" width="96" height="96" />
+<img src="public/icons/logo.svg" width="76" height="76" alt="">
 
-  # TwoTab
+# TwoTab
 
-  **A privacy-first, ultra-lightweight tab manager and OneTab alternative for modern Chromium browsers.**
+**Close every tab. Lose nothing.**<br>
+A free, open-source tab manager for Chrome that keeps everything on your computer.
 
-  [![Version](https://img.shields.io/badge/version-1.18.2-blue.svg)](package.json)
-  [![Manifest V3](https://img.shields.io/badge/manifest-v3-success.svg)](wxt.config.ts)
-  [![WXT + React](https://img.shields.io/badge/built%20with-WXT%20%2B%20React%2019-61dafb.svg)](https://wxt.dev)
-  [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](tsconfig.json)
-  [![Tests](https://img.shields.io/badge/tests-1044%20passed-brightgreen.svg)](vitest.config.ts)
-  [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-  [![Privacy](https://img.shields.io/badge/privacy-local--first-orange.svg)](#-privacy--offline-guarantee)
+<br>
+
+<a href="https://github.com/nickravesh/TwoTab/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/download-dark.png"><img src=".github/assets/download-light.png" width="230" alt="Download for Chrome"></picture></a>
+
+[How to install](#install) &nbsp;&nbsp;&nbsp; [Moving from OneTab](#coming-from-onetab) &nbsp;&nbsp;&nbsp; [Privacy](#private-by-design)
 
 </div>
 
----
+<br>
 
-## 📖 Overview
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset=".github/assets/hero-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/hero-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.webp">
+  <img src=".github/assets/hero-light.webp" alt="A browser window with 32 tabs squeezed into slivers. The TwoTab popup opens, Save Window is clicked, and the tabs fold into a new collection on the TwoTab dashboard. Restore then sends them back to the tab strip.">
+</picture>
+</p>
 
-**TwoTab** is a high-performance, open-source Google Chrome extension designed to replace legacy tab hoarders. It turns sprawling windows of open tabs into structured, searchable collections, freeing the memory those tabs used. It also gives you tools to inspect, organize, verify and export your tabs.
+When you have more tabs open than you will ever read, click **Save Window**. TwoTab files them into a collection, closes them and gives your browser its memory back. They wait, searchable and in order, until you want them again: one tab, a few, or the whole window.
 
-TwoTab is built on modern web standards with **Manifest V3**, **WXT**, **React 19**, **TypeScript**, **Tailwind CSS**, and **shadcn/ui (Radix primitives)**.
+## Open any collection
 
----
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/inspector-dark.png">
+  <img src=".github/assets/inspector-light.png" alt="The Inspector open on a collection called Kyoto in April: a filter box, one button per website, and the seven saved tabs with their titles and addresses.">
+</picture>
+</p>
 
-## ✨ Key Features
+Every collection opens into a full view of its tabs. Filter them by site or title, drag them into a new order, or select a few to open, copy or move. Removed one by mistake? Undo stays on screen for six seconds. When you are ready, restore the collection in a window or as a Chrome tab group.
 
-### ⚡ Capture & Dormant Restoration
-- **Save Window / Save All Windows / Save Active Tab** from the popup, the dashboard, global keyboard shortcuts (**off by default**, with keys you choose; no key is reserved until then), or the right-click **TwoTab** menu (Save Tab, Save Selected Tabs, Save Link, Save Current Window, Open Dashboard).
-- Only the tabs that were saved are closed. **Protect Pinned Tabs** (on by default) keeps pinned tabs open, and internal pages are left alone.
-- **Dormant restores:** collections with more than 10 tabs (configurable) reopen as lightweight placeholder pages. Each one loads its real URL only when you switch to it.
+## Let it sort itself
 
-### 🗂️ Dashboard & Inspector Workspace
-- Collapsible sidebar with a compact icon rail.
-- Comfortable, Compact and List densities, with a virtualized grid.
-- Search, a multi-select color filter (9 tags + Untagged) and 7 sort modes.
-- **Inspector** (an accessible dialog with a FLIP morph from the card):
-  - domain filter pills;
-  - drag-and-drop or <kbd>Alt</kbd>+<kbd>↑/↓</kbd> reordering;
-  - multi-select with Open / Extract / Copy / Delete, and a 6-second undo;
-  - add link and Markdown copy;
-  - **Restore as native Chrome Tab Group**.
-- Everything works the same on archived groups.
-- **Archive** and **Recently Closed** views. Recently Closed tracks tabs you close in the browser, up to a configurable limit.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/grouping-dark.png">
+  <img src=".github/assets/grouping-light.png" alt="Intelligent Grouping reviewing 32 tabs from two windows. It proposes five groups, including Japan Travel, Rust and Async, and Sourdough, each listing the tabs it would hold.">
+</picture>
+</p>
 
-### 🧰 Tools Hub
-- **Link Health:** a background scan, started by you, sorts every saved URL into Healthy, Redirected, Protected (sign-in or rate-limited), Broken or Unreachable.
-  - Rate-limited per host, and pauses automatically while you are offline.
-  - Batch actions: Update, Quarantine (to the Archive) and Purge, plus a Wayback lookup.
-- **Duplicates:** detects exact, tracking-stripped and same-title duplicates.
-  - Keep the first-saved, most-recent or largest-group copy. Clean acts only on what is shown.
-  - Merge groups that overlap by 70% or more.
-- **Domain Sorter:** clusters tabs by site (hosting platforms such as github.io are kept separate).
-  - Consolidate (move or copy), delete by site, or auto-organize the whole library.
-- **Stale Tabs:** review groups older than 30 / 90 / 180 / 365 days, then archive, delete, bundle or export them.
-- Every tool action works on fresh data and takes a rolling snapshot first.
+A long afternoon of browsing leaves a mess. **Group Intelligently** reads your tabs' titles and addresses and suggests groups by topic. Above, 32 tabs from two windows became *Japan Travel*, *Rust & Async*, *Sourdough*, *Typography & Font* and *Audio Production*. You keep or skip each group, rename it, and place the stragglers yourself. Nothing changes until you apply, and Undo is offered afterwards.
 
-### 🧠 Intelligent Grouping (on-device AI)
-- Groups saved tabs by topic using `Xenova/all-MiniLM-L6-v2` embeddings, computed locally in a Web Worker with WebAssembly.
-- Finds broad topics with deterministic clustering (in a second worker) and names them after their distinctive keywords, or after a general topic when no keyword stands out.
-- You choose which collections to organise; named collections are left alone by default, and tabs that fit no group stay where they are.
-- An editable preview comes before anything is applied: keep or skip each group, choose Broad, Balanced or Focused groups, and review the tabs that **need a look** (those that might belong to a group).
-- A snapshot is taken first, and Undo is offered afterwards. TwoTab refuses to apply if your tabs changed since the scan.
-- **Sort new tabs:** after you save windows, suggests which of your named collections their tabs belong in. You review every move, and can undo it.
-- **Search by meaning:** the search box can also find related tabs that share no words with your search.
-- The ~23 MB model (8-bit) is downloaded once from Hugging Face after you consent. Each tab is analysed once and the result kept on your device. Tab data never leaves the device.
+The AI model is small (about 23 MB), downloads once when you agree, and runs inside your browser, so your tabs are never sent anywhere to be analysed. The same model lets search find related tabs that share none of the words you typed.
 
-### 📦 Import, Export & Backups
-- **Export:** JSON (full fidelity), Markdown, HTML bookmarks, CSV and OneTab text. Download a file or copy to the clipboard.
-- **Import:** all five formats round-trip (including TwoTab's own HTML and CSV), as well as OneTab and plain URL lists.
-  - **Merge** adds to your library.
-  - **Replace** asks first and takes a snapshot.
-- **Rolling snapshots:** taken every 6 hours and before every bulk change. The 10 most recent are kept, and you can restore any of them from Settings.
+## Make it yours
 
-### 🎨 Themes & Appearance
-- **9 themes:**
-  - *Dark:* macOS Midnight, Raycast Obsidian, Nordic Aurora, Cyber Ocean, Sunset Charcoal
-  - *Light:* macOS Studio, Warm Linen, Glacial Mist, Porcelain Rosé
-  - Plus a System option
-- Circular view-transition ripple when switching themes. It respects reduced motion.
-- Also available: OLED black, UI scale, ambient glow, favicon style and film grain.
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset=".github/assets/themes-dark.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/themes-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/themes-dark.webp">
+  <img src=".github/assets/themes-light.webp" alt="The TwoTab dashboard changing theme several times. Each new theme spreads across the screen as a circle that grows from the theme button.">
+</picture>
+</p>
 
-### 🛡️ Privacy
-- Your library is stored only in your browser (`chrome.storage.local`). There are no accounts, servers, analytics or telemetry.
-- TwoTab goes online only when you ask it to:
-  - Link Health contacts the saved websites;
-  - the first use of an AI feature downloads the AI model from Hugging Face.
+Nine themes, five dark and four light, or let TwoTab follow your system. A new theme grows out of the button you clicked as a circle; if your system asks for less motion, it switches at once instead. Settings also has pure black for OLED screens, three interface sizes, a soft background glow and film grain.
 
-  No tab data is sent in either case. Favicons come from Chrome itself, and no web fonts are loaded.
-- Details: [docs/privacy_and_network.md](docs/privacy_and_network.md).
+## Keep your library healthy
 
----
+The **Tools** page looks after a library that has grown for years:
 
-## ⌨️ Keyboard Shortcuts
+- **Link Health** finds saved pages that have moved, need a sign-in or are gone, and can look them up in the Wayback Machine.
+- **Duplicates** finds the same page saved twice, even when tracking codes make the addresses differ.
+- **Domain Sorter** gathers tabs by site, so you can tidy a whole site at once.
+- **Stale Tabs** shows the collections you saved months ago, ready to archive, bundle or export.
 
-| Shortcut (Mac) | Shortcut (Windows/Linux) | Where | Action |
+Every tool takes a snapshot before it changes anything, and you can restore any of the ten most recent snapshots from Settings.
+
+## Private by design
+
+<img src=".github/assets/privacy.png" align="right" width="300" alt="A food-label style panel titled Privacy Facts. Tab data uploaded: 0 bytes. Accounts, servers, analytics and telemetry, ads and trackers, web fonts and CDNs: 0 each. Stored in this browser, on your device. Online only when you ask.">
+
+TwoTab keeps your saved tabs on your device, in your browser's own storage. It has no accounts, servers, analytics or telemetry, and it never uploads your collections.
+
+It goes online only when you ask it to: Link Health contacts the saved websites to check them, and the first use of Intelligent Grouping downloads its AI model from Hugging Face. No tab data is sent in either case. Site icons come from Chrome itself, and no web fonts are loaded.
+
+Every request TwoTab can make is listed, with the code that makes it, in [Privacy & Network](docs/privacy_and_network.md).
+
+<br clear="right">
+
+## Install
+
+TwoTab is not in the Chrome Web Store yet. Installing it from GitHub takes about a minute:
+
+1. Download **twotab-…-chrome.zip** from the [latest release](https://github.com/nickravesh/TwoTab/releases/latest) and unzip it into a folder you will keep.
+2. Open `chrome://extensions` and turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the unzipped folder.
+
+Then pin TwoTab from the puzzle-piece menu, so Save Window is one click away. It works the same way in other Chromium browsers, such as Edge, Brave, Opera and Vivaldi.
+
+> [!TIP]
+> **To update**, unzip the new release over the same folder, then click the reload icon on TwoTab's card in `chrome://extensions`. Your collections stay where they are. Loading a new version from a different folder installs a second, empty copy instead, and removing an extension deletes its saved tabs, so export a backup from Settings before you ever remove TwoTab.
+
+## Coming from OneTab?
+
+Bring your whole library across. Each OneTab group becomes a TwoTab collection, titles included.
+
+1. In OneTab, open **Export / Import URLs** and copy the text under **Export URLs**.
+2. In TwoTab, open **Settings**, then **Multi-Format Data Hub & Backup**.
+3. Keep **Merge (Safe)** selected, paste the text into **Paste OneTab / URL List** and click **Parse & Import**.
+
+## Everything else
+
+<details>
+<summary><b>Every feature</b></summary>
+
+### Saving and restoring
+- **Save Window**, **Save All Windows** and **Save Tab** from the popup, the dashboard, the right-click **TwoTab** menu (which also saves selected tabs or a link), or keyboard shortcuts you choose.
+- Only the tabs that were saved are closed. Pinned tabs stay open by default, and browser pages such as `chrome://` are left alone.
+- Collections with more than 10 tabs (you can change this) reopen as lightweight placeholders that load each page only when you switch to it.
+
+### Dashboard and Inspector
+- A sidebar that folds to an icon rail; Comfortable, Compact and List layouts.
+- Search, a color filter (nine tags plus Untagged) and seven sort orders.
+- The Inspector filters by site, reorders by drag or <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>, opens, extracts, copies or deletes selected tabs with Undo, adds links, copies as Markdown and restores as a Chrome tab group.
+- **Archive** for collections you want out of the way, and **Recently Closed** for tabs you closed in the browser.
+
+### Tools
+- **Link Health:** a background scan you start, which sorts saved links into Healthy, Redirected, Protected, Broken and Unreachable. It is polite to each site and pauses while you are offline. Update, quarantine to the Archive, or delete in bulk.
+- **Duplicates:** exact, tracking-stripped and same-title matches. Keep the first-saved, most recent or largest-collection copy, and merge collections that overlap by 70% or more.
+- **Domain Sorter:** tabs clustered by site (hosting platforms such as github.io stay separate). Move, copy or delete by site, or organize the whole library.
+- **Stale Tabs:** collections saved more than 30, 90, 180 or 365 days ago, to archive, delete, bundle or export.
+
+### Intelligent Grouping
+- Groups by topic with `Xenova/all-MiniLM-L6-v2`, computed in a Web Worker with WebAssembly. Each tab is analysed once and the result kept on your device.
+- You choose which collections to organize; named collections are left alone unless you select them, and tabs that fit no group stay where they are.
+- An editable preview with Broad, Balanced and Focused grouping, and a **Needs a look** list for tabs that might belong to a group.
+- **Sort new tabs** suggests where the tabs of a newly saved window belong among your named collections.
+- **Search by meaning** finds related tabs that share no words with your search.
+
+### Import, export and backups
+- Export as JSON, Markdown, HTML bookmarks, CSV or OneTab text, to a file or the clipboard.
+- Import all five, plus plain URL lists. **Merge** adds to your library; **Replace** asks first and takes a snapshot.
+- Snapshots every 6 hours and before every bulk change. The ten most recent are kept.
+
+</details>
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+
+| Mac | Windows / Linux | Where | Action |
 | :--- | :--- | :--- | :--- |
-| Your choice | Your choice | Anywhere in Chrome | Save the current window (off by default) |
-| Your choice | Your choice | Anywhere in Chrome | Save all windows (off by default) |
-| Your choice | Your choice | Anywhere in Chrome | Save the active tab (off by default) |
-| <kbd>⌘</kbd> + <kbd>B</kbd> or <kbd>⌘</kbd> + <kbd>\\</kbd> | <kbd>Ctrl</kbd> + <kbd>B</kbd> or <kbd>Ctrl</kbd> + <kbd>\\</kbd> | Dashboard | Toggle sidebar |
-| <kbd>⌘</kbd> + <kbd>K</kbd> | <kbd>Ctrl</kbd> + <kbd>K</kbd> | Dashboard | Focus search |
-| <kbd>⌘</kbd> + <kbd>F</kbd> | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Inspector | Filter tabs in the group |
-| <kbd>⌘</kbd> + <kbd>Z</kbd> | <kbd>Ctrl</kbd> + <kbd>Z</kbd> | Inspector | Undo the last delete / extract (6 s window) |
-| <kbd>⌥</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | <kbd>Alt</kbd> + <kbd>↑</kbd>/<kbd>↓</kbd> | Inspector | Move the focused tab |
-| <kbd>↑</kbd> <kbd>↓</kbd> · <kbd>Space</kbd> · <kbd>Enter</kbd> · <kbd>Delete</kbd> · <kbd>Esc</kbd> | same | Inspector | Move focus · select · open · delete · close |
+| Your choice | Your choice | Anywhere in Chrome | Save the current window, all windows or the active tab |
+| <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> | Dashboard | Search |
+| <kbd>⌘</kbd> <kbd>B</kbd> or <kbd>⌘</kbd> <kbd>\\</kbd> | <kbd>Ctrl</kbd> <kbd>B</kbd> or <kbd>Ctrl</kbd> <kbd>\\</kbd> | Dashboard | Show or hide the sidebar |
+| <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>F</kbd> | Inspector | Filter the collection's tabs |
+| <kbd>⌘</kbd> <kbd>Z</kbd> | <kbd>Ctrl</kbd> <kbd>Z</kbd> | Inspector | Undo the last delete or extract (6 seconds) |
+| <kbd>⌥</kbd> <kbd>↑</kbd> / <kbd>↓</kbd> | <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>↓</kbd> | Inspector | Move the focused tab |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>Delete</kbd> <kbd>Esc</kbd> | same | Inspector | Move focus, select, open, delete, close |
 
-The three save shortcuts are Chrome extension commands with **no default keys**, so TwoTab reserves nothing and websites, Chrome and other extensions keep every key. They close tabs, so they are also **off by default**. To use them, turn on **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**, then choose keys with **Choose keys…** (Chrome only lets you set extension keys at `chrome://extensions/shortcuts`).
+The save shortcuts close tabs, so they are off until you turn them on in **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**. They come with no keys: TwoTab reserves nothing until you pick keys with **Choose keys…**, so websites, Chrome and your other extensions keep every key.
 
----
+</details>
 
-## 🏗️ Project Architecture
+## Build from source
 
-```text
-TwoTab/
-├── docs/                       # Verified technical documentation (start at docs/README.md)
-├── public/
-│   ├── icons/                  # Extension icons and logo
-│   ├── ort/                    # Bundled ONNX Runtime Web (WASM) for on-device AI
-│   └── theme-init.js           # Pre-paint theme bootstrap (external: MV3 CSP)
-├── src/
-│   ├── assets/tailwind.css     # Design tokens (9 themes), utilities, view-transition CSS
-│   ├── components/
-│   │   ├── ui/                 # shadcn/ui primitives (Radix)
-│   │   ├── TabGroupInspectorModal.tsx
-│   │   ├── tools/              # Tools hub: Link Health, Duplicates, Domain Sorter, Stale Tabs
-│   │   ├── semantic/           # Intelligent Grouping dialogs
-│   │   └── help/               # Help Center view and content
-│   ├── entrypoints/
-│   │   ├── background.ts       # Service worker: saving, context menus, backups, link scanner
-│   │   ├── popup/              # Toolbar popup (React 19)
-│   │   ├── tabs/               # Full-page dashboard (tabs.html)
-│   │   └── dormant/            # Lazy-restore placeholder page
-│   ├── hooks/useTheme.ts       # Theme state + circular ripple transition
-│   ├── lib/                    # Storage engine, tool engines, theme registry
-│   │   └── semantic/           # Normalisation, embeddings, clustering, naming, reorganiser
-│   └── workers/                # Transformers.js embedding worker
-├── tests/                      # Helpers, setup, semantic integration, Playwright e2e, opt-in eval
-├── package.json
-├── vitest.config.ts            # Vitest + happy-dom (40 files / 1044 tests)
-├── playwright.config.ts        # Browser tests of the built extension (npm run test:e2e)
-└── wxt.config.ts               # WXT config and Manifest V3 definition
-```
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- **Node.js**: v18.0.0 or higher (v20+ recommended)
-- **npm**: v9.0.0 or higher
-
-### Installation & Development
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/nickravesh/TwoTab.git
-   cd TwoTab
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Start the development server with live reload:**
-   ```bash
-   npm run dev
-   ```
-   WXT will compile the extension in development mode with Hot Module Replacement (HMR).
-
-4. **Build for production:**
-   ```bash
-   npm run build
-   ```
-   This generates the optimized, production-ready extension in `.output/chrome-mv3`.
-
----
-
-## 🔌 Loading in Google Chrome / Chromium
-
-1. Open Google Chrome (or any Chromium browser: Brave, Edge, Opera, Vivaldi).
-2. Navigate to `chrome://extensions/`.
-3. Enable **Developer mode** via the toggle switch in the top-right corner.
-4. Click **Load unpacked** in the top-left corner.
-5. Select the **`.output/chrome-mv3`** directory generated inside the `TwoTab` folder.
-
-> [!NOTE]
-> Do not select the repository root folder. Chrome requires the compiled directory containing the generated `manifest.json` located at `.output/chrome-mv3`.
-
----
-
-## 🧪 Testing & Quality Assurance
-
-TwoTab maintains a comprehensive testing and static verification pipeline:
+You need Node.js 18 or later (20 recommended).
 
 ```bash
-# Run TypeScript semantic typecheck + all Vitest unit and DOM smoke tests
-npm test
-
-# Run TypeScript semantic check only
-npm run typecheck
-
-# Test suite with a coverage summary (HTML report in coverage/)
-npm run test:coverage
-
-# Browser tests: build, then load the extension in Playwright's Chromium
-# (first time: npx playwright install chromium)
-npm run test:e2e
-
-# Opt-in real-data evaluation of Intelligent Grouping (needs a local export)
-npm run eval
-
-# Package the extension into a zip archive for distribution
-npm run zip
+git clone https://github.com/nickravesh/TwoTab.git
+cd TwoTab
+npm install
+npm run build
 ```
 
----
+Load the `.output/chrome-mv3` folder with **Load unpacked**, not the repository itself. `npm run dev` rebuilds as you edit, and `npm test` runs the type check and the full test suite. The [documentation](docs/README.md) covers the architecture, storage schema, tools, the grouping pipeline and the design system, and [Development](docs/development.md) covers testing, CI, releases and how the pictures in this README are made.
 
-## 📚 Detailed Documentation
+## License
 
-Start at the [documentation index](docs/README.md):
-- 🏛️ [Architecture](docs/architecture.md): runtime contexts, messaging, storage engine, build output.
-- 💾 [Data Schema](docs/data_schema.md): every storage key, type, default, and import/export format.
-- 🌟 [Features & User Guide](docs/features.md): what every screen and button does.
-- 🧰 [Tools Hub](docs/tools.md): Link Health, Duplicates, Domain Sorter, Stale Tabs internals.
-- 🧠 [Intelligent Grouping](docs/semantic_grouping.md): the on-device AI pipeline.
-- 🎨 [Design System](docs/design_system.md): themes, tokens, ripple transition, UI primitives.
-- 🛡️ [Privacy & Network](docs/privacy_and_network.md): every outbound request and sensitive stored data.
-- 🛠️ [Development](docs/development.md): setup, testing, CI and releases.
-- 📋 [Known Issues](docs/known_issues.md): verified bugs and code/doc discrepancies.
-
----
-
-## 📄 License
-
-This project is licensed under the terms of the **GNU General Public License v3.0** ([GPL-3.0](LICENSE)).
+TwoTab is free software under the [GNU General Public License v3.0](LICENSE).

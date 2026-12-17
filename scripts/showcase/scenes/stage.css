@@ -1,0 +1,104 @@
+/* The stage every README visual sits on: TwoTab's own background, ambient
+   glow and film grain, so the pictures are made of the same material as the
+   app. Scenes are 800 CSS px wide and rendered at 2x. */
+
+:root {
+  --stage: #131316;
+  --glow: 88 91 240; /* Midnight accent #585bf0 */
+  --glow-strength: 0.26;
+  --frame: #232327;
+  --strip: #19191c;
+  --tab-active: #2c2c31;
+  --tab-divider: rgba(255, 255, 255, 0.09);
+  --toolbar-ink: rgba(255, 255, 255, 0.55);
+  --omnibox: #141417;
+  --omnibox-ink: rgba(255, 255, 255, 0.86);
+  --omnibox-faint: rgba(255, 255, 255, 0.42);
+  --edge: rgba(255, 255, 255, 0.09);
+  --shadow: 0 38px 90px -20px rgba(0, 0, 0, 0.75), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
+  --ink: #ececf1;
+  --ink-soft: rgba(236, 236, 241, 0.62);
+  --accent: #585bf0;
+  --radius: 13px;
+}
+
+:root[data-mode='light'] {
+  --stage: #eceef3;
+  --glow: 75 66 228; /* Studio accent #4b42e4 */
+  --glow-strength: 0.13;
+  --frame: #ffffff;
+  --strip: #dfe1e7;
+  --tab-active: #ffffff;
+  --tab-divider: rgba(0, 0, 0, 0.12);
+  --toolbar-ink: rgba(0, 0, 0, 0.5);
+  --omnibox: #eef0f3;
+  --omnibox-ink: rgba(0, 0, 0, 0.84);
+  --omnibox-faint: rgba(0, 0, 0, 0.42);
+  --edge: rgba(0, 0, 0, 0.1);
+  --shadow: 0 38px 80px -24px rgba(36, 34, 80, 0.28), 0 10px 26px -12px rgba(36, 34, 80, 0.2);
+  --ink: #17171c;
+  --ink-soft: rgba(23, 23, 28, 0.6);
+  --accent: #4b42e4;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 800px; background: transparent; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--ink);
+}
+
+.stage {
+  position: relative;
+  width: 800px;
+  overflow: hidden;
+  border-radius: 18px;
+  background:
+    radial-gradient(60% 55% at 50% 0%, rgb(var(--glow) / var(--glow-strength)), transparent 70%),
+    radial-gradient(40% 40% at 88% 100%, rgb(var(--glow) / calc(var(--glow-strength) * 0.45)), transparent 70%),
+    var(--stage);
+  isolation: isolate;
+}
+
+/* Static film grain, the same idea as the app's own overlay. */
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  mix-blend-mode: overlay;
+}
+:root[data-mode='light'] .stage::after { opacity: 0.07; mix-blend-mode: multiply; }
+
+/* A window rising out of the bottom edge, like a drawer being opened. */
+.window {
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--frame);
+  box-shadow: var(--shadow), 0 0 0 0.5px var(--edge);
+}
+.window::before {
+  /* hairline highlight on the top edge */
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.shot {
+  position: absolute;
+  overflow: hidden;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow), 0 0 0 0.5px var(--edge);
+}
+.shot img { position: absolute; display: block; }

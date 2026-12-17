@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Themes: the circular ripple</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+  .stage { height: 480px; }
+  .layer { position: absolute; inset: 0; }
+  .layer img { position: absolute; left: 0; top: 0; display: block; }
+</style>
+<div class="stage" id="stage"></div>
+<script type="module">
+  import { S, ease, seg, el, imagesReady } from './scene.js';
+
+  // The same reveal the app runs when you pick a theme: a circle grows from
+  // the theme button over 1000 ms with cubic-bezier(0.4, 0, 0.2, 1).
+  const ORDER = ['midnight', 'frost', 'nord', 'rose', 'ocean', 'paper', 'amber', 'light', 'obsidian'];
+  const start = ORDER.indexOf(S.mode === 'light' ? 'light' : 'midnight');
+  const themes = [...ORDER.slice(start), ...ORDER.slice(0, start)];
+  const RIPPLE = 1.0, HOLD = 0.9, STEP = RIPPLE + HOLD;
+
+  const dash = S.meta.dashboard;
+  const W = 704, k = W / dash.viewport.width;
+  const stage = document.getElementById('stage');
+  const shot = el('div', { class: 'shot', style: { left: `${(800 - W) / 2}px`, top: '44px', width: `${W}px`, height: `${dash.viewport.height * k}px`, borderRadius: `${18 * k}px` } }, stage);
+  const layers = themes.map((theme) => {
+    const layer = el('div', { class: 'layer' }, shot);
+    el('img', { src: `${S.raw}dashboard-${theme}.png`, style: { width: `${W}px` } }, layer);
+    return layer;
+  });
+
+  const origin = { x: (dash.theme.x + dash.theme.width / 2) * k, y: (dash.theme.y + dash.theme.height / 2) * k };
+  const H = dash.viewport.height * k;
+  const R = Math.hypot(Math.max(origin.x, W - origin.x), Math.max(origin.y, H - origin.y));
+
+  window.render = (t) => {
+    // Ripple i reveals themes[i + 1] over themes[i]; the last returns to the first.
+    const n = themes.length;
+    const i = Math.min(n - 1, Math.floor(t / STEP));
+    const p = ease(seg(t - i * STEP, HOLD, HOLD + RIPPLE));
+    layers.forEach((layer, j) => {
+      const isBase = j === i;
+      const isNext = j === (i + 1) % n;
+      layer.style.display = isBase || (isNext && p > 0) ? 'block' : 'none';
+      layer.style.zIndex = isNext ? 2 : 1;
+      layer.style.clipPath = isNext && !isBase ? `circle(${p * R}px at ${origin.x}px ${origin.y}px)` : 'none';
+    });
+  };
+
+  window.FPS = 25;
+  window.DURATION = themes.length * STEP;
+  window.STILL = HOLD + 0.42; // mid-ripple: two themes at once
+  window.ready = imagesReady().then(() => window.render(0));
+</script>

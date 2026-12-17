@@ -1,0 +1,267 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hero: save a window, restore it</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+  .stage { height: 500px; }
+
+  .strip { position: absolute; inset: 0 0 auto 0; height: 32px; background: var(--strip); }
+  .lights { position: absolute; left: 14px; top: 11px; display: flex; gap: 8px; }
+  .lights i { width: 10px; height: 10px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,.25); }
+  .lights i:nth-child(1) { background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; }
+  .lights i:nth-child(3) { background: #28c840; }
+
+  .tab { position: absolute; top: 6px; height: 26px; overflow: hidden; border-radius: 7px 7px 0 0; }
+  .tab.active { background: var(--tab-active); }
+  .tab::after { content: ''; position: absolute; right: 0; top: 7px; bottom: 6px; width: 1px; background: var(--tab-divider); }
+  .tab.active::after, .tab.no-divider::after { display: none; }
+  .tab img { position: absolute; top: 7px; width: 12px; height: 12px; border-radius: 2px; }
+  .tab .label { position: absolute; top: 6px; left: 30px; font-size: 11px; line-height: 14px; color: var(--omnibox-ink); white-space: nowrap; }
+  .newtab { position: absolute; top: 9px; width: 14px; height: 14px; color: var(--toolbar-ink); }
+
+  .toolbar { position: absolute; left: 0; right: 0; top: 32px; height: 34px; background: var(--tab-active); border-bottom: 0.5px solid var(--edge); }
+  .toolbar svg.nav { position: absolute; top: 10px; width: 14px; height: 14px; color: var(--toolbar-ink); }
+  .omnibox { position: absolute; left: 88px; right: 76px; top: 5px; height: 24px; border-radius: 12px; background: var(--omnibox); font-size: 11px; line-height: 24px; padding-left: 14px; white-space: nowrap; overflow: hidden; }
+  .omnibox > span { position: absolute; left: 14px; top: 0; }
+  .omnibox b { font-weight: 400; color: var(--omnibox-ink); }
+  .omnibox em { font-style: normal; color: var(--omnibox-faint); }
+  .omnibox .chip { display: inline-block; padding: 0 7px; margin-right: 6px; border-radius: 6px; line-height: 16px; background: rgb(var(--glow) / 0.16); color: var(--omnibox-ink); }
+  .ext { position: absolute; top: 8px; width: 18px; height: 18px; border-radius: 5px; }
+  .ext img { width: 18px; height: 18px; display: block; }
+  .avatar { position: absolute; top: 9px; width: 16px; height: 16px; border-radius: 50%; background: linear-gradient(135deg, #f0a66c, #c45a8c); }
+
+  .content { position: absolute; left: 0; right: 0; top: 66px; bottom: 0; overflow: hidden; }
+  .content > img { position: absolute; left: 0; top: 0; }
+
+  .page { position: absolute; inset: 0; background: #fbfbfa; color: #1d1d1f; }
+  .page article { position: absolute; left: 120px; right: 120px; top: 34px; }
+  .page h1 { font: 600 27px/1.1 'Iowan Old Style', Charter, Georgia, serif; letter-spacing: -0.01em; }
+  .page .dek { margin-top: 7px; font: 12px/1.4 'Iowan Old Style', Charter, Georgia, serif; color: #5c5c62; font-style: italic; }
+  .page .byline { margin-top: 12px; font-size: 8.5px; color: #8a8a90; }
+  .page .photo { margin-top: 14px; height: 168px; border-radius: 6px; overflow: hidden; position: relative;
+    background: linear-gradient(172deg, #fbe3e6 0%, #f3bccb 38%, #d98ea6 62%, #8f6f8c 100%); }
+  .page .photo i { position: absolute; border-radius: 50%; background: rgba(255, 255, 255, 0.5); filter: blur(1px); }
+  .page .photo .ridge { position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(180deg, rgba(70, 52, 74, 0) 0%, rgba(70, 52, 74, 0.55) 100%);
+    clip-path: polygon(0 60%, 14% 38%, 27% 52%, 41% 26%, 55% 44%, 70% 20%, 84% 40%, 100% 28%, 100% 100%, 0 100%); }
+  .page p { margin-top: 12px; font-size: 9.5px; line-height: 1.6; color: #3a3a3f; }
+
+  .popup { position: absolute; overflow: hidden; border-radius: 10px; box-shadow: 0 18px 50px -10px rgba(0,0,0,.55), 0 0 0 0.5px var(--edge); transform-origin: 92% 0; }
+  .popup img { display: block; }
+  .press { position: absolute; border-radius: 7px; background: rgba(0, 0, 0, 0.22); opacity: 0; }
+
+  .ring { position: absolute; border-radius: 10px; box-shadow: 0 0 0 1.5px var(--accent), 0 0 26px 2px rgb(var(--glow) / 0.45); opacity: 0; }
+  .fly { position: absolute; width: 12px; height: 12px; border-radius: 2px; z-index: 30; opacity: 0; will-change: transform; }
+  .click { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.9); box-shadow: 0 0 0 1px rgba(0,0,0,.25); opacity: 0; z-index: 39; }
+  .cursor { position: absolute; z-index: 40; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+</style>
+<div class="stage" id="stage"></div>
+<script type="module">
+  import { S, ease, seg, lerp, favicon, el, imagesReady, CURSOR_SVG } from './scene.js';
+
+  const FPS = 25, DURATION = 10;
+  const WIN = { x: 48, y: 42, w: 704, h: 520 };
+  const CONTENT_TOP = 66;
+  const dash = S.meta.dashboard;
+  const s = WIN.w / dash.viewport.width; // dashboard px -> window px
+  const sp = s; // the popup shares the dashboard's scale
+
+  const stage = document.getElementById('stage');
+  const win = el('div', { class: 'window', style: { left: `${WIN.x}px`, top: `${WIN.y}px`, width: `${WIN.w}px`, height: `${WIN.h}px` } }, stage);
+
+  // Tab strip
+  const strip = el('div', { class: 'strip' }, win);
+  el('div', { class: 'lights', html: '<i></i><i></i><i></i>' }, strip);
+  const TAB_X0 = 78, TAB_X1 = WIN.w - 36;
+  const tabs = S.tabs;
+  const TW = (TAB_X1 - TAB_X0) / tabs.length;
+  const ACTIVE = tabs.findIndex(([title]) => title.startsWith('Kyoto weather'));
+  const tabEls = tabs.map(([, url], i) => {
+    const t = el('div', { class: 'tab' }, strip);
+    el('img', { src: favicon(url), style: { left: `${(TW - 12) / 2}px` } }, t);
+    return t;
+  });
+  const twotab = el('div', { class: 'tab active' }, strip);
+  el('img', { src: S.logo, style: { left: '10px', width: '13px', height: '13px', top: '6.5px' } }, twotab);
+  el('div', { class: 'label', text: 'TwoTab', style: { left: '29px' } }, twotab);
+  const newtab = el('div', { class: 'newtab', html: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M7 2.5v9M2.5 7h9"/></svg>' }, strip);
+
+  // Toolbar
+  const toolbar = el('div', { class: 'toolbar' }, win);
+  const navIcons = [
+    '<path d="M9 3 5 7l4 4" />',
+    '<path d="m5 3 4 4-4 4" />',
+    '<path d="M11.2 7a4.2 4.2 0 1 1-1.3-3.05M11.4 2.4v2.4H9" />',
+  ];
+  navIcons.forEach((d, i) => el('div', { html: `<svg class="nav" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="left:${14 + i * 24}px">${d}</svg>` }, toolbar));
+  const omni = el('div', { class: 'omnibox' }, toolbar);
+  const urlBefore = el('span', { html: '<b>www.timeout.com</b><em>/kyoto/things-to-do/kyoto-in-april</em>' }, omni);
+  const urlAfter = el('span', { html: '<span class="chip">TwoTab</span><em>chrome-extension://…/tabs.html</em>' }, omni);
+  const ext = el('div', { class: 'ext', style: { left: `${WIN.w - 60}px` } }, toolbar);
+  el('img', { src: S.logo }, ext);
+  el('div', { class: 'avatar', style: { left: `${WIN.w - 32}px` } }, toolbar);
+
+  // Content: the page that was open, and the dashboard after the save
+  const content = el('div', { class: 'content' }, win);
+  const dashImg = el('img', { src: `${S.raw}dashboard-${S.mode === 'light' ? 'light' : 'midnight'}.png`, style: { width: `${WIN.w}px` } }, content);
+  const page = el('div', { class: 'page' }, content);
+  page.innerHTML = `
+    <article>
+      <h1>Kyoto in April</h1>
+      <div class="dek">Cool mornings, the canal in bloom, and where to be at dawn.</div>
+      <div class="byline">Spring travel · 6 min read</div>
+      <div class="photo">
+        <i style="left:12%;top:18%;width:46px;height:46px;opacity:.55"></i>
+        <i style="left:31%;top:9%;width:22px;height:22px;opacity:.7"></i>
+        <i style="left:62%;top:22%;width:58px;height:58px;opacity:.4"></i>
+        <i style="left:80%;top:8%;width:26px;height:26px;opacity:.65"></i>
+        <div class="ridge"></div>
+      </div>
+      <p>The first week of April is when the city turns pink. Mornings are cool and the afternoons are mild enough for a long walk along the canal, from the temple at one end to the café with the blue noren at the other.</p>
+      <p>Go early. By nine the path is busy; at six you will share it with a few joggers and a heron that seems to know the schedule better than anyone.</p>
+    </article>`;
+
+  const POP = { w: S.meta.popup.size.width * sp, h: S.meta.popup.size.height * sp };
+  const EXT_C = { x: WIN.w - 51, y: 32 + 17 }; // extension icon centre, window coords
+  POP.x = WIN.w - 26 - POP.w;
+  POP.y = 0;
+  const popup = el('div', { class: 'popup', style: { left: `${POP.x}px`, top: `${POP.y}px`, width: `${POP.w}px`, height: `${POP.h}px` } }, content);
+  el('img', { src: `${S.raw}popup-${S.mode}.png`, style: { width: `${POP.w}px` } }, popup);
+  const save = S.meta.popup.save;
+  const press = el('div', { class: 'press', style: { left: `${save.x * sp}px`, top: `${save.y * sp}px`, width: `${save.width * sp}px`, height: `${save.height * sp}px` } }, popup);
+
+  // Positions in stage coordinates
+  const fromWin = (x, y) => ({ x: WIN.x + x, y: WIN.y + y });
+  const fromDash = (x, y) => fromWin(x * s, CONTENT_TOP + y * s);
+  const card = dash.card;
+  const ringEl = el('div', { class: 'ring', style: { left: `${card.x * s}px`, top: `${card.y * s}px`, width: `${card.width * s}px`, height: `${card.height * s}px` } }, content);
+  const P = {
+    rest: { x: 520, y: 330 },
+    ext: fromWin(EXT_C.x + 2, EXT_C.y + 3),
+    save: fromWin(POP.x + (save.x + save.width / 2) * sp, CONTENT_TOP + POP.y + (save.y + save.height / 2) * sp),
+    restore: fromDash(dash.restore.x + dash.restore.width / 2, dash.restore.y + dash.restore.height / 2),
+    aside: fromDash(dash.card.x + dash.card.width + 12, dash.card.y + dash.card.height + 16),
+  };
+  // Favicon rows of the new collection's tab list, where saved tabs land.
+  const ROWS = [154, 182, 210, 238].map((y) => fromDash(dash.card.x + 25.5, y));
+  const slot = (i) => fromWin(TAB_X0 + i * TW + TW / 2, 6 + 13);
+
+  const flies = tabs.map(([, url]) => el('img', { class: 'fly', src: favicon(url) }, stage));
+  const click = el('div', { class: 'click' }, stage);
+  const cursor = el('div', { class: 'cursor', html: CURSOR_SVG }, stage);
+
+  // Timeline (seconds)
+  const T = {
+    toExt: [1.0, 1.7], extClick: 1.72, popIn: [1.8, 2.05], toSave: [2.1, 2.6], saveClick: 2.62, popOut: [2.8, 2.98],
+    fold: 2.9, swap: [3.2, 3.4], tabOpen: [3.5, 3.8], ring: [3.75, 4.05, 4.9, 5.5], aside: [3.0, 4.4], toRestore: [5.6, 6.3], restoreClick: 6.32,
+    unfold: 6.45, swapBack: [6.95, 7.2], home: [7.9, 9.4],
+  };
+  const STAGGER = 0.015, FLIGHT = 0.6;
+
+  function path(t) {
+    const legs = [
+      [T.toExt, P.rest, P.ext], [T.toSave, P.ext, P.save], [T.aside, P.save, P.aside],
+      [T.toRestore, P.aside, P.restore], [T.home, P.restore, P.rest],
+    ];
+    let pos = P.rest;
+    for (const [[a, b], from, to] of legs) {
+      if (t >= a) pos = { x: lerp(from.x, to.x, ease(seg(t, a, b))), y: lerp(from.y, to.y, ease(seg(t, a, b))) };
+    }
+    return pos;
+  }
+
+  const arc = (from, to, p, lift) => ({
+    x: lerp(from.x, to.x, p),
+    y: lerp(from.y, to.y, p) - Math.sin(Math.PI * p) * lift,
+  });
+
+  window.render = (t) => {
+    // 1. Folding and unfolding the strip
+    let twotabW = 0;
+    tabs.forEach((_, i) => {
+      const k = tabs.length - 1 - i; // fold right to left
+      const fStart = T.fold + k * STAGGER;
+      const uStart = T.unfold + i * STAGGER; // unfold left to right
+      const folded = ease(seg(t, fStart, fStart + 0.26));
+      const unfolded = ease(seg(t, uStart + FLIGHT - 0.22, uStart + FLIGHT));
+      const width = t < T.unfold ? TW * (1 - folded) : TW * unfolded;
+      const tab = tabEls[i];
+      tab.style.left = `${TAB_X0 + i * TW}px`;
+      tab.style.width = `${Math.max(0, width)}px`;
+      tab.style.display = width < 0.5 ? 'none' : 'block';
+      const inFlight = (t >= fStart && t < T.unfold) || (t >= T.unfold && t < uStart + FLIGHT);
+      tab.firstChild.style.opacity = inFlight ? 0 : 1;
+      const restoredActive = seg(t, T.swapBack[0], T.swapBack[1]);
+      tab.classList.toggle('active', i === ACTIVE && (t < fStart || (t >= T.unfold && restoredActive > 0.5)));
+      tab.classList.toggle('no-divider', i === ACTIVE - 1 || i === tabs.length - 1);
+
+      // Flights: strip -> collection, collection -> strip
+      const fly = flies[i];
+      const row = ROWS[i % ROWS.length];
+      let p = -1, from, to, lift;
+      if (t >= fStart && t < fStart + FLIGHT) { p = seg(t, fStart, fStart + FLIGHT); from = slot(i); to = row; lift = 26; }
+      if (t >= uStart && t < uStart + FLIGHT) { p = seg(t, uStart, uStart + FLIGHT); from = row; to = slot(i); lift = 26; }
+      if (p >= 0) {
+        const e = ease(p);
+        const pos = arc(from, to, e, lift);
+        const going = t < T.unfold;
+        const fade = going ? 1 - seg(p, 0.62, 0.95) : seg(p, 0, 0.25);
+        fly.style.opacity = fade;
+        fly.style.transform = `translate(${pos.x - 6}px, ${pos.y - 6}px) scale(${going ? lerp(1, 0.75, e) : lerp(0.75, 1, e)})`;
+      } else {
+        fly.style.opacity = 0;
+      }
+    });
+
+    // 2. The TwoTab dashboard tab opens after the save and closes on restore
+    const open = ease(seg(t, T.tabOpen[0], T.tabOpen[1]));
+    const close = ease(seg(t, T.unfold, T.unfold + 0.3));
+    twotabW = 170 * open * (1 - close);
+    twotab.style.left = `${TAB_X0}px`;
+    twotab.style.width = `${twotabW}px`;
+    twotab.style.display = twotabW < 0.5 ? 'none' : 'block';
+
+    // New-tab button sits after the last visible tab
+    let end = TAB_X0;
+    tabEls.forEach((tab) => { if (tab.style.display !== 'none') end = Math.max(end, parseFloat(tab.style.left) + parseFloat(tab.style.width)); });
+    end = Math.max(end, TAB_X0 + twotabW);
+    newtab.style.left = `${Math.min(end + 8, WIN.w - 26)}px`;
+
+    // 3. Page <-> dashboard
+    const shown = ease(seg(t, T.swap[0], T.swap[1])) * (1 - ease(seg(t, T.swapBack[0], T.swapBack[1])));
+    page.style.opacity = 1 - shown;
+    dashImg.style.opacity = shown;
+    // The address bar switches at once, as a browser's does.
+    urlBefore.style.opacity = shown < 0.5 ? 1 : 0;
+    urlAfter.style.opacity = shown < 0.5 ? 0 : 1;
+
+    // 4. Popup
+    const popIn = ease(seg(t, T.popIn[0], T.popIn[1]));
+    const popOut = ease(seg(t, T.popOut[0], T.popOut[1]));
+    const pv = popIn * (1 - popOut);
+    popup.style.opacity = pv;
+    popup.style.transform = `scale(${lerp(0.96, 1, popIn)}) translateY(${lerp(-4, 0, popIn)}px)`;
+    popup.style.display = pv <= 0.001 ? 'none' : 'block';
+    press.style.opacity = t >= T.saveClick && t < T.saveClick + 0.14 ? 1 : 0;
+    ext.style.transform = `scale(${t >= T.extClick && t < T.extClick + 0.12 ? 0.86 : 1})`;
+
+    // 5. The new collection glows once
+    const [r0, r1, r2, r3] = T.ring;
+    ringEl.style.opacity = ease(seg(t, r0, r1)) * (1 - ease(seg(t, r2, r3)));
+
+    // 6. Pointer and click rings
+    const c = path(t);
+    cursor.style.transform = `translate(${c.x - 2}px, ${c.y - 2}px)`;
+    let clickP = -1;
+    for (const at of [T.extClick, T.saveClick, T.restoreClick]) if (t >= at && t < at + 0.4) clickP = seg(t, at, at + 0.4);
+    if (clickP >= 0) {
+      click.style.opacity = 0.75 * (1 - clickP);
+      click.style.transform = `translate(${c.x}px, ${c.y}px) scale(${lerp(0.3, 1.1, ease(clickP))})`;
+    } else click.style.opacity = 0;
+  };
+
+  window.FPS = FPS;
+  window.DURATION = DURATION;
+  window.STILL = 4.6; // the frame used where motion is reduced
+  window.ready = imagesReady().then(() => window.render(0));
+</script>

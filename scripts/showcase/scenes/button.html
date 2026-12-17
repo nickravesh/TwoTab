@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Download button</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+  /* The README's one call to action, drawn like the app's own primary button. */
+  html, body { width: 260px; }
+  body { padding: 6px 8px 12px; }
+  .button {
+    display: inline-flex; align-items: center; gap: 9px;
+    height: 44px; padding: 0 22px 0 18px; border-radius: 12px;
+    background: var(--accent); color: #fff;
+    font: 500 15.5px/1 'Helvetica Neue', Helvetica, sans-serif; letter-spacing: -0.005em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 16px -6px rgb(var(--glow) / 0.7), 0 0 0 0.5px rgb(var(--glow) / 0.9);
+    white-space: nowrap;
+  }
+  .button svg { width: 18px; height: 18px; flex: none; }
+</style>
+<div data-clip style="display:inline-block;padding:2px 4px 10px">
+  <div class="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+    Download for Chrome
+  </div>
+</div>
+<script type="module">
+  import './scene.js'; // sets the colour mode
+  window.render = () => {};
+  window.ready = document.fonts.ready;
+</script>

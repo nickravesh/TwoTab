@@ -16,6 +16,7 @@
     "test:e2e": "wxt build && playwright test",
     "test:coverage": "vitest run --coverage",
     "eval": "TWOTAB_EVAL=1 vitest run",
+    "showcase": "npm run build && node scripts/showcase/capture.mjs && node scripts/showcase/render.mjs",
     "postinstall": "wxt prepare"
   },
   "repository": {

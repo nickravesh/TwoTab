@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Social preview</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+  /* GitHub's social preview: 1280 x 640, shown wherever the repo is shared. */
+  html, body { width: 640px; }
+  .stage { width: 640px; height: 320px; border-radius: 0; }
+  .brand { position: absolute; left: 40px; top: 38px; display: flex; align-items: center; gap: 9px; font: 600 15px/1 'Helvetica Neue', Helvetica, sans-serif; letter-spacing: -0.01em; }
+  .brand img { width: 30px; height: 30px; }
+  h1 { position: absolute; left: 40px; top: 104px; font: 700 35px/1.04 'Helvetica Neue', Helvetica, sans-serif; letter-spacing: -0.028em; color: var(--ink); }
+  p { position: absolute; left: 40px; top: 208px; width: 250px; font: 400 12.5px/1.5 'Helvetica Neue', Helvetica, sans-serif; color: var(--ink-soft); }
+</style>
+<div class="stage" id="stage">
+  <div class="brand"><img id="logo" alt=""><span>TwoTab</span></div>
+  <h1>Close every tab.<br>Lose nothing.</h1>
+  <p>A free, open-source tab manager for Chrome. Your tabs stay on your device.</p>
+</div>
+<script type="module">
+  import { S, el, imagesReady } from './scene.js';
+  document.getElementById('logo').src = S.logo;
+  const dash = S.meta.dashboard;
+  const W = 470, k = W / dash.viewport.width;
+  const shot = el('div', { class: 'shot', style: { left: '328px', top: '58px', width: `${W}px`, height: `${dash.viewport.height * k}px`, borderRadius: `${18 * k}px` } }, document.getElementById('stage'));
+  el('img', { src: `${S.raw}dashboard-midnight.png`, style: { width: `${W}px` } }, shot);
+  window.render = () => {};
+  window.ready = Promise.all([imagesReady(), document.fonts.ready]);
+</script>

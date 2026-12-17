@@ -35,6 +35,7 @@ npm install          # postinstall runs `wxt prepare` (generates .wxt/ types)
 | `npm run test:e2e` | `wxt build && playwright test` | Build, then run the browser tests in Chromium (see below). Not part of `npm test` |
 | `npm run test:coverage` | `vitest run --coverage` | Test suite with a V8 coverage summary (HTML report in `coverage/`) |
 | `npm run eval` | `TWOTAB_EVAL=1 vitest run` | Real-data semantic evaluation only (see below). Never part of `npm test` |
+| `npm run showcase` | build, then `scripts/showcase/capture.mjs` and `render.mjs` | Regenerates the README pictures in `.github/assets/` (see below) |
 | `npm run typecheck` / `npm run compile` | `tsc --noEmit` | Type-check only (the two scripts are identical) |
 
 ### Loading unpacked
@@ -137,6 +138,31 @@ TWOTAB_EXPORT=path/to/export.json npm run eval          # a specific export
 - **Output.** Results are written to `eval_results/optimized_grouping.json` and compared with `eval_results/baseline_grouping.json`. Both are gitignored.
 - **Assertions.** Sanity checks that hold for any sizeable library: most informative tabs are grouped, no topic holds more than 10% of the tabs, and clustering finishes within 20 s. Inspect the output for quality.
 
+### README visuals
+
+The pictures in the README are captured from the real, built extension, not drawn as mockups. `npm run showcase` rebuilds all of them in about five minutes.
+
+1. **Capture.** `scripts/showcase/capture.mjs` loads `.output/chrome-mv3` in Playwright's Chromium with an invented demo library (`scripts/showcase/library.mjs`) and saves screenshots, plus the positions of the elements the animations point at, to `.cache/showcase/raw/`.
+   - Every demo page is answered by a local stub, so Chrome records each site's favicon without visiting the real site.
+   - The only network use is fetching each demo domain's favicon once from Google's favicon service into `.cache/showcase/favicons/`. Only the invented demo domains are sent. The extension itself never uses that service.
+   - Intelligent Grouping uses the model copy that `npm run eval` leaves in `node_modules/@huggingface/transformers/.cache/`. Without it, the browser downloads the model from huggingface.co, as the extension does.
+2. **Render.** `scripts/showcase/render.mjs` places the screenshots into the HTML scenes in `scripts/showcase/scenes/` and writes `.github/assets/`:
+   - a dark and a light version of each picture, which the README picks with `prefers-color-scheme`;
+   - for each animation, an animated WebP and a still PNG, shown to people who prefer reduced motion;
+   - the Privacy Facts label, the download button and the social preview.
+
+   Animations are computed frame by frame (nothing plays in real time) and encoded with `img2webp`, so every run gives the same result.
+
+**When to rerun it:** after a visible UI change, and before a release.
+
+**While working on a scene:** `node scripts/showcase/render.mjs hero --at 3.2,4.6` writes single frames to `.cache/showcase/` instead of the whole animation.
+
+**Requirements:** `img2webp` on the `PATH` (`brew install webp`), and the macOS fonts Helvetica Neue and Iowan Old Style. Elsewhere, close fallbacks are used.
+
+**Keep in step:**
+- The Privacy Facts label (`scenes/privacy.html`) restates section 4 of [privacy_and_network.md](privacy_and_network.md). Change both together.
+- The social preview, `.github/assets/social.png`, is not used by the README. Upload it by hand in the repository's **Settings → General → Social preview**.
+
 ---
 
 ## 4. Continuous integration
@@ -208,7 +234,7 @@ Do not release for:
 | Path | Purpose |
 |---|---|
 | `AGENTS.md`, `.agents/` | Agent guidelines, product-experience rules, project skills (release management, color/theme design system, silent-failure audit, feature development), and the shadcn MCP server config |
-| `twotab-export-*.json`, `.cache/`, `eval_results/` | Real-world semantic evaluation data |
+| `twotab-export-*.json`, `.cache/`, `eval_results/` | Real-world semantic evaluation data, and the README showcase's captures, favicon cache and frames (`.cache/showcase/`) |
 | `coverage/`, `.output/`, `.wxt/`, `icon_ideas/` | Generated or scratch files |
 
 Because `AGENTS.md` is untracked, contributors who clone the repo do not get it. The key conventions are summarised in [design_system.md](design_system.md) and in this document.

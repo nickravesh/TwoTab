@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Chapter still</title>
+<link rel="stylesheet" href="stage.css">
+<div class="stage" id="stage"></div>
+<script type="module">
+  import { S, el, imagesReady } from './scene.js';
+
+  // S.scene: { image, region: {x, y, width, height} in capture px,
+  //            left, top, width (display px) }; the stage fills the viewport.
+  const c = S.scene;
+  const stage = document.getElementById('stage');
+  stage.style.height = `${window.innerHeight}px`;
+  const k = c.width / c.region.width;
+  const shot = el('div', { class: 'shot', style: {
+    left: `${c.left ?? (800 - c.width) / 2}px`, top: `${c.top}px`,
+    width: `${c.width}px`, height: `${c.region.height * k}px`,
+    borderRadius: `${(c.radius ?? 16) * k}px`,
+  } }, stage);
+  el('img', { src: `${S.raw}${c.image}-${S.mode}.png`, style: {
+    width: `${c.viewport.width * k}px`, left: `${-c.region.x * k}px`, top: `${-c.region.y * k}px`,
+  } }, shot);
+
+  window.render = () => {};
+  window.ready = imagesReady();
+</script>

@@ -1,0 +1,50 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Privacy Facts</title>
+<style>
+  /* A food-label take on TwoTab's privacy statement
+     (docs/privacy_and_network.md, section 4). Every line must stay true. */
+  @font-face { font-family: 'Label Black'; src: local('HelveticaNeue-CondensedBlack'), local('Helvetica Neue Condensed Black'); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; width: 400px; }
+  body { padding: 2px; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #000; -webkit-font-smoothing: antialiased; }
+  .label { width: 340px; background: #fff; border: 1.5px solid #000; padding: 6px 9px 9px; }
+  h1 { font: 900 58.5px/0.95 'Label Black', 'Helvetica Neue', sans-serif; letter-spacing: -0.012em; margin: 2px 0 3px; white-space: nowrap; }
+  .serving { font-size: 13px; line-height: 1.35; border-top: 1px solid #000; padding-top: 3px; }
+  .serving b { font-weight: 700; }
+  .bar { height: 10px; background: #000; margin: 4px 0 3px; }
+  .bar.mid { height: 5px; }
+  .small { font-size: 10.5px; font-weight: 700; }
+  .big { display: flex; justify-content: space-between; align-items: baseline; font: 900 30px/1 'Label Black', 'Helvetica Neue', sans-serif; margin: 1px 0 2px; }
+  .big span:last-child { font-size: 34px; }
+  .head { display: flex; justify-content: flex-end; font-size: 10.5px; font-weight: 700; padding: 2px 0 2px; }
+  .row { display: flex; justify-content: space-between; font-size: 12.5px; line-height: 1; padding: 4.5px 0; border-top: 1px solid #000; }
+  .row b { font-weight: 700; }
+  .row .v { font-weight: 700; }
+  .note { font-size: 11px; line-height: 1.38; padding-top: 4px; }
+  .note b { font-weight: 700; }
+  .note + .note { border-top: 1px solid #000; margin-top: 5px; padding-top: 5px; }
+  .foot { font-size: 9.5px; line-height: 1.35; margin-top: 6px; border-top: 1px solid #000; padding-top: 5px; color: #111; }
+</style>
+<div class="label" data-clip>
+  <h1>Privacy Facts</h1>
+  <div class="serving">Covers <b>every tab you save</b><br>Serving size <b>your whole library</b></div>
+  <div class="bar"></div>
+  <div class="small">Amount uploaded</div>
+  <div class="big"><span>Tab data</span><span>0 bytes</span></div>
+  <div class="bar mid"></div>
+  <div class="head">Count</div>
+  <div class="row"><b>Accounts</b><span class="v">0</span></div>
+  <div class="row"><b>Servers</b><span class="v">0</span></div>
+  <div class="row"><b>Analytics &amp; telemetry</b><span class="v">0</span></div>
+  <div class="row"><b>Ads &amp; trackers</b><span class="v">0</span></div>
+  <div class="row"><b>Web fonts &amp; CDNs</b><span class="v">0</span></div>
+  <div class="bar"></div>
+  <div class="note"><b>Stored in</b> this browser, on your device.</div>
+  <div class="note"><b>Online only when you ask:</b> Link Health checks the sites you saved, and the on-device AI model downloads once (about 23&nbsp;MB).</div>
+  <div class="foot">No tab data is sent in either case. Ingredients: TypeScript, React and a small AI model that runs in your browser. Nothing phones home.</div>
+</div>
+<script type="module">
+  window.render = () => {};
+  window.ready = document.fonts.ready;
+</script>
