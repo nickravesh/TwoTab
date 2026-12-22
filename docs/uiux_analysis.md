@@ -7,7 +7,7 @@
 > - **Part 3** records what works well, what could not be verified, and how the analysis was run.
 > - **Part 4** tracks the fixes: what changed for each finding, and in which commit.
 >
-> **Status on 2026-12-22:** 60 of the 62 findings are fixed, and so are 5 problems found along the way (X1–X5). M8 and part of M9 wait for a product decision. Parts 1 and 2 describe the app **before** the fixes.
+> **Status on 2026-12-22:** all 62 findings are fixed or decided, and so are 5 problems found along the way (X1–X5). Four fixes still need a [manual check](known_issues.md#manual-checks-to-do) in a real Chrome. Parts 1 and 2 describe the app **before** the fixes.
 
 TwoTab's main action closes the user's tabs, so the product is really asking for trust: *close every tab, lose nothing*. This analysis weighs every problem by that standard. A missing loss is worse than a misaligned icon, and a misleading message is worse than a plain one.
 
@@ -46,7 +46,7 @@ Counts: 6 🔴, 26 🟠, 30 🟡.
 
 ### What to do first
 
-All of this is done, except M8 and part of M9 from the 🟡 list; see [Part 4](#part-4--fix-log).
+All of this is done; see [Part 4](#part-4--fix-log).
 
 | Order | Work | Fixes | Size |
 |---|---|---|---|
@@ -765,20 +765,15 @@ WCAG AA needs 4.5:1 for small text. The sidebar's "PREFERENCES" label measures 2
 
 On 2026-12-22, in the built extension on new Chromium profiles, with no console errors on the dashboard:
 
-- **Saving and restoring:** Save Window from the popup page saves, closes and reports 3 tabs. Restoring 15 tabs opens the 14 web pages; with **Remove**, only the `chrome://` page stays saved (R1, O1, O2). The 6-hour alarm is set (O6).
+- **Saving and restoring:** Save Window from the popup page saves, closes and reports 3 tabs. A window with two Chrome tab groups becomes three collections (M8). Restoring 15 tabs opens the 14 web pages; with **Remove**, only the `chrome://` page stays saved (R1, O1, O2). The 6-hour alarm is set (O6).
 - **Dashboard and Inspector:** Undo with the keyboard, search by words in any order, arrows, Space and Esc, dragging a row down and up (M26), right-to-left titles (M28).
 - **Tools:** Duplicates with Undo, sites under `ac.ir`, the Stale Tabs preview, and moving a reviewed broken link to the Archive.
 - **Intelligent Grouping:** download, review, apply and Undo, and the review at 700 px wide.
 - **Text contrast:** every solid-background text on the Dashboard and in Settings reaches 4.5:1 in all nine themes. Only the TwoTab wordmark is lower, at 3.3:1 in Midnight and 3.6:1 in Obsidian; WCAG exempts logotypes.
 
-### Not verified, and how to check
+### Not verified
 
-| Item | Check in a real Chrome |
-|---|---|
-| R6 placeholders lost on update | Restore 20 tabs with Remove, visit 2, reload TwoTab at `chrome://extensions`, look for the other 18. The test browser treats every tab as visible, so placeholders load at once there |
-| O1, O2 from the toolbar | The popup was tested as a page in a tab. From the real toolbar popup, restore a collection of 11+ tabs and count them, then save a window and open the popup again to read the result |
-| O25 sign-in-only 404s | Save a private GitHub issue URL, scan, see where it lands |
-| M11 right-click menu | Select two tabs, right-click a third, choose **Save Selected Tabs**: only the third is saved |
+R6, the toolbar popup part of O1 and O2, M11 and O25 need a person and a real Chrome. The steps and the expected results are in [known_issues.md](known_issues.md#manual-checks-to-do).
 
 Some things couldn't be tested here at all: real screen readers (VoiceOver/NVDA), Chrome's own keyboard-shortcut binding, an actual extension update, and real users. A heuristic review by one evaluator finds a share of the problems, not all of them. A short usability test with three or four OneTab users on the first-run and migration path would be the most useful next step.
 
@@ -860,8 +855,8 @@ Fixes started on 2026-12-21, on this branch. Each fix is one commit, and this ta
 | M5 | Link Health wording | Fixed | Link Health says Move to Archive and Delete, with archive styling for the move; Duplicates no longer says "mirror" | `b5110b5`, `905ff7a` |
 | M6 | Save Active Tab Only on the dashboard | Fixed | The item is gone from the dashboard, where it always failed; Save Tab in the popup and the shortcut still do it | `6e849cd` |
 | M7 | Shortcut with the setting off does nothing | Fixed | The toolbar icon shows "off", the popup says where to turn shortcuts on, and Chrome's shortcuts page mentions the setting | `59cd31e` |
-| M8 | Chrome tab groups are flattened | Needs a decision | It changes what a save creates: a window with three Chrome groups would become four collections | |
-| M9 | Save All Windows leaves New Tabs | Partly | Pop-up and app windows are left alone. **Your call:** should Save All Windows let the other windows close instead of leaving a New Tab page in each? It would close windows, so I left it | `30c1d8c` |
+| M8 | Chrome tab groups are flattened | Fixed | Agreed on 2026-12-22. Saving a window makes each Chrome tab group its own collection with its name and color, and the other tabs one more. Save Tab and Save Selected Tabs still make one. Also tested in a real Chromium | `d825e7a` |
+| M9 | Save All Windows leaves New Tabs | Fixed | Pop-up and app windows are left alone. Decided on 2026-12-22: the other windows stay open with a New Tab page, as before | `30c1d8c` |
 | M10 | Partial failure reported as a failed save | Fixed | The save counts as done once the tabs are written; the message says if some could not be closed or a window failed | `3743fdf` |
 | M11 | Save Selected Tabs and the right-clicked tab | Fixed | Right-clicking a tab outside the selection saves that tab; the item is gone from the text-selection menu. Worth a quick check in Chrome | `32ffa0a` |
 | M12 | "Selected Tabs (N)" counts as user-named | Fixed | Selected-tab saves have no stored name any more, and old "Selected Tabs (N)" names count as automatic | `56c2521` |
