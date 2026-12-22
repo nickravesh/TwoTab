@@ -1,6 +1,6 @@
 # TwoTab Architecture
 
-> Describes the code of v1.18.2. Open limitations are tracked in [known_issues.md](known_issues.md).
+> Describes the code of v1.19.0. Open limitations are tracked in [known_issues.md](known_issues.md).
 
 TwoTab is a Chromium **Manifest V3** extension built with:
 

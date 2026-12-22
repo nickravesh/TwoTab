@@ -2,7 +2,7 @@
 // TwoTab Version Configuration
 // =============================================================================
 
-export const APP_VERSION = '1.18.2';
+export const APP_VERSION = '1.19.0';
 
 /**
  * Returns the current application version with a leading 'v'.

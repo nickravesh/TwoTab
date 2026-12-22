@@ -1,6 +1,6 @@
 # TwoTab Documentation
 
-These documents were rebuilt from a full read of the source at **v1.17.0**, then kept up to date through **v1.18.2** (the audit fixes, the grouping redesign, the UI/UX review fixes and the smaller build). Each describes what the code does, not what it was meant to do. [known_issues.md](known_issues.md) lists what is still open and records every fix made by the audit.
+These documents were rebuilt from a full read of the source at **v1.17.0**, then kept up to date through **v1.19.0** (the audit fixes, the grouping redesign, the UI/UX review fixes, the smaller build and the UI/UX analysis fixes). Each describes what the code does, not what it was meant to do. [known_issues.md](known_issues.md) lists what is still open and records every fix made by the audit.
 
 | Document | Read it when you want to… |
 |---|---|

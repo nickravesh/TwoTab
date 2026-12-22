@@ -1,6 +1,6 @@
 # Known Issues & Remediation Log
 
-> Last updated for v1.18.2 (the audit of v1.17.0, its fixes, the grouping redesign, the UI/UX review fixes, and the runtime shipped once).
+> Last updated for v1.19.0 (the audit of v1.17.0, its fixes, the grouping redesign, the UI/UX review fixes, the runtime shipped once, and the UI/UX analysis fixes).
 >
 > - **Part 1** lists what is still open.
 > - **Part 2** records every issue found in the audit and how it was fixed, so reviewers can trace each change.
