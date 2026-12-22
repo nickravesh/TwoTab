@@ -357,6 +357,18 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     expect((await screen.findByRole('status')).textContent).toContain('Removed "GitHub PRs"');
   });
 
+  it('Enter on a button in a site header acts on the button and does not fold the card', async () => {
+    render(<DomainOrganizerTool tabGroups={mockTabGroups} />);
+    const consolidate = (await screen.findAllByRole('button', { name: /Consolidate/ })).find((b) => b.tagName === 'BUTTON')!;
+    const header = consolidate.closest('[role="button"][aria-expanded]')!;
+    const before = header.getAttribute('aria-expanded');
+    // Not prevented, so the browser turns the key press into a click on the button.
+    expect(fireEvent.keyDown(consolidate, { key: 'Enter' })).toBe(true);
+    expect(header.getAttribute('aria-expanded')).toBe(before);
+    fireEvent.keyDown(header, { key: 'Enter' });
+    expect(header.getAttribute('aria-expanded')).not.toBe(before);
+  });
+
   it('undoes a single-tab delete (real storage)', async () => {
     const mock = installChromeMock({ local: { tabGroups: mockTabGroups, archivedGroups: [], _backupSnapshots: [] } });
     const onDataMutated = vi.fn();

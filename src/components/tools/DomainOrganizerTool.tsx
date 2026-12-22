@@ -631,6 +631,8 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 aria-expanded={isExpanded}
                 onClick={() => toggleDomainExpanded(cluster.id)}
                 onKeyDown={(e) => {
+                  // Keys from the buttons inside the header belong to them.
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     toggleDomainExpanded(cluster.id);

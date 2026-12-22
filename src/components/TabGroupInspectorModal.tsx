@@ -35,6 +35,17 @@ import { normaliseImportedUrl } from '@/lib/importParsers';
 import { TAB_GROUP_COLORS } from '@/lib/colors';
 import { collectionName } from '@/lib/collectionName';
 import { useToast } from '@/components/Toaster';
+import { ColorTagMenuItems } from '@/components/ColorTagMenuItems';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { HighlightedText } from '@/components/HighlightedText';
 import { createMatcher } from '@/lib/textSearch';
 import {
@@ -587,6 +598,9 @@ export function TabGroupInspectorModal({
       const target = e.target as HTMLElement | null;
       const container = modalContainerRef.current;
 
+      // The delete confirmation is a dialog of its own: it traps focus and takes Escape.
+      if (showDeleteConfirm) return;
+
       // Focus trap: keep Tab / Shift+Tab inside the dialog.
       if (e.key === 'Tab' && container) {
         const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
@@ -609,15 +623,6 @@ export function TabGroupInspectorModal({
 
       // An open dropdown menu handles its own keys (including Escape).
       if (document.querySelector('[role="menu"]')) return;
-
-      // The nested delete confirmation takes over Escape and blocks shortcuts.
-      if (showDeleteConfirm) {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          setShowDeleteConfirm(false);
-        }
-        return;
-      }
 
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
         if (e.key === 'Escape') container?.focus({ preventScroll: true });
@@ -750,20 +755,11 @@ export function TabGroupInspectorModal({
                       border: `1.5px solid ${activeColorConfig ? activeColorConfig.borderStyle : 'hsl(var(--border))'}`,
                     }}
                     title={`Color tag: ${activeColorConfig ? activeColorConfig.label : 'None (Click to choose)'}`}
+                    aria-label={`Color tag: ${activeColorConfig ? activeColorConfig.label : 'none'}`}
                   />
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="p-2 grid grid-cols-5 gap-2 min-w-[160px] bg-card border-border shadow-xl">
-                  {COLOR_PALETTE.map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => handleSelectColor(c.id)}
-                      className="w-6 h-6 rounded-full flex items-center justify-center transition-transform hover:scale-115 cursor-pointer shadow-xs"
-                      style={{ backgroundColor: c.colorStyle, border: `1.5px solid ${c.borderStyle}` }}
-                      title={c.label}
-                    >
-                      {group.color === c.id && <Check className="w-3.5 h-3.5 text-primary-foreground drop-shadow" />}
-                    </button>
-                  ))}
+                <DropdownMenuContent align="start" className="p-1.5 min-w-[160px] bg-card border-border shadow-xl">
+                  <ColorTagMenuItems value={group.color} onSelect={handleSelectColor} />
                 </DropdownMenuContent>
               </DropdownMenu>
 
@@ -810,7 +806,7 @@ export function TabGroupInspectorModal({
                   <h2 dir="auto" id={titleId} className="text-base font-bold tracking-tight text-foreground truncate group-hover/title:text-primary transition-colors">
                     {collectionName(group)}
                   </h2>
-                  <Edit2 className="w-3.5 h-3.5 opacity-0 group-hover/title:opacity-70 transition-opacity text-muted-foreground shrink-0" />
+                  <Edit2 className="w-3.5 h-3.5 opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100 transition-opacity text-muted-foreground shrink-0" />
                 </div>
               )}
             </div>
@@ -1265,50 +1261,31 @@ export function TabGroupInspectorModal({
           </div>
         </div>
 
-        {/* In-Modal Delete Confirmation Nested Dialog */}
-        {showDeleteConfirm && (
-          <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in-50 duration-200">
-            <div
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="inspector-delete-title"
-              className="max-w-sm w-full p-5 rounded-2xl border border-border bg-card shadow-2xl text-card-foreground space-y-4 animate-in zoom-in-95 duration-200"
-            >
-              <div className="space-y-2 text-left">
-                <h3 id="inspector-delete-title" className="text-base font-semibold text-foreground flex items-center gap-2">
-                  <Trash2 className="w-4 h-4 text-destructive" />
-                  Delete Collection?
-                </h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Are you sure you want to delete <strong className="text-foreground font-medium">"{collectionName(group)}"</strong>? All {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} in this collection will be deleted. You can undo this for a few seconds.
-                </p>
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs font-medium"
-                  onClick={() => setShowDeleteConfirm(false)}
-                  autoFocus
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="h-8 text-xs font-medium bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm"
-                  onClick={() => {
-                    setShowDeleteConfirm(false);
-                    onDeleteGroup(group.id, collectionName(group));
-                    handleClose();
-                  }}
-                >
-                  Delete Collection
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
+        <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+          <AlertDialogContent className="max-w-sm border-border bg-card shadow-2xl">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-base font-semibold text-foreground flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-destructive" />
+                Delete Collection?
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+                Delete <strong className="text-foreground font-medium">"{collectionName(group)}"</strong> and its {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'}? You can undo this for a few seconds.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="gap-2 sm:gap-0 pt-2">
+              <AlertDialogCancel className="h-8 text-xs font-medium">Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                className="h-8 text-xs font-medium bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm"
+                onClick={() => {
+                  onDeleteGroup(group.id, collectionName(group));
+                  handleClose();
+                }}
+              >
+                Delete Collection
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   );

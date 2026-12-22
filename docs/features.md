@@ -118,7 +118,7 @@ When the header is narrower than 1100 px, Color and Sort show only their icons, 
   - Rename with the pencil icon: **Enter** saves, **Esc** cancels.
 - **Color dot.** Shown in both grid and list layouts.
 - **Tab rows.** Each row shows the favicon (following *Favicon Style*) and a link. **✕** removes **that one tab** at once, and the message offers **Undo** for 10 seconds (⌘/Ctrl+Z works too), which puts it back in the same place. Remove several and one Undo brings them all back. Removing the last tab removes the collection too; Undo brings it back where it was.
-- **Keyboard.** The ✕ and the rename pencil appear on hover, and also when they receive keyboard focus; every card control shows a focus ring.
+- **Keyboard.** The ✕ and the rename pencil appear on hover, and also when they receive keyboard focus; every card control shows a focus ring. The color filter and the color pickers are real menus: arrow keys move, Enter or Space picks. While a dialog is open, page shortcuts such as ⌘/Ctrl+K are off.
 
 ### Card actions
 

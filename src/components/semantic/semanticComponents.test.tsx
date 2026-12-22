@@ -940,15 +940,16 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      fireEvent.pointerDown(screen.getAllByRole('button', { name: 'Group options' })[0]);
-      const redSwatch = await screen.findByTitle('Red');
-      expect(redSwatch.className).not.toContain('ring-2');
-      fireEvent.click(redSwatch);
-      // The picked swatch is now marked as the current color.
-      await waitFor(() => expect(screen.getByTitle('Red').className).toContain('ring-2'));
-      expect(screen.getByTitle('Blue').className).not.toContain('ring-2');
+      const openOptions = () => fireEvent.pointerDown(screen.getAllByRole('button', { name: /^Options for/ })[0]);
+      openOptions();
+      const red = await screen.findByRole('menuitemradio', { name: 'Red' });
+      expect(red.getAttribute('aria-checked')).toBe('false');
+      // A real menu item: the keyboard can pick it, and the menu closes.
+      fireEvent.keyDown(red, { key: 'Enter' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
-      // Swatches are plain buttons, so the menu stays open until dismissed.
+      openOptions();
+      expect((await screen.findByRole('menuitemradio', { name: 'Red' })).getAttribute('aria-checked')).toBe('true');
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
       await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 

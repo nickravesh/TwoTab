@@ -578,8 +578,9 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                               href={tab.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity p-0.5 shrink-0"
+                              className="text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded transition-opacity p-0.5 shrink-0"
                               title="Open Link"
+                              aria-label={`Open ${tab.title}`}
                             >
                               <ExternalLink className="w-3 h-3" />
                             </a>
@@ -610,6 +611,8 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                 aria-expanded={isExpanded}
                 onClick={() => toggleClusterExpanded(cluster.id)}
                 onKeyDown={(e) => {
+                  // Keys from the buttons inside the header belong to them.
+                  if (e.target !== e.currentTarget) return;
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     toggleClusterExpanded(cluster.id);

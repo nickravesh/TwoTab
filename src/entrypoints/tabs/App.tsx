@@ -64,8 +64,10 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { HighlightedText } from '@/components/HighlightedText';
@@ -1928,6 +1930,9 @@ function AppContent() {
         return;
       }
 
+      // An open dialog owns the keyboard: don't act on, or move focus to, the page behind it.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+
       const isCmdOrCtrl = e.metaKey || e.ctrlKey;
       if (isCmdOrCtrl && (e.key === 'b' || e.key === 'B' || e.key === '\\')) {
         e.preventDefault();
@@ -3262,61 +3267,55 @@ function AppContent() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56 p-1.5 bg-popover border-border shadow-apple-popover rounded-xl text-popover-foreground">
-                  <div className="px-2 py-1.5 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-foreground">Filter by Tag</span>
-                    {selectedColorFilters.size > 0 && (
-                      <button
-                        onClick={() => setSelectedColorFilters(new Set())}
-                        className="text-2xs text-primary hover:underline cursor-pointer font-medium"
-                      >
-                        Clear all
-                      </button>
-                    )}
-                  </div>
+                  <DropdownMenuLabel className="px-2 py-1.5 text-xs font-semibold text-foreground">Filter by Tag</DropdownMenuLabel>
                   <Separator className="my-1 bg-border/60" />
                   <div className="space-y-0.5 max-h-56 overflow-y-auto custom-scrollbar p-0.5">
                     {COLOR_FILTER_ITEMS.map((item) => {
                       const count = colorTagCounts.get(item.id) || 0;
                       const isSelected = selectedColorFilters.has(item.id);
                       return (
-                        <div
+                        <DropdownMenuCheckboxItem
                           key={item.id}
-                          onClick={() => {
+                          checked={isSelected}
+                          // Keep the menu open: several tags can be combined.
+                          onSelect={(e) => e.preventDefault()}
+                          onCheckedChange={(checked) =>
                             setSelectedColorFilters((prev) => {
                               const next = new Set(prev);
-                              if (next.has(item.id)) {
-                                next.delete(item.id);
-                              } else {
-                                next.add(item.id);
-                              }
+                              if (checked) next.add(item.id);
+                              else next.delete(item.id);
                               return next;
-                            });
-                          }}
-                          className={`flex items-center justify-between px-2 py-1.5 rounded-lg text-xs cursor-pointer transition-colors ${
-                            isSelected ? 'bg-primary/10 text-primary font-medium' : 'hover:bg-muted text-foreground'
-                          } ${count === 0 && !isSelected ? 'opacity-40' : ''}`}
+                            })
+                          }
+                          aria-label={`${item.label}, ${countLabel(count, 'collection')}`}
+                          className={`justify-between rounded-lg text-xs cursor-pointer ${isSelected ? 'text-primary font-medium' : 'text-foreground'} ${count === 0 && !isSelected ? 'text-muted-foreground' : ''}`}
                         >
-                          <div className="flex items-center gap-2">
-                            <div
+                          <span className="flex items-center gap-2">
+                            <span
                               className="w-3.5 h-3.5 rounded-full border shrink-0"
                               style={{ backgroundColor: item.colorStyle, borderColor: item.borderStyle }}
                             />
-                            <span>{item.label}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-2xs text-muted-foreground">({count})</span>
-                            <div
-                              className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center ${
-                                isSelected ? 'bg-primary border-primary text-primary-foreground' : 'border-border bg-background'
-                              }`}
-                            >
-                              {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                            </div>
-                          </div>
-                        </div>
+                            {item.label}
+                          </span>
+                          <span className="text-2xs text-muted-foreground">({count})</span>
+                        </DropdownMenuCheckboxItem>
                       );
                     })}
                   </div>
+                  {selectedColorFilters.size > 0 && (
+                    <>
+                      <Separator className="my-1 bg-border/60" />
+                      <DropdownMenuItem
+                        onSelect={(e) => {
+                          e.preventDefault();
+                          setSelectedColorFilters(new Set());
+                        }}
+                        className="rounded-lg text-xs font-medium text-primary cursor-pointer"
+                      >
+                        Clear all
+                      </DropdownMenuItem>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}

@@ -413,12 +413,25 @@ describe('<App /> dashboard', () => {
       await groupCard('Alpha Research Group');
 
       fireEvent.pointerDown(screen.getByTitle('Filter by color tag'), { button: 0, ctrlKey: false });
-      fireEvent.click(await screen.findByText('Purple'));
+      // Real menu items, so the keyboard and screen readers can use them.
+      const purple = await screen.findByRole('menuitemcheckbox', { name: 'Purple, 1 collection' });
+      expect(purple.getAttribute('aria-checked')).toBe('false');
+      fireEvent.keyDown(purple, { key: 'Enter' });
 
       await waitFor(() => expect(cardOrder()).toEqual([2]));
+      expect(purple.getAttribute('aria-checked')).toBe('true');
 
       fireEvent.click(await screen.findByText('Clear all'));
       await waitFor(() => expect(cardOrder()).toEqual([1, 2]));
+    });
+
+    it('leaves the keyboard to an open dialog: Cmd+K does not reach the search box behind it', async () => {
+      render(<App />);
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Open collection'));
+      const dialog = await screen.findByRole('dialog');
+      const search = screen.getByLabelText('Search saved tabs');
+      fireEvent.keyDown(dialog, { key: 'k', metaKey: true });
+      expect(document.activeElement).not.toBe(search);
     });
 
     it('opens the Inspector with the full group even while a search filters the card', async () => {

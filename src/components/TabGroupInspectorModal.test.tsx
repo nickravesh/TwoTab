@@ -539,15 +539,17 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       expect(screen.getAllByRole('checkbox').every((c) => c.getAttribute('aria-checked') === 'false')).toBe(true);
     });
 
-    it('Escape closes the delete confirmation without closing the inspector', () => {
+    it('Escape closes the delete confirmation without closing the inspector', async () => {
       renderInspector();
       fireEvent.click(screen.getByRole('button', { name: /Delete Collection/i }));
-      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      const confirm = screen.getByRole('alertdialog');
+      await waitFor(() => expect(confirm.contains(document.activeElement)).toBe(true)); // focus moves into it
 
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 
-      expect(screen.queryByRole('alertdialog')).toBeNull();
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       expect(mockOnClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog')).toBeTruthy();
     });
 
     it('Alt+ArrowDown reorders the focused tab', async () => {

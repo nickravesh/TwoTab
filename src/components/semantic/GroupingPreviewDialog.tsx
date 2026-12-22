@@ -1,5 +1,6 @@
 // =============================================================================
 import { TAB_GROUP_COLORS } from '@/lib/colors';
+import { ColorTagMenuItems } from '@/components/ColorTagMenuItems';
 // TwoTab Intelligent Tab Grouping — Review Proposal Studio
 // =============================================================================
 // A clean, spacious, Apple-grade productivity studio for reviewing and fine-tuning
@@ -771,9 +772,9 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleStartRename(cluster)}
-                                className="opacity-40 group-hover/card:opacity-100 p-0.5 text-muted-foreground hover:text-foreground transition-opacity"
+                                className="p-0.5 rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 title="Rename group"
-                                aria-label="Rename group"
+                                aria-label={`Rename ${cluster.name}`}
                               >
                                 <Edit2 className="w-3 h-3" />
                               </button>
@@ -797,7 +798,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                                 type="button"
                                 className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                                 title="Group options"
-                                aria-label="Group options"
+                                aria-label={`Options for ${cluster.name}`}
                               >
                                 <MoreHorizontal className="w-3.5 h-3.5" />
                               </button>
@@ -806,23 +807,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                               <DropdownMenuLabel className="text-2xs uppercase font-bold text-muted-foreground px-1 pb-1.5">
                                 Group Color
                               </DropdownMenuLabel>
-                              <div className="grid grid-cols-5 gap-2 p-1">
-                                {COLOR_SWATCHES.map((s) => (
-                                  <button
-                                    key={s.color}
-                                    type="button"
-                                    onClick={() => handleChangeColor(cluster.id, s.color)}
-                                    className={cn(
-                                      'w-5 h-5 rounded-full border flex items-center justify-center transition-transform hover:scale-110 shadow-sm',
-                                      cluster.color === s.color
-                                        ? 'ring-2 ring-primary ring-offset-2'
-                                        : 'border-transparent'
-                                    )}
-                                    style={{ backgroundColor: s.hex }}
-                                    title={s.label}
-                                  />
-                                ))}
-                              </div>
+                              <ColorTagMenuItems value={cluster.color} onSelect={(color) => handleChangeColor(cluster.id, color)} />
                               <DropdownMenuSeparator className="my-1.5" />
                               <DropdownMenuItem
                                 onClick={() => handleDissolveGroup(cluster.id)}
@@ -884,9 +869,9 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             <button
                               type="button"
                               onClick={() => handleExcludeTab(cluster.id, tab)}
-                              className="opacity-0 group-hover/item:opacity-100 p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all shrink-0 ml-1"
+                              className="opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all shrink-0 ml-1"
                               title="Exclude from group"
-                              aria-label="Exclude tab from group"
+                              aria-label={`Exclude ${tab.title || tab.url}`}
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
