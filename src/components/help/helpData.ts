@@ -319,7 +319,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     whatToExpect: 'Live progress and a filterable list of results. Results are cached for 7 days (timeouts and rate limits for 6 hours). Scanning pauses automatically while you are offline.',
     steps: [
       'Open Tools → Link Health and click "Scan Library". After a scan, "Re-scan All" checks every link again; current results stay visible until each link is rechecked.',
-      '"Update N Redirects": replaces outdated addresses with their new destination.',
+      '"Review N Redirects": lists each old and new address. Untick any you want to keep, then update the rest. Links that now lead to another site or to a homepage start unticked.',
       '"Wayback": opens the Internet Archive for a broken link.',
       '"Quarantine N Dead": moves broken links into a "Broken Links Archive" collection in your Archive.',
       '"Purge N Dead": deletes broken links.',

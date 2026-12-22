@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render as renderUi, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { ToastProvider } from '@/components/Toaster';
 import { LinkHealthTool } from './LinkHealthTool';
 import { type TabGroup } from '@/lib/storage';
 import * as linkHealthLib from '@/lib/linkHealth';
@@ -38,6 +39,9 @@ function scanState(extra: Partial<LinkHealthScanState> = {}): LinkHealthScanStat
     ...extra,
   } as LinkHealthScanState;
 }
+
+/** Tools report through the dashboard's toast host. */
+const render = (ui: React.ReactElement) => renderUi(ui, { wrapper: ToastProvider });
 
 describe('<LinkHealthTool /> Power Tool Component Suite', () => {
   const mockTabGroups: TabGroup[] = [
@@ -307,26 +311,72 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(screen.queryByText(/Scan paused/)).toBeNull();
   });
 
-  it('updates all redirects after confirmation and reports success', async () => {
-    const onDataMutated = vi.fn();
-    const updateRedirectsSpy = vi.spyOn(linkHealthLib, 'applyBatchRedirects').mockResolvedValue({
-      updatedCount: 1,
-      affectedGroupsCount: 1,
+  describe('redirects', () => {
+    const MOVED = 'https://news.com/article';
+    const SOLD = 'https://expired-blog.com/post#comments';
+    const groups: TabGroup[] = [
+      { id: 1, name: 'Reading', date: '2026-01-01T00:00:00.000Z', tabs: [{ title: 'Old doc', url: `${OLD}#install` }, { title: 'Article', url: MOVED }] },
+      { id: 2, name: 'Blogs', date: '2026-01-02T00:00:00.000Z', tabs: [{ title: 'A post', url: SOLD }] },
+    ];
+    const redirect = (url: string, finalUrl: string) => result(url, { status: 'redirected', statusCode: 200, finalUrl });
+
+    beforeEach(() => {
+      setup({
+        tabGroups: groups,
+        [LINK_HEALTH_CACHE_KEY]: {
+          [`${OLD}#install`]: redirect(`${OLD}#install`, 'https://example.com/new-path'),
+          [MOVED]: redirect(MOVED, 'https://news.com/'),
+          [SOLD]: redirect(SOLD, 'https://domains-for-sale.com/expired-blog.com'),
+        },
+      });
     });
 
-    render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+    it('lists every old and new address, and starts with doubtful ones unticked', async () => {
+      render(<LinkHealthTool tabGroups={groups} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Review 3 Redirects' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: /Update 1 Redirect/i }));
-    expect(screen.getByText('Update Redirected URLs?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Confirm Update/i }));
+      const dialog = screen.getByRole('dialog', { name: 'Review redirects' });
+      within(dialog).getByText('https://example.com/new-path#install'); // the anchor is kept
+      within(dialog).getByText('Leads to a different site');
+      within(dialog).getByText('Leads to the homepage: the page itself may be gone');
+      expect((within(dialog).getAllByRole('checkbox') as HTMLInputElement[]).map((c) => c.checked)).toEqual([true, false, false]);
+      within(dialog).getByText('1 of 3 links selected');
+    });
 
-    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
-    expect(updateRedirectsSpy).toHaveBeenCalledWith([{ oldUrl: OLD, newUrl: 'https://example.com/new-path' }]);
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'Successfully updated 1 URL to their destination targets across 1 collection.'
-    );
-    // A follow-up scan re-checks the library
-    expect(sentActions()).toEqual([{ action: 'startLinkHealthScan', forceRefresh: false }]);
+    it('updates only the ticked links, and Undo brings the old addresses back', async () => {
+      const onDataMutated = vi.fn();
+      render(<LinkHealthTool tabGroups={groups} onDataMutated={onDataMutated} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Review 3 Redirects' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Update 1 Link' }));
+
+      const toast = await screen.findByRole('status');
+      expect(toast.textContent).toContain('Updated 1 address in 1 collection');
+      expect(mock.local.tabGroups.flatMap((g) => g.tabs.map((t) => t.url))).toEqual(['https://example.com/new-path#install', MOVED, SOLD]);
+      expect(onDataMutated).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+      fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+      await screen.findByText('The old addresses are back');
+      expect(mock.local.tabGroups).toEqual(groups);
+    });
+
+    it('updates one link from its row', async () => {
+      render(<LinkHealthTool tabGroups={groups} />);
+      await screen.findByText(MOVED);
+      fireEvent.click(screen.getAllByRole('button', { name: /^Update$/ })[1]);
+      await waitFor(() => expect(mock.local.tabGroups[0].tabs[1].url).toBe('https://news.com/'));
+    });
+
+    it('reports a failed update as an error and changes nothing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<LinkHealthTool tabGroups={groups} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Review 3 Redirects' }));
+      mock.local.failWritesWith = 'disk full';
+      fireEvent.click(screen.getByRole('button', { name: 'Update 1 Link' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not update the addresses');
+      expect(mock.local.tabGroups).toEqual(groups);
+    });
   });
 
   it('quarantines dead links after confirmation and reports success', async () => {
@@ -364,19 +414,6 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(alert.textContent).toContain('Could not quarantine dead links: Storage write failed');
     expect(onDataMutated).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
-  });
-
-  it('single redirect Update reports the result', async () => {
-    const spy = vi.spyOn(linkHealthLib, 'applyBatchRedirects').mockResolvedValue({ updatedCount: 1, affectedGroupsCount: 1 });
-
-    render(<LinkHealthTool tabGroups={mockTabGroups} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: /^Update$/ }));
-
-    await waitFor(() => {
-      expect(spy).toHaveBeenCalledWith([{ oldUrl: OLD, newUrl: 'https://example.com/new-path' }]);
-    });
-    expect((await screen.findByRole('status')).textContent).toContain('Updated 1 tab to the new address.');
   });
 
   it('purges dead links after confirmation and reports success', async () => {

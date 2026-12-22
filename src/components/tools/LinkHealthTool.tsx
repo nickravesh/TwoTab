@@ -13,10 +13,15 @@ import {
   quarantineBrokenLinks,
   purgeBrokenLinks,
   getWaybackUrl,
+  redirectConcern,
+  withOriginalFragment,
   isCheckableUrl,
   LINK_HEALTH_CACHE_KEY,
   LINK_HEALTH_SCAN_STATE_KEY,
 } from '@/lib/linkHealth';
+import { useToast } from '@/components/Toaster';
+import { undoOption } from '@/components/undoOption';
+import { LinkReviewDialog, type ReviewLink } from './LinkReviewDialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -43,7 +48,6 @@ import {
   Archive,
   Trash2,
   Search,
-  Check,
   Loader2,
   History,
   Zap,
@@ -80,31 +84,26 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
   const [searchQuery, setSearchQuery] = useState('');
 
   // Action / Confirmation States
-  const [confirmAction, setConfirmAction] = useState<'update_redirects' | 'quarantine_broken' | 'purge_broken' | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'quarantine_broken' | 'purge_broken' | null>(null);
+  const [reviewingRedirects, setReviewingRedirects] = useState(false);
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const [actionNotice, setActionNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
-  const setActionSuccessMessage = (text: string | null) => setActionNotice(text ? { tone: 'success', text } : null);
-  const setActionErrorMessage = (text: string) => setActionNotice({ tone: 'error', text });
+  const { show } = useToast();
 
-  // Collect all unique checkable tabs with their metadata
+  /** Every checkable address in the library, once, with where it is saved. */
   const allLibraryTabs = useMemo(() => {
-    const list: Array<{ url: string; title: string; groupId: number; groupName: string }> = [];
-    const seen = new Set<string>();
+    const byUrl = new Map<string, { url: string; title: string; collections: string[] }>();
     for (const group of tabGroups) {
+      const name = group.name || 'Saved Collection';
       for (const t of group.tabs || []) {
-        if (t && t.url && isCheckableUrl(t.url) && !seen.has(t.url)) {
-          seen.add(t.url);
-          list.push({
-            url: t.url,
-            title: t.title || t.url,
-            groupId: group.id,
-            groupName: group.name || 'Saved Collection',
-          });
-        }
+        if (!t || !t.url || !isCheckableUrl(t.url)) continue;
+        const known = byUrl.get(t.url);
+        if (!known) byUrl.set(t.url, { url: t.url, title: t.title || t.url, collections: [name] });
+        else if (!known.collections.includes(name)) known.collections.push(name);
       }
     }
-    return list;
+    return [...byUrl.values()];
   }, [tabGroups]);
+  const libraryTab = useMemo(() => new Map(allLibraryTabs.map((t) => [t.url, t])), [allLibraryTabs]);
 
   // Load persistent cache and live scan state from background service worker
   const loadStoredState = async () => {
@@ -336,23 +335,32 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
   }, [results, activeFilter, searchQuery]);
 
   // Execute Batch Resolution Actions
-  const executeUpdateRedirects = async () => {
-    if (redirectItems.length === 0) return;
+  /** Redirects as the user will see them: the target keeps the saved #anchor. */
+  const redirectLinks: ReviewLink[] = redirectItems.flatMap((r) => {
+    const saved = libraryTab.get(r.url);
+    if (!saved || !r.finalUrl) return [];
+    return [{ ...saved, target: withOriginalFragment(r.url, r.finalUrl), concern: redirectConcern(r.url, r.finalUrl) ?? undefined }];
+  });
+
+  const updateRedirects = async (urls: string[]) => {
+    const chosen = new Set(urls);
     setIsPerformingAction(true);
     try {
-      const payload = redirectItems
-        .filter((r) => r.finalUrl)
-        .map((r) => ({ oldUrl: r.url, newUrl: r.finalUrl! }));
-
-      const res = await applyBatchRedirects(payload);
-      setActionSuccessMessage(`Successfully updated ${res.updatedCount} ${res.updatedCount === 1 ? 'URL' : 'URLs'} to their destination targets across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}.`);
-      setConfirmAction(null);
-      if (onDataMutated) onDataMutated();
-      handleStartScan(false);
+      const res = await applyBatchRedirects(
+        redirectLinks.filter((l) => chosen.has(l.url)).map((l) => ({ oldUrl: l.url, newUrl: l.target! }))
+      );
+      if (res.updatedCount === 0) show('Those links are no longer in your collections.', 'info');
+      else {
+        show(
+          `Updated ${res.updatedCount} ${res.updatedCount === 1 ? 'address' : 'addresses'} in ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}`,
+          'success',
+          undoOption(res.undo, 'The old addresses are back', onDataMutated)
+        );
+      }
+      onDataMutated?.();
     } catch (e: any) {
-      console.error('[TwoTab] Error updating batch redirects:', e);
-      setConfirmAction(null);
-      setActionErrorMessage(`Could not update redirected URLs: ${e?.message || 'unknown error'}. Nothing was changed.`);
+      console.error('[TwoTab] Error updating redirects:', e);
+      show(`Could not update the addresses: ${e?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
     }
@@ -364,14 +372,14 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     try {
       const brokenUrls = brokenItems.map((r) => r.url);
       const res = await quarantineBrokenLinks(brokenUrls);
-      setActionSuccessMessage(`Moved ${res.quarantinedCount} dead ${res.quarantinedCount === 1 ? 'link' : 'links'} into a "Broken Links Archive" collection in your Archive.`);
+      show(`Moved ${res.quarantinedCount} dead ${res.quarantinedCount === 1 ? 'link' : 'links'} into a "Broken Links Archive" collection in your Archive.`);
       setConfirmAction(null);
       if (onDataMutated) onDataMutated();
       handleStartScan(false);
     } catch (e: any) {
       console.error('[TwoTab] Error quarantining broken links:', e);
       setConfirmAction(null);
-      setActionErrorMessage(`Could not quarantine dead links: ${e?.message || 'unknown error'}. Nothing was changed.`);
+      show(`Could not quarantine dead links: ${e?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
     }
@@ -383,33 +391,14 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     try {
       const brokenUrls = brokenItems.map((r) => r.url);
       const res = await purgeBrokenLinks(brokenUrls);
-      setActionSuccessMessage(`Permanently deleted ${res.purgedCount} dead ${res.purgedCount === 1 ? 'link' : 'links'} across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}.`);
+      show(`Permanently deleted ${res.purgedCount} dead ${res.purgedCount === 1 ? 'link' : 'links'} across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}.`);
       setConfirmAction(null);
       if (onDataMutated) onDataMutated();
       handleStartScan(false);
     } catch (e: any) {
       console.error('[TwoTab] Error purging broken links:', e);
       setConfirmAction(null);
-      setActionErrorMessage(`Could not delete dead links: ${e?.message || 'unknown error'}. Nothing was changed.`);
-    } finally {
-      setIsPerformingAction(false);
-    }
-  };
-
-  const handleSingleRedirect = async (oldUrl: string, newUrl: string) => {
-    setIsPerformingAction(true);
-    try {
-      const res = await applyBatchRedirects([{ oldUrl, newUrl }]);
-      setActionSuccessMessage(
-        res.updatedCount > 0
-          ? `Updated ${res.updatedCount} ${res.updatedCount === 1 ? 'tab' : 'tabs'} to the new address.`
-          : 'That link is no longer in your collections.'
-      );
-      if (onDataMutated) onDataMutated();
-      handleStartScan(false);
-    } catch (e: any) {
-      console.error('[TwoTab] Error updating redirect:', e);
-      setActionErrorMessage(`Could not update the link: ${e?.message || 'unknown error'}.`);
+      show(`Could not delete dead links: ${e?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
     }
@@ -691,14 +680,14 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
           <div className="flex items-center gap-2">
             {/* Quick Action: Batch Update Redirects */}
-            {redirectItems.length > 0 && (
+            {redirectLinks.length > 0 && (
               <Button
                 size="sm"
-                onClick={() => setConfirmAction('update_redirects')}
+                onClick={() => setReviewingRedirects(true)}
                 className="h-8 text-xs gap-1.5 bg-info hover:bg-info/90 text-info-foreground shadow-sm font-medium"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
-                Update {redirectItems.length} {redirectItems.length === 1 ? 'Redirect' : 'Redirects'}
+                Review {redirectLinks.length} {redirectLinks.length === 1 ? 'Redirect' : 'Redirects'}
               </Button>
             )}
 
@@ -729,31 +718,6 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             )}
           </div>
         </CardHeader>
-
-        {/* Action Success Alert Banner */}
-        {actionNotice && (
-          <div
-            role={actionNotice.tone === 'error' ? 'alert' : 'status'}
-            className={`shrink-0 px-5 py-2.5 border-b flex items-center justify-between text-xs ${
-              actionNotice.tone === 'error'
-                ? 'bg-destructive/10 border-destructive/30 text-destructive'
-                : 'bg-success/15 border-success/30 text-success'
-            }`}
-          >
-            <span className="flex items-center gap-2 font-medium">
-              {actionNotice.tone === 'error' ? <AlertTriangle className="w-4 h-4" /> : <Check className="w-4 h-4" />}
-              {actionNotice.text}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setActionNotice(null)}
-              className="h-6 px-1.5 text-xs hover:bg-muted"
-            >
-              Dismiss
-            </Button>
-          </div>
-        )}
 
         {/* Tier 2: Scrollable High-Density List */}
         <CardContent className="flex-1 min-h-0 overflow-y-auto custom-scrollbar scroll-fade-bottom p-5 space-y-2.5">
@@ -891,8 +855,8 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                       <Button
                         size="sm"
                         disabled={isPerformingAction}
-                        onClick={() => handleSingleRedirect(item.url, item.finalUrl!)}
-                        title={`Replace the saved URL with ${item.finalUrl}`}
+                        onClick={() => updateRedirects([item.url])}
+                        title={`Replace the saved address with ${withOriginalFragment(item.url, item.finalUrl)}`}
                         className="h-7 px-2 text-[11px] gap-1 bg-info hover:bg-info/90 text-info-foreground font-medium"
                       >
                         Update
@@ -919,21 +883,27 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
         </CardFooter>
       </Card>
 
+      <LinkReviewDialog
+        open={reviewingRedirects}
+        onOpenChange={setReviewingRedirects}
+        icon={<ArrowRight className="w-5 h-5 text-info" />}
+        title="Review redirects"
+        description="These saved addresses now lead somewhere else. Updating replaces the saved address with the new one. Links that may no longer show the same page start unticked."
+        links={redirectLinks}
+        actions={[{ label: (n) => `Update ${n} ${n === 1 ? 'Link' : 'Links'}`, run: updateRedirects }]}
+      />
+
       {/* Confirmation Dialog for Batch Actions */}
       <Dialog open={confirmAction !== null} onOpenChange={(open) => !open && setConfirmAction(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-foreground">
-              {confirmAction === 'update_redirects' && <ArrowRight className="w-5 h-5 text-info" />}
               {confirmAction === 'quarantine_broken' && <Archive className="w-5 h-5 text-destructive" />}
               {confirmAction === 'purge_broken' && <Trash2 className="w-5 h-5 text-destructive" />}
-              {confirmAction === 'update_redirects' && 'Update Redirected URLs?'}
               {confirmAction === 'quarantine_broken' && 'Quarantine Dead Links?'}
               {confirmAction === 'purge_broken' && 'Permanently Delete Dead Links?'}
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground pt-2">
-              {confirmAction === 'update_redirects' &&
-                `This will replace ${redirectItems.length} old ${redirectItems.length === 1 ? 'URL' : 'URLs'} with their destination targets across all your saved collections.`}
               {confirmAction === 'quarantine_broken' &&
                 `This will move ${brokenItems.length} broken (404/410) ${brokenItems.length === 1 ? 'tab' : 'tabs'} out of their current collections into a new 'Broken Links Archive' collection in your Archive.`}
               {confirmAction === 'purge_broken' &&
@@ -956,17 +926,6 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             >
               Cancel
             </Button>
-            {confirmAction === 'update_redirects' && (
-              <Button
-                size="sm"
-                onClick={executeUpdateRedirects}
-                disabled={isPerformingAction}
-                className="text-xs bg-info hover:bg-info/90 text-info-foreground gap-1.5"
-              >
-                {isPerformingAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm Update ({redirectItems.length})
-              </Button>
-            )}
             {confirmAction === 'quarantine_broken' && (
               <Button
                 size="sm"

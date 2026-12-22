@@ -19,6 +19,8 @@ import {
   getWaybackUrl,
   type LinkHealthResult,
   isAuthRedirect,
+  redirectConcern,
+  withOriginalFragment,
   getCacheTtlForResult,
   LINK_HEALTH_CACHE_TTL_MS,
   LINK_HEALTH_TRANSIENT_TTL_MS,
@@ -558,7 +560,7 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       expect(group?.tabs[1].title).toBe('Redirect Tab');
     });
 
-    it('applyBatchRedirects moves the cached result to the new URL', async () => {
+    it('applyBatchRedirects carries the result over to the new URL and keeps the old one for Undo', async () => {
       const checkedAt = new Date().toISOString();
       mock.local.seed({ twotab_link_health_cache: {
         'https://old-repo.com': { url: 'https://old-repo.com', status: 'redirected', statusCode: 301, finalUrl: 'https://new-repo.com', checkedAt },
@@ -568,7 +570,7 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       await applyBatchRedirects([{ oldUrl: 'https://old-repo.com', newUrl: 'https://new-repo.com' }]);
 
       const cache = await getLinkHealthCache();
-      expect(cache['https://old-repo.com']).toBeUndefined();
+      expect(cache['https://old-repo.com'].status).toBe('redirected');
       expect(cache['https://new-repo.com']).toEqual({ url: 'https://new-repo.com', status: 'healthy', statusCode: 301, checkedAt });
       expect(cache['https://good.com'].status).toBe('healthy');
     });
@@ -705,6 +707,23 @@ describe('Link Health & Dead Link Inspector Engine', () => {
       vi.restoreAllMocks();
     });
 
+    it('keeps the saved #fragment when a redirect target has none', () => {
+      expect(withOriginalFragment('https://a.com/old#setup', 'https://a.com/new')).toBe('https://a.com/new#setup');
+      expect(withOriginalFragment('https://a.com/old#setup', 'https://a.com/new#other')).toBe('https://a.com/new#other');
+      expect(withOriginalFragment('https://a.com/old', 'https://a.com')).toBe('https://a.com');
+    });
+
+    it('flags redirects that may not show the same page', () => {
+      expect(redirectConcern('https://blog.a.co.uk/post', 'https://www.a.co.uk/articles/post')).toBeNull();
+      expect(redirectConcern('http://a.com/', 'https://a.com/')).toBeNull();
+      expect(redirectConcern('https://a.com/post', 'https://a.com/')).toMatch(/homepage/);
+      expect(redirectConcern('https://a.com/post', 'https://parked.com/?d=a.com')).toMatch(/different site/);
+    });
+
+    it('treats a cookie-consent page like a sign-in page', () => {
+      expect(isAuthRedirect('https://www.youtube.com/watch?v=1', 'https://consent.youtube.com/m?continue=x')).toBe(true);
+    });
+
     it('classifies redirects to a sign-in page as protected, not redirected', async () => {
       expect(isAuthRedirect('https://news.com/article', 'https://news.com/login?next=/article')).toBe(true);
       expect(isAuthRedirect('https://app.com/doc/1', 'https://accounts.google.com/ServiceLogin')).toBe(true);
@@ -799,7 +818,7 @@ describe('Link Health & Dead Link Inspector Engine', () => {
         ] },
       ] });
       const res = await applyBatchRedirects([{ oldUrl: 'https://old.com', newUrl: 'https://new.com' }]);
-      expect(res).toEqual({ updatedCount: 1, affectedGroupsCount: 1 });
+      expect(res).toMatchObject({ updatedCount: 1, affectedGroupsCount: 1 });
       expect(db().tabGroups[0].tabs).toEqual([{ title: 'Already there', url: 'https://new.com' }]);
       expect(db()._backupSnapshots).toHaveLength(1);
     });

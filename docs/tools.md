@@ -49,8 +49,8 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 
 ### Classification
 
-1. **protected:** the request redirected to a sign-in page (`isAuthRedirect`: hosts such as `login.` / `accounts.` / `auth.`, or `/login`, `/signin`, `/oauth`… paths). These are alive but gated, so they are never offered as a redirect to adopt.
-2. **redirected:** the final URL differs and the status is below 400.
+1. **protected:** the request redirected to a sign-in or cookie-consent page (`isAuthRedirect`: hosts such as `login.` / `accounts.` / `auth.` / `consent.`, or `/login`, `/signin`, `/oauth`… paths). These are alive but gated, so they are never offered as a redirect to adopt.
+2. **redirected:** the final URL differs and the status is below 400. A response's address never carries the `#fragment`, so the saved one is added back (`withOriginalFragment`).
 3. **healthy:** 2xx.
 4. **protected:** 401, 403 or 429.
 5. **broken:** 404 or 410.
@@ -77,10 +77,10 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 
 | Action | Effect |
 |---|---|
-| Update N Redirects (`applyBatchRedirects`) | Replaces matching URLs in active groups with their destination. If a group already contains the destination, the old tab is dropped instead of creating a duplicate. The cache entry moves to the new URL |
+| Review N Redirects (`applyBatchRedirects`) | Lists every old → new pair with a checkbox and replaces the ticked URLs in active groups. Redirects to a different site or to a homepage start unticked with the reason (`redirectConcern`), because the page may be gone. If a group already contains the destination, the old tab is dropped instead of creating a duplicate. The result is copied to the new URL, and Undo brings the old addresses back |
 | Quarantine N Dead (`quarantineBrokenLinks`) | Moves broken tabs into a red `Broken Links Archive (<Mon D>)` group **in the Archive** |
 | Purge N Dead (`purgeBrokenLinks`) | Deletes broken tabs |
-| Single "Update" | Same as Update Redirects for one URL, with a busy state and error reporting |
+| Single "Update" | The same for one URL, from its row |
 
 ---
 

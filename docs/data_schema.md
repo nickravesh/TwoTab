@@ -165,7 +165,7 @@ type LinkHealthStatus = 'healthy' | 'redirected' | 'protected' | 'broken' | 'unr
 
 - **TTL** (`getCacheTtlForResult`): 7 days in general, 6 hours for `unreachable` and for HTTP 429.
 - **Writes:** the cache is replaced with the current scan's map every 20 results and when the scan finishes.
-- **Redirect updates:** an applied redirect moves the cache entry to the new URL.
+- **Redirect updates:** an applied redirect copies the result to the new URL, as healthy. The old entry stays until it expires, so Undo shows the redirect again.
 
 ### Semantic scan cache (`src/lib/semantic/scanCache.ts`)
 

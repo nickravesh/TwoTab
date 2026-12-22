@@ -9,6 +9,7 @@ import {
   type TabGroup,
   type Tab,
 } from './storage';
+import { getRootDomain } from './domainOrganizer';
 
 // =============================================================================
 // Link Health Types & Constants
@@ -433,13 +434,13 @@ export async function checkSingleUrl(
   }
 }
 
-const AUTH_HOST_PREFIXES = ['login.', 'signin.', 'accounts.', 'account.', 'auth.', 'sso.', 'id.', 'idp.'];
+const AUTH_HOST_PREFIXES = ['consent.', 'login.', 'signin.', 'accounts.', 'account.', 'auth.', 'sso.', 'id.', 'idp.'];
 const AUTH_PATH_PATTERN =
-  /(?:^|\/)(?:login|log-in|log_in|signin|sign-in|sign_in|logon|auth|authorize|oauth2?|sso|saml|cas)(?:\/|$|\.|\?)/i;
+  /(?:^|\/)(?:consent|login|log-in|log_in|signin|sign-in|sign_in|logon|auth|authorize|oauth2?|sso|saml|cas)(?:\/|$|\.|\?)/i;
 
 /**
- * True when a redirect lands on a sign-in page (e.g. a members-only article
- * redirecting to /login?next=...). Such pages are alive but gated, and must not
+ * True when a redirect lands on a sign-in or cookie-consent page (e.g. a
+ * members-only article redirecting to /login?next=...). Such pages are alive but gated, and must not
  * be offered as a "redirect" to rewrite the saved URL to.
  */
 export function isAuthRedirect(originalUrl: string, finalUrl: string): boolean {
@@ -451,6 +452,39 @@ export function isAuthRedirect(originalUrl: string, finalUrl: string): boolean {
     return AUTH_HOST_PREFIXES.some((p) => host.startsWith(p)) || AUTH_PATH_PATTERN.test(final.pathname);
   } catch {
     return false;
+  }
+}
+
+/**
+ * Where a redirect leads, keeping the saved `#fragment`: a response's address
+ * never carries it, so an anchor or an app route would otherwise be lost.
+ */
+export function withOriginalFragment(originalUrl: string, finalUrl: string): string {
+  try {
+    const final = new URL(finalUrl);
+    const { hash } = new URL(originalUrl);
+    if (!hash || final.hash) return finalUrl;
+    final.hash = hash;
+    return final.href;
+  } catch {
+    return finalUrl;
+  }
+}
+
+/**
+ * Why a redirect may not be the same page any more, or null when it looks like
+ * a plain move. An expired domain often leads to a for-sale page on another
+ * site, and a deleted article to its site's homepage.
+ */
+export function redirectConcern(originalUrl: string, finalUrl: string): string | null {
+  try {
+    const from = new URL(originalUrl);
+    const to = new URL(finalUrl);
+    if (getRootDomain(from.hostname) !== getRootDomain(to.hostname)) return 'Leads to a different site';
+    if (from.pathname.length > 1 && to.pathname === '/' && !to.search) return 'Leads to the homepage: the page itself may be gone';
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -473,7 +507,7 @@ function evaluateResponse(
       status: 'protected',
       statusCode,
       finalUrl,
-      error: 'Redirects to a sign-in page',
+      error: 'Leads to a sign-in or consent page',
       checkedAt,
     };
   }
@@ -483,7 +517,7 @@ function evaluateResponse(
       url: originalUrl,
       status: 'redirected',
       statusCode,
-      finalUrl,
+      finalUrl: withOriginalFragment(originalUrl, finalUrl),
       checkedAt,
     };
   }
@@ -1044,19 +1078,19 @@ export class HealthScanController {
  * Rewrites saved URLs that redirect to their final destination, across all
  * active groups. Reads fresh storage inside the storage queue and snapshots
  * first. If a group already contains the destination URL, the outdated tab is
- * dropped instead of creating a duplicate.
+ * dropped instead of creating a duplicate. The saved fragment is carried over.
  */
 export async function applyBatchRedirects(
   redirects: Array<{ oldUrl: string; newUrl: string }>
-): Promise<{ updatedCount: number; affectedGroupsCount: number }> {
+): Promise<{ updatedCount: number; affectedGroupsCount: number; undo?: LibraryUndo }> {
   const empty = { updatedCount: 0, affectedGroupsCount: 0 };
   const redirectMap = new Map<string, string>();
   for (const r of redirects || []) {
-    if (r.oldUrl && r.newUrl && r.oldUrl !== r.newUrl) redirectMap.set(r.oldUrl, r.newUrl);
+    if (r.oldUrl && r.newUrl && r.oldUrl !== r.newUrl) redirectMap.set(r.oldUrl, withOriginalFragment(r.oldUrl, r.newUrl));
   }
   if (redirectMap.size === 0) return empty;
 
-  const outcome = await updateLibrary(({ tabGroups }) => {
+  const outcome = await changeLibrary(({ tabGroups }) => {
     let updatedCount = 0;
     let affectedGroupsCount = 0;
 
@@ -1081,17 +1115,17 @@ export async function applyBatchRedirects(
 
     if (updatedCount === 0) return null;
     return { next: { tabGroups: next }, result: { updatedCount, affectedGroupsCount } };
-  }, { snapshot: true });
+  });
 
   if (!outcome) return empty;
 
   // Carry the verified result over to the new URL: the scan saw the final
-  // destination answer with a non-error status.
+  // destination answer with a non-error status. The old entry stays, so the
+  // redirect is listed again if the change is undone.
   const cache = await getLinkHealthCache();
   for (const [oldUrl, newUrl] of redirectMap.entries()) {
     const previous = cache[oldUrl];
     if (!previous) continue;
-    delete cache[oldUrl];
     cache[newUrl] = {
       url: newUrl,
       status: 'healthy',
