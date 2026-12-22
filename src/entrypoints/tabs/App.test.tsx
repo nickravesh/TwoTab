@@ -1111,6 +1111,23 @@ describe('<App /> dashboard', () => {
       expect(screen.queryAllByRole('button', { name: /^(On|Off|Enabled|Disabled|Protected|Unprotected)$/ })).toHaveLength(0);
     });
 
+    it('a lower Recently Closed limit takes effect at once, says so, and can be undone', async () => {
+      const items = Array.from({ length: 12 }, (_, i) => ({ ...CLOSED, id: `c${i}`, title: `Closed ${i}` }));
+      render(<App />);
+      mock.local.seed({ recentlyClosed: items });
+      await openSettings();
+      // The first "10" is this setting's; the dormant threshold has one too.
+      fireEvent.click(screen.getAllByRole('button', { name: '10' })[0]);
+
+      await screen.findByText('Recently Closed keeps the last 10 tabs. 2 older entries removed');
+      expect(mock.local.data.recentlyClosed).toHaveLength(10);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await screen.findByText('The older entries are back');
+      expect(mock.local.data.recentlyClosed).toEqual(items);
+      expect(mock.local.data[PREFERENCES_STORAGE_KEY].recentlyClosedLimit).toBe(50);
+    });
+
     it('groups the AI settings in one On-device AI section', async () => {
       render(<App />);
       await openSettings();

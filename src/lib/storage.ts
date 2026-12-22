@@ -521,6 +521,16 @@ export async function removeRecentlyClosedItem(id: string): Promise<void> {
   });
 }
 
+/** Drops the entries past `limit` now. Returns the whole earlier list, or null when nothing was dropped. */
+export async function trimRecentlyClosedItems(limit: number): Promise<ClosedTabItem[] | null> {
+  return storageQueue.enqueue(async () => {
+    const items = await getRecentlyClosedItems();
+    if (items.length <= limit) return null;
+    await safeStorageSet({ recentlyClosed: items.slice(0, limit) });
+    return items;
+  });
+}
+
 export async function clearRecentlyClosedItems(): Promise<void> {
   return storageQueue.enqueue(async () => {
     await safeStorageSet({ recentlyClosed: [] });

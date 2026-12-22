@@ -236,7 +236,7 @@ This list records tabs you close in Chrome. It does not record internal pages, i
 - **Delete:** removes one entry.
 - **Clear History:** removes every entry, after you confirm.
 
-The list is capped by **Recently Closed Retention Limit** (default 50).
+The list is capped by **Recently Closed Retention Limit** (default 50). Choosing a lower limit removes the older entries at once, with **Undo**.
 
 ---
 

@@ -26,6 +26,8 @@ import {
   getRecentlyClosedItems,
   removeRecentlyClosedItem,
   clearRecentlyClosedItems,
+  trimRecentlyClosedItems,
+  saveRecentlyClosedItems,
   formatDisplayUrl,
   getFaviconUrl,
   type ClosedTabItem,
@@ -369,8 +371,8 @@ function skippedLinesLabel(count: number): string {
 }
 
 /** "1 tab", "1,204 tabs". */
-function countLabel(count: number, noun: string): string {
-  return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+function countLabel(count: number, noun: string, one = '', many = 's'): string {
+  return `${count.toLocaleString()} ${noun}${count === 1 ? one : many}`;
 }
 
 /** "3 tabs", or "1 of 3 tabs" while a search shows only some of them. */
@@ -1813,6 +1815,31 @@ function AppContent() {
       const updated = await setUserPreferences({ [key]: value });
       setUserPreferencesState(updated);
       showMessage('Setting updated');
+    } catch (e) {
+      console.error('Error saving preference:', e);
+      showMessage('Failed to save setting', 'error');
+    }
+  };
+
+  /** A lower limit drops older entries at once, so say so and let the user take it back. */
+  const handleClosedLimit = async (limit: number) => {
+    const previous = userPreferences.recentlyClosedLimit || 50;
+    try {
+      setUserPreferencesState(await setUserPreferences({ recentlyClosedLimit: limit }));
+      const before = await trimRecentlyClosedItems(limit);
+      if (!before) {
+        showMessage(`Recently Closed keeps the last ${limit} tabs`);
+        return;
+      }
+      showMessage(`Recently Closed keeps the last ${limit} tabs. ${countLabel(before.length - limit, 'older entr', 'y', 'ies')} removed`, 'success', {
+        undo: async () => {
+          setUserPreferencesState(await setUserPreferences({ recentlyClosedLimit: previous }));
+          await saveRecentlyClosedItems(before);
+          await loadData();
+          return 'The older entries are back';
+        },
+      });
+      loadData();
     } catch (e) {
       console.error('Error saving preference:', e);
       showMessage('Failed to save setting', 'error');
@@ -4311,7 +4338,7 @@ function AppContent() {
                           <button
                             key={limit}
                             type="button"
-                            onClick={() => handleUpdatePreference('recentlyClosedLimit', limit)}
+                            onClick={() => handleClosedLimit(limit)}
                             className={`btn-spring py-2 px-3 rounded-xl border text-center transition-all ${
                               isSelected
                                 ? 'border-primary bg-primary/15 ring-2 ring-primary/30 font-bold text-foreground shadow-xs'
