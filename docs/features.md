@@ -173,7 +173,7 @@ One pill per website, with a count. Click a pill to filter; click it again to sh
 
 ### Rows
 
-- **Reorder:** drag a row, or focus it and press **Alt+↑ / Alt+↓**.
+- **Reorder:** drag a row (the line shows where it will land), or focus it and press **Alt+↑ / Alt+↓**.
 - **Select:** click a row; **Shift+click** selects a range. While a filter is on, a range covers only the rows shown, and changing the filter drops hidden tabs from the selection, so batch actions only touch tabs you can see.
 - **Selection is preserved:** after a delete or a reorder, the same tabs stay selected.
 

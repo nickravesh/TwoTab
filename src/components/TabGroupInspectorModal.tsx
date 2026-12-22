@@ -972,6 +972,8 @@ export function TabGroupInspectorModal({
               const isFocused = focusedIndex === idx;
               const domain = getSafeDomain(tab.url);
               const isDragging = draggedIndex === originalIndex;
+              // The line shows where the tab lands: above the row on the way up,
+              // below it on the way down (so the last place can be reached).
               const isDragOver = dragOverIndex === originalIndex;
 
               return (
@@ -990,7 +992,7 @@ export function TabGroupInspectorModal({
                   onClick={(e) => handleToggleSelect(originalIndex, e)}
                   className={`group/row relative flex items-center justify-between px-3 py-2 rounded-xl border backdrop-blur-md transition-all cursor-pointer select-none shadow-xs ${
                     isDragging ? 'opacity-30 border-dashed border-primary' : ''
-                  } ${isDragOver ? 'border-t-2 border-t-primary bg-primary/10' : ''} ${
+                  } ${isDragOver && !isDragging ? `${draggedIndex !== null && draggedIndex < originalIndex ? 'border-b-2 border-b-primary' : 'border-t-2 border-t-primary'} bg-primary/10` : ''} ${
                     isSelected
                       ? 'bg-primary/12 border-primary/40 shadow-sm'
                       : isFocused

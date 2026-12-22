@@ -560,6 +560,25 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       screen.getByText('React Documentation moved to position 2 of 3');
     });
 
+    it('the drop line is on the side of the row where the dragged tab lands', async () => {
+      renderInspector();
+      const row = (title: string) => screen.getByText(title).closest('[draggable]') as HTMLElement;
+      const titles = mockGroups[0].tabs.map((t) => t.title);
+
+      fireEvent.dragStart(row(titles[0]));
+      fireEvent.dragOver(row(titles[2]));
+      expect(row(titles[2]).className).toContain('border-b-primary');
+      expect(row(titles[2]).className).not.toContain('border-t-primary');
+      fireEvent.drop(row(titles[2]));
+      await waitFor(() => expect(storage.reorderTabsInGroup).toHaveBeenCalledWith(101, 0, 2)); // now last
+
+      fireEvent.dragStart(row(titles[2]));
+      fireEvent.dragOver(row(titles[1]));
+      expect(row(titles[1]).className).toContain('border-t-primary');
+      expect(row(titles[1]).className).not.toContain('border-b-primary');
+      fireEvent.dragEnd(row(titles[2]));
+    });
+
     it('shows shortcuts the way this computer writes them', () => {
       const platform = vi.spyOn(window.navigator, 'platform', 'get');
       platform.mockReturnValue('Win32');
