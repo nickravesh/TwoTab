@@ -927,6 +927,50 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       ]);
     });
 
+    describe('closing', () => {
+      const setup = () => {
+        const onOpenChange = vi.fn();
+        const onCancel = vi.fn();
+        render(
+          <GroupingPreviewDialog open onOpenChange={onOpenChange} clusters={mockClusters} ungroupedTabs={mockUngrouped} onApply={vi.fn()} onCancel={onCancel} />
+        );
+        return { onOpenChange, onCancel };
+      };
+
+      it('Escape while renaming cancels the rename and keeps the review open', async () => {
+        const { onOpenChange } = setup();
+        fireEvent.click(screen.getAllByRole('button', { name: /^Rename / })[0]);
+        const input = screen.getByDisplayValue(mockClusters[0].name);
+        fireEvent.change(input, { target: { value: 'Something else' } });
+        fireEvent.keyDown(input, { key: 'Escape' });
+        fireEvent.blur(input);
+
+        await waitFor(() => expect(screen.queryByDisplayValue('Something else')).toBeNull());
+        screen.getByText(mockClusters[0].name);
+        expect(screen.queryByText('Something else')).toBeNull();
+        expect(onOpenChange).not.toHaveBeenCalled();
+      });
+
+      it('closes at once when nothing was edited', () => {
+        const { onOpenChange } = setup();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+      });
+
+      it('asks before throwing away edits', async () => {
+        const { onCancel, onOpenChange } = setup();
+        fireEvent.click(screen.getAllByRole('checkbox')[0]); // skip a group
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Keep Reviewing' }));
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+        expect(onCancel).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+        fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+        expect(onOpenChange).toHaveBeenCalledWith(false);
+      });
+    });
+
     it('applies a color picked from the group options menu', async () => {
       const handleApply = vi.fn().mockResolvedValue(true);
       render(

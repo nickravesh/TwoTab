@@ -316,7 +316,7 @@ Every mutating action reads fresh data and takes a snapshot first. Every action,
    - choose **Broad**, **Balanced** or **Focused** groups;
    - re-scan.
 
-   Tabs in no kept group stay in the collections they are in now.
+   Tabs in no kept group stay in the collections they are in now. **Esc** while renaming cancels only the rename, and closing the preview after making edits asks before discarding them.
 5. **Apply:** a snapshot is taken first. New groups keep the date of the collections their tabs came from. If your tabs changed since the scan, nothing is changed and you are offered a re-scan. After applying, a message offers **Undo**, which reverses only the grouping: anything you saved meanwhile stays.
 
 Each tab is analysed once and the result kept on this device, so later runs only analyse new tabs. Topics with no clear keyword are named after a general topic ("Personal Finance", "Gardening"). You can remove the model, and with it the stored analysis, in Settings. Full details are in [semantic_grouping.md](semantic_grouping.md).

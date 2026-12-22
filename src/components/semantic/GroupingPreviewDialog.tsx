@@ -1,6 +1,16 @@
 // =============================================================================
 import { TAB_GROUP_COLORS } from '@/lib/colors';
 import { ColorTagMenuItems } from '@/components/ColorTagMenuItems';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 // TwoTab Intelligent Tab Grouping — Review Proposal Studio
 // =============================================================================
 // A clean, spacious, Apple-grade productivity studio for reviewing and fine-tuning
@@ -149,6 +159,9 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
   const [hasUserEdits, setHasUserEdits] = useState(false);
   const [pendingGranularity, setPendingGranularity] = useState<number | null>(null);
   const [confirmRescan, setConfirmRescan] = useState(false);
+  /** What to do if the user agrees to discard their edits. */
+  const [pendingClose, setPendingClose] = useState<(() => void) | null>(null);
+  const renameCancelled = useRef(false);
   const [isUngroupedExpanded, setIsUngroupedExpanded] = useState(true);
 
   useEffect(() => {
@@ -164,6 +177,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
       setSearchQuery('');
       setHasUserEdits(false);
       setPendingGranularity(null);
+      setPendingClose(null);
       // A long list starts collapsed so the groups stay in view.
       setIsUngroupedExpanded(ungroupedTabs.length <= NOT_GROUPED_EXPANDED_MAX);
     }
@@ -237,11 +251,19 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 
   // In-place Rename Handlers
   const handleStartRename = (cluster: ClusterGroup) => {
+    renameCancelled.current = false;
     setEditingGroupId(cluster.id);
     setEditNameValue(cluster.name);
   };
 
+  const cancelRename = () => {
+    renameCancelled.current = true;
+    setEditingGroupId(null);
+  };
+
   const handleSaveRename = (clusterId: string) => {
+    // Removing the input can blur it, which must not save what Escape cancelled.
+    if (renameCancelled.current) return;
     if (editNameValue.trim()) {
       setEditedClusters((prev) =>
         prev.map((c) => (c.id === clusterId ? { ...c, name: editNameValue.trim() } : c))
@@ -344,6 +366,13 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
     }
   };
 
+  /** Closes the review, asking first when that would throw away the user's edits. */
+  const requestClose = (close: () => void) => {
+    if (isApplying) return;
+    if (hasUserEdits) setPendingClose(() => close);
+    else close();
+  };
+
   // Apply Changes Handler
   const handleConfirmApply = async () => {
     if (isApplying) return;
@@ -356,7 +385,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
         );
       }
       const applied = await onApply(clustersToApply);
-      if (applied) onOpenChange(false);
+      if (applied) onOpenChange(false); // saved, so nothing to discard
     } finally {
       setIsApplying(false);
     }
@@ -484,8 +513,15 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex flex-col p-0 overflow-hidden rounded-3xl bg-card border border-border/80 ring-1 ring-black/10 dark:ring-white/10 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.4)] dark:shadow-[0_25px_70px_-15px_rgba(0,0,0,0.8)] transition-all duration-300 w-[92vw] max-w-[1240px] h-[86vh]">
+    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose(() => onOpenChange(false)))}>
+      <DialogContent
+        onEscapeKeyDown={(e) => {
+          // Escape while renaming cancels the rename, not the whole review.
+          if (!editingGroupId) return;
+          e.preventDefault();
+          cancelRename();
+        }}
+        className="flex flex-col p-0 overflow-hidden rounded-3xl bg-card border border-border/80 ring-1 ring-black/10 dark:ring-white/10 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.4)] dark:shadow-[0_25px_70px_-15px_rgba(0,0,0,0.8)] transition-all duration-300 w-[92vw] max-w-[1240px] h-[86vh]">
         {/* Tier 1: Calm, Unified Command Bar (Header) — pr-12 ensures breathing room against dialog close X */}
         <DialogHeader className="shrink-0 pl-6 pr-12 sm:pr-14 py-4 border-b border-border/60 bg-muted/15">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -742,7 +778,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                                 onChange={(e) => setEditNameValue(e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') handleSaveRename(cluster.id);
-                                  if (e.key === 'Escape') setEditingGroupId(null);
+                                  if (e.key === 'Escape') cancelRename();
                                 }}
                                 onBlur={() => handleSaveRename(cluster.id)}
                                 autoFocus
@@ -962,7 +998,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             <Button
               variant="outline"
               size="sm"
-              onClick={onCancel}
+              onClick={() => requestClose(onCancel)}
               disabled={isApplying}
               className="rounded-xl text-xs h-9 px-4 font-medium"
             >
@@ -981,6 +1017,26 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             </Button>
           </div>
         </DialogFooter>
+
+        <AlertDialog open={pendingClose !== null} onOpenChange={(next) => !next && setPendingClose(null)}>
+          <AlertDialogContent className="max-w-sm border-border bg-card">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-base font-semibold text-foreground">Discard your changes?</AlertDialogTitle>
+              <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+                The groups you skipped, renamed or edited here are lost. Your saved tabs stay as they are.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="gap-2 sm:gap-0">
+              <AlertDialogCancel className="h-8 text-xs">Keep Reviewing</AlertDialogCancel>
+              <AlertDialogAction
+                className="h-8 text-xs bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={() => pendingClose?.()}
+              >
+                Discard
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );
