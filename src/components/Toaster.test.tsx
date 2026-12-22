@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { ToastProvider, useToast, TOAST_MS, ERROR_TOAST_MS, UNDO_TOAST_MS, MAX_ACTION_TOASTS, type ShowToast } from './Toaster';
+import { Dialog, DialogContent, DialogTitle } from './ui/dialog';
 
 let api: { show: ShowToast };
 function Harness() {
@@ -17,6 +18,40 @@ const advance = (ms: number) =>
   act(() => {
     vi.advanceTimersByTime(ms);
   });
+
+describe('Toaster over a dialog', () => {
+  it('using a message does not close the dialog; a click outside still does', async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <>
+        <Harness />
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent>
+            <DialogTitle>Open dialog</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>,
+      { wrapper: ToastProvider }
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0)); // Radix listens from the next tick
+    });
+    show('Removed 1 tab', 'success', { undo: async () => 'Restored' });
+
+    // The message is still offered to screen readers although the dialog is modal.
+    const undo = screen.getByRole('button', { name: /Undo/ });
+    fireEvent.pointerDown(undo);
+    await act(async () => {
+      fireEvent.click(undo);
+    });
+    screen.getByText('Restored');
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
 
 describe('Toaster', () => {
   afterEach(() => {
