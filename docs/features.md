@@ -137,7 +137,7 @@ Restores follow **Settings → Tab Workflow & Restoration Rules**:
 - **Destination:** a new window (default) or the current window.
 - **After restoring:** keep the collection (default) or remove it. Remove also works for archived collections. It takes out only the tabs that were opened: browser pages (`chrome://` and similar) can't be reopened by an extension, so they stay saved and the message says so.
 - **Dormant Tab Restoration:**
-  - **Large Collections Only** (the default): restores with more than 10 tabs (configurable to 5, 10, 15 or 20) open as dormant placeholders, which load their page as soon as you switch to them, click them or type.
+  - **Large Collections Only** (the default): restores with more than 10 tabs (configurable to 5, 10, 15 or 20) open as dormant placeholders, which load their page as soon as you switch to them, click them or type. Updating or reloading TwoTab closes placeholders; any that are not in a collection are put into a new one, "Unopened tabs from before the update".
   - **Always.**
   - **Never.**
 - **Restore All** in the header asks for confirmation first.

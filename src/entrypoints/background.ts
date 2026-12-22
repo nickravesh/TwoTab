@@ -9,6 +9,7 @@ import {
   appendTabGroup,
   addRecentlyClosedItem,
 } from '@/lib/storage';
+import { placeholdersAmong, readOpenPlaceholders, recoverLostPlaceholders, saveOpenPlaceholders } from '@/lib/placeholders';
 import {
   HealthScanController,
   saveLinkHealthScanState,
@@ -78,6 +79,10 @@ export default defineBackground(() => {
   // Service Worker Startup: Schema Migration + Health Check + Tab Cache Init
   // ==========================================================================
 
+  // Read before anything updates it: after an update this is the only record of
+  // the placeholders Chrome just closed.
+  const placeholdersAtStart = readOpenPlaceholders().catch(() => []);
+
   const onStartup = async () => {
     // 1. Run schema migrations
     await migrateIfNeeded();
@@ -91,6 +96,8 @@ export default defineBackground(() => {
 
     // 3. Initialize tab cache in session storage
     await initializeTabCache();
+    await placeholdersAtStart;
+    await syncOpenPlaceholders();
 
     // 4. Set up context menus
     setupContextMenus();
@@ -137,7 +144,41 @@ export default defineBackground(() => {
 
   onStartup();
 
-  chrome.runtime.onInstalled.addListener(() => {
+  /** Whether any placeholder was open at the last sync (then every tab change can matter). */
+  let placeholdersOpen = false;
+  let placeholderSync: ReturnType<typeof setTimeout> | null = null;
+
+  /** Writes the list of open placeholders (see lib/placeholders.ts). */
+  async function syncOpenPlaceholders() {
+    try {
+      const open = placeholdersAmong(await chrome.tabs.query({}));
+      if (open.length === 0 && !placeholdersOpen && (await readOpenPlaceholders()).length === 0) return;
+      placeholdersOpen = open.length > 0;
+      await saveOpenPlaceholders(open);
+    } catch (e) {
+      console.warn('[TwoTab] Could not record the open placeholders:', e);
+    }
+  }
+
+  /** One sync for a burst of tab changes, such as a restore opening 100 tabs. */
+  function schedulePlaceholderSync() {
+    if (placeholderSync) clearTimeout(placeholderSync);
+    placeholderSync = setTimeout(syncOpenPlaceholders, 300);
+  }
+
+  async function recoverPlaceholdersAfterUpdate() {
+    const before = await placeholdersAtStart;
+    if (before.length === 0) return;
+    // After a browser restart Chrome may still be reopening them.
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    const recovered = await recoverLostPlaceholders(before, await chrome.tabs.query({}));
+    if (recovered > 0) console.log(`[TwoTab] Recovered ${recovered} placeholder tabs closed by an update`);
+  }
+
+  chrome.runtime.onInstalled.addListener((details) => {
+    if (details?.reason === 'update') {
+      recoverPlaceholdersAfterUpdate().catch((e) => console.error('[TwoTab] Could not recover placeholders:', e));
+    }
     setupContextMenus();
     ensureBackupAlarm();
     createRollingBackup().catch((e) => console.error('[TwoTab] Initial backup failed:', e));
@@ -330,6 +371,7 @@ export default defineBackground(() => {
 
   // Track tab updates and persist metadata to storage.session (filtered to actual title/url changes only)
   chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+    if (changeInfo.url && (placeholdersOpen || unwrapDormantUrl(changeInfo.url) !== changeInfo.url)) schedulePlaceholderSync();
     if ((changeInfo.title || changeInfo.url) && tab.url && tab.title) {
       try {
         const realUrl = unwrapDormantUrl(tab.url);
@@ -374,6 +416,7 @@ export default defineBackground(() => {
   // ==========================================================================
 
   chrome.tabs.onRemoved.addListener(async (tabId) => {
+    if (placeholdersOpen) schedulePlaceholderSync();
     const key = `tab_${tabId}`;
     try {
       const sessionData = await getStorageSession().get(key);

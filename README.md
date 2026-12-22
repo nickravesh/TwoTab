@@ -99,7 +99,7 @@ TwoTab is not in the Chrome Web Store yet. Installing it from GitHub takes about
 Then pin TwoTab from the puzzle-piece menu, so Save Window is one click away. It works the same way in other Chromium browsers, such as Edge, Brave, Opera and Vivaldi.
 
 > [!TIP]
-> **To update**, unzip the new release over the same folder, then click the reload icon on TwoTab's card in `chrome://extensions`. Your collections stay where they are. Loading a new version from a different folder installs a second, empty copy instead, and removing an extension deletes its saved tabs, so export a backup from Settings before you ever remove TwoTab.
+> **To update**, unzip the new release over the same folder, then click the reload icon on TwoTab's card in `chrome://extensions`. Your collections stay where they are. Reloading closes TwoTab's own pages, and that includes restored tabs you haven't opened yet; if they are not in a collection any more, TwoTab puts them in a new one. Loading a new version from a different folder installs a second, empty copy instead, and removing an extension deletes its saved tabs, so export a backup from Settings before you ever remove TwoTab.
 
 ## Coming from OneTab?
 

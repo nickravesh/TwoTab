@@ -179,11 +179,16 @@ Feedback appears as a badge on the toolbar icon:
 1. `migrateIfNeeded()`: stamps `_schemaVersion = 1`.
 2. `runHealthCheck()`: validates the storage shapes and logs the bytes in use.
 3. `initializeTabCache()`: writes `tab_<id> → {title, url}` into `chrome.storage.session`, falling back to `local`. Dormant URLs are unwrapped first.
-4. `setupContextMenus()`.
-5. `ensureBackupAlarm()`: creates the `autoBackup` alarm (every 360 minutes) only if there is none. The worker starts many times an hour, and creating the alarm again would restart its countdown.
-6. `recoverInterruptedLinkHealthScan()`: a freshly started worker cannot have a running scan, so a persisted `isScanning` / `isWaitingForNetwork` flag is cleared.
+4. `syncOpenPlaceholders()`: records the placeholder tabs that are open (also after tab changes, debounced).
+5. `setupContextMenus()`.
+6. `ensureBackupAlarm()`: creates the `autoBackup` alarm (every 360 minutes) only if there is none. The worker starts many times an hour, and creating the alarm again would restart its countdown.
+7. `recoverInterruptedLinkHealthScan()`: a freshly started worker cannot have a running scan, so a persisted `isScanning` / `isWaitingForNetwork` flag is cleared.
 
 `runtime.onInstalled` also re-creates the menus, makes sure the alarm exists, and takes an initial `createRollingBackup()`.
+
+### Placeholders closed by an update
+
+Dormant placeholders are TwoTab's own pages, so Chrome closes them when the extension is updated or reloaded. Unvisited ones are not in the history, and after a restore with *remove* they are in no collection either. On `onInstalled` with reason `update`, `recoverLostPlaceholders()` (`src/lib/placeholders.ts`) compares the recorded list with the open tabs and the library, and puts what is missing into a new collection, "Unopened tabs from before the update".
 
 ### Recently Closed tracking
 

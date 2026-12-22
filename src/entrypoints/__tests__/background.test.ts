@@ -236,6 +236,60 @@ describe('background service worker', () => {
   // Startup and installation
   // ===========================================================================
   describe('startup and installation', () => {
+    describe('placeholders closed by an update', () => {
+      const placeholder = (url: string, title: string) =>
+        `chrome-extension://test-extension-id/dormant.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}`;
+      const tab = (id: number, url: string, title = 'x'): FakeTab => ({ id, windowId: 1, url, title });
+
+      it('keeps a list of the open ones, and drops them when they load or close', async () => {
+        env = await boot({ tabs: [tab(1, 'https://real.com', 'Real')] });
+        expect(env.mock.local.data.twotab_open_placeholders).toBeUndefined();
+
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        env.tabs.push(tab(2, placeholder('https://a.com', 'A')), tab(3, placeholder('https://b.com', 'B')));
+        env.events.tabUpdated.emit(2, { url: env.tabs[1].url }, env.tabs[1]);
+        env.events.tabUpdated.emit(3, { url: env.tabs[2].url }, env.tabs[2]);
+        await vi.advanceTimersByTimeAsync(300);
+        await flush();
+        expect(env.mock.local.data.twotab_open_placeholders).toEqual([{ url: 'https://a.com', title: 'A' }, { url: 'https://b.com', title: 'B' }]);
+
+        env.tabs[1].url = 'https://a.com';
+        env.events.tabUpdated.emit(2, { url: 'https://a.com' }, env.tabs[1]);
+        await vi.advanceTimersByTimeAsync(300);
+        await flush();
+        expect(env.mock.local.data.twotab_open_placeholders).toEqual([{ url: 'https://b.com', title: 'B' }]);
+      });
+
+      it('go into a new collection after an update, unless they are open or saved', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const saved = { id: 1, date: '2026-01-01T00:00:00.000Z', name: 'Kept', tabs: [{ url: 'https://saved.com', title: 'Saved' }] };
+        env = await boot({
+          tabs: [tab(1, placeholder('https://open.com', 'Open'))],
+          local: {
+            tabGroups: [saved],
+            twotab_open_placeholders: ['lost', 'open', 'saved'].map((n) => ({ url: `https://${n}.com`, title: n })),
+          },
+        });
+        env.events.installed.emit({ reason: 'update' });
+        await flush();
+        await vi.advanceTimersByTimeAsync(5000);
+        await flush();
+
+        expect(env.mock.local.tabGroups).toHaveLength(2);
+        expect(env.mock.local.tabGroups[0]).toMatchObject({
+          name: expect.stringContaining('Unopened tabs from before the update'),
+          tabs: [{ url: 'https://lost.com', title: 'lost' }],
+        });
+      });
+
+      it('are left alone on a first install', async () => {
+        env = await boot({ local: { twotab_open_placeholders: [{ url: 'https://lost.com', title: 'lost' }] } });
+        env.events.installed.emit({ reason: 'install' });
+        await flush();
+        expect(env.mock.local.tabGroups).toEqual([]);
+      });
+    });
+
     it('leaves an existing autoBackup alarm alone, so its 6-hour countdown is not restarted', async () => {
       env = await boot({ alarm: { name: 'autoBackup' } });
       env.events.installed.emit({ reason: 'update' });

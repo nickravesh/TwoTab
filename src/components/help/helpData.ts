@@ -731,8 +731,9 @@ export const FAQ_ITEMS: FaqItem[] = [
     steps: [
       'Placeholders use almost no memory or bandwidth until you use them.',
       'Change or turn off this behaviour in Settings → Tab Workflow & Restoration Rules → Dormant Tab Restoration.',
+      'Updating or reloading TwoTab closes placeholders you have not opened. Any that are not in a collection are put into a new one, "Unopened tabs from before the update".',
     ],
-    keywords: ['dormant', 'loading', 'placeholder', 'memory', 'performance', 'bandwidth', 'ram'],
+    keywords: ['dormant', 'loading', 'placeholder', 'update', 'lost tabs', 'memory', 'performance', 'bandwidth', 'ram'],
   },
   {
     id: 'faq-keyboard-shortcuts-off',

@@ -21,7 +21,7 @@ This page lists every piece of persisted state TwoTab creates, and every file fo
 | Key | Written by | Contents |
 |---|---|---|
 | `tabGroups` | Everything | `TabGroup[]`: the active library |
-| `archivedGroups` | Archive actions, Stale Tabs (archive and bundle), Link Health quarantine, imports | `TabGroup[]` |
+| `archivedGroups` | Archive actions, Stale Tabs (archive and bundle), Link Health (Move to Archive), imports | `TabGroup[]` |
 | `recentlyClosed` | Background `tabs.onRemoved` | `ClosedTabItem[]`, capped at `recentlyClosedLimit` |
 | `twotab_user_preferences` | Settings, sidebar toggle | `UserPreferences` |
 | `twotab_theme_mode` | `useTheme` | A `ThemeMode` string |
@@ -31,6 +31,7 @@ This page lists every piece of persisted state TwoTab creates, and every file fo
 | `twotab_link_health_scan_state` | Background scan | `LinkHealthScanState` |
 | `twotab_semantic_scan_cache` | Intelligent Grouping | `CachedSemanticScan` with a 24 h TTL. **Includes embeddings.** Deleted when it expires |
 | `twotab_sorted_through` | Sorting new tabs | Epoch ms. Collections with automatic names saved after it are offered for sorting. Set to "now" when first read |
+| `twotab_open_placeholders` | Background | `Tab[]`: the pages behind the placeholder tabs open now, so an update that closes them can put them back (`src/lib/placeholders.ts`) |
 | `_emergencyBackup` | *Legacy (before the fix).* No longer written | Removed by Clear All Data |
 
 ### Other storage
