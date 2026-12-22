@@ -33,6 +33,7 @@ import {
   setUserPreferences,
   restoreTabGroup,
   restoreAllTabGroups,
+  describeRestore,
   createRollingBackup,
   getRollingBackupSnapshots,
   restoreFromRollingBackup,
@@ -2220,13 +2221,9 @@ function AppContent() {
     const group = findStoredGroup(shownGroup.id) ?? shownGroup;
     try {
       const result = await restoreTabGroup(group, userPreferences);
-      const tabsLabel = `${result.count} ${result.count === 1 ? 'tab' : 'tabs'}`;
-      if (result.removed) {
-        showMessage(`Restored ${tabsLabel} & removed the collection`);
-        loadData();
-      } else {
-        showMessage(`Restored ${tabsLabel}`);
-      }
+      const { text, type } = describeRestore(result);
+      showMessage(text, type);
+      if (result.removed) loadData();
     } catch (e) {
       console.error('Error restoring group:', e);
       showMessage('Failed to restore collection', 'error');
@@ -2236,12 +2233,9 @@ function AppContent() {
   const handleRestoreAllGroups = async () => {
     try {
       const result = await restoreAllTabGroups(groups, userPreferences);
-      if (result.removed) {
-        showMessage(`Restored ${result.count} tabs & cleared all collections`);
-        loadData();
-      } else {
-        showMessage(`Restored ${result.count} ${result.count === 1 ? 'tab' : 'tabs'} from ${result.groupsCount} ${result.groupsCount === 1 ? 'collection' : 'collections'}`);
-      }
+      const { text, type } = describeRestore(result);
+      showMessage(text, type);
+      if (result.removed) loadData();
     } catch (e) {
       console.error('Error restoring all groups:', e);
       showMessage('Failed to restore collections', 'error');

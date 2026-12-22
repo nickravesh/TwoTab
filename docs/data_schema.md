@@ -97,7 +97,7 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 |---|---|---|---|
 | `protectPinnedTabs` | `true` | Tab Workflow & Restoration Rules | Pinned tabs are neither saved nor closed |
 | `restoreDestination` | `'new_window'` | same | Destination for card, popup and Restore All restores |
-| `restoreBehavior` | `'keep'` | same | Delete the group (from either list) after restoring |
+| `restoreBehavior` | `'keep'` | same | `remove` takes the opened tabs out of the library (either list) after restoring; tabs that can't be opened stay |
 | `recentlyClosedLimit` | `50` | same (10 / 25 / 50 / 100 / 250 / 500) | Recently Closed cap |
 | `lazyLoadRestoration` | `'threshold'` | same → Dormant Tab Restoration | `threshold` / `always` / `never` |
 | `lazyLoadThreshold` | `10` | same (5 / 10 / 15 / 20) | Restores with more tabs than this open as dormant tabs |

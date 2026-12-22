@@ -28,6 +28,7 @@ import {
   clearRecentlyClosedItems,
   restoreTabGroup,
   restoreAllTabGroups,
+  describeRestore,
   getSafeDomain,
   formatDisplayUrl,
   getRelativeTime,
@@ -1483,8 +1484,51 @@ describe('Storage integrity guarantees', () => {
 
     it('restoreTabGroup with "remove" deletes an archived group', async () => {
       const res = await restoreTabGroup(archived(), { ...DEFAULT_USER_PREFERENCES, restoreBehavior: 'remove' });
-      expect(res).toEqual({ count: 2, removed: true });
+      expect(res).toEqual({ count: 2, skipped: 0, groupsCount: 1, removed: true });
       expect(db().archivedGroups).toEqual([]);
+    });
+
+    describe('tabs that cannot be reopened', () => {
+      const removePrefs = { ...DEFAULT_USER_PREFERENCES, restoreBehavior: 'remove' as const };
+      const page = { title: 'Page', url: 'https://page.example/' };
+      const settings = { title: 'Extensions', url: 'chrome://extensions/' };
+      const mixed = { id: 501, date: '2026-08-18', name: 'Mixed', tabs: [settings, page] };
+      const internal = { id: 502, date: '2026-08-18', name: 'Internal', tabs: [settings] };
+      const web = { id: 503, date: '2026-08-18', name: 'Web', tabs: [page] };
+
+      it('stay saved when the rest of the collection is restored and removed', async () => {
+        mock.local.seed({ tabGroups: [mixed] });
+        const res = await restoreTabGroup(mixed, removePrefs);
+        expect(res).toEqual({ count: 1, skipped: 1, groupsCount: 1, removed: true });
+        expect(db().tabGroups).toEqual([{ ...mixed, tabs: [settings] }]);
+        expect(describeRestore(res)).toEqual({
+          type: 'success',
+          text: "Restored 1 tab. 1 browser page can't be reopened and was kept",
+        });
+      });
+
+      it('are an error, and nothing is removed, when there is nothing else', async () => {
+        mock.local.seed({ tabGroups: [internal] });
+        const res = await restoreTabGroup(internal, removePrefs);
+        expect(res).toEqual({ count: 0, skipped: 1, groupsCount: 0, removed: false });
+        expect(db().tabGroups).toEqual([internal]);
+        expect(describeRestore(res).type).toBe('error');
+      });
+
+      it('stay saved when several collections are restored at once', async () => {
+        mock.local.seed({ tabGroups: [mixed, internal, web] });
+        const res = await restoreAllTabGroups([mixed, internal, web], removePrefs);
+        expect(res).toEqual({ count: 2, skipped: 2, groupsCount: 2, removed: true });
+        expect(db().tabGroups).toEqual([{ ...mixed, tabs: [settings] }, internal]);
+        expect(describeRestore(res).text).toBe("Restored 2 tabs from 2 collections. 2 browser pages can't be reopened and were kept");
+      });
+
+      it('leaves tabs added to the collection during the restore', async () => {
+        const added = { title: 'Added meanwhile', url: 'https://added.example/' };
+        mock.local.seed({ tabGroups: [{ ...web, tabs: [page, added] }] });
+        await restoreTabGroup(web, removePrefs);
+        expect(db().tabGroups).toEqual([{ ...web, tabs: [added] }]);
+      });
     });
 
     it('restoreTabGroup honours per-call overrides', async () => {

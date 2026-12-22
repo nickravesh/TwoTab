@@ -21,6 +21,7 @@ import {
   exportSingleGroupAsPlainText,
   restoreTabsAsChromeGroup,
   restoreTabGroup,
+  describeRestore,
   renameGroup,
   setGroupTabs,
   deleteGroupFromAnyList,
@@ -516,7 +517,8 @@ export function TabGroupInspectorModal({
     if (!group) return;
     try {
       const res = await restoreTabGroup(group, userPreferences, { destination, behavior: 'keep' });
-      onNotify?.(`Restored ${res.count} ${res.count === 1 ? 'tab' : 'tabs'}`);
+      const { text, type } = describeRestore(res);
+      onNotify?.(text, type);
     } catch (e: any) {
       onNotify?.(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
     }

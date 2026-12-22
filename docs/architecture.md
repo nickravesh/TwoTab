@@ -280,12 +280,13 @@ All three share `openTabsForRestore(tabs, destination, prefs)`.
 | Function | Used by | Behaviour |
 |---|---|---|
 | `restoreTabGroup(group, prefs, overrides?)` | Card "Restore", popup "Restore", Inspector restores | Honours `restoreDestination` and `restoreBehavior`. `overrides` can force the destination and behaviour (the Inspector always passes `behavior: 'keep'`). Removing after a restore works for archived groups too |
-| `restoreAllTabGroups(groups, prefs)` | Header "Restore All" | Opens all tabs in one destination. With *remove*, the groups are deleted from both lists |
+| `restoreAllTabGroups(groups, prefs)` | Header "Restore All" | Opens all tabs in one destination |
 | `restoreTabsAsChromeGroup(name, tabs, color, destination, prefs)` | Inspector "Restore as Chrome Tab Group" | Opens the tabs, then calls `chrome.tabs.group` and `chrome.tabGroups.update`. The group starts collapsed when it has 20 or more tabs |
 
 Shared rules:
 
-- **Skipped:** internal URLs (`isRestorableUrl`).
+- **Skipped:** internal URLs (`isRestorableUrl`). The result counts them (`skipped`), and `describeRestore()` turns a result into the message every surface shows.
+- **Remove:** `removeRestoredTabs()` takes out only the tabs that were opened, through `removeTabsByRef`, from whichever list holds them. A group is deleted only when nothing is left in it.
 - **Lazy restore:** used when `lazyLoadRestoration === 'always'`, or when it is not `'never'` and the tab count is above `lazyLoadThreshold` (default 10). The setting is in Settings → Dormant Tab Restoration.
   - **New window:** the first tab is real and the rest are `dormant.html?url=…&title=…`.
   - **Current window:** every tab is a placeholder.

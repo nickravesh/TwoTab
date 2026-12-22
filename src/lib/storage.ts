@@ -1182,53 +1182,100 @@ export interface RestoreOverrides {
   behavior?: 'keep' | 'remove';
 }
 
+export interface RestoreResult {
+  /** Tabs that were opened. */
+  count: number;
+  /** Tabs that can't be reopened (browser pages); they always stay saved. */
+  skipped: number;
+  /** Collections whose tabs were opened. */
+  groupsCount: number;
+  /** True when the opened tabs were taken out of the library ('remove'). */
+  removed: boolean;
+}
+
 /**
- * Restores one group. With restoreBehavior 'remove' the group is deleted from
- * whichever list (active or archive) holds it.
+ * Takes the tabs a restore opened out of the library, wherever their
+ * collections live now. Tabs that could not be opened stay saved; a collection
+ * is deleted only when nothing is left in it.
+ */
+async function removeRestoredTabs(groups: TabGroup[]): Promise<void> {
+  const refs: TabRef[] = groups.flatMap((g) =>
+    (g.tabs || []).flatMap((t, tabIndex) => (t && isRestorableUrl(t.url) ? [{ groupId: g.id, tabIndex, url: t.url }] : []))
+  );
+  await updateLibrary(({ tabGroups, archivedGroups }) => ({
+    next: {
+      tabGroups: removeTabsByRef(tabGroups, refs).groups,
+      archivedGroups: removeTabsByRef(archivedGroups, refs).groups,
+    },
+    result: true,
+  }));
+}
+
+/**
+ * Restores one group. With restoreBehavior 'remove' the opened tabs are taken
+ * out of whichever list (active or archive) holds the group.
  */
 export async function restoreTabGroup(
   group: TabGroup,
   prefs?: UserPreferences,
   overrides: RestoreOverrides = {}
-): Promise<{ count: number; removed: boolean }> {
+): Promise<RestoreResult> {
   const userPrefs = prefs || (await getUserPreferences());
-  const validTabs = filterRestorableTabs(group.tabs);
-  if (validTabs.length === 0) return { count: 0, removed: false };
-
-  await openTabsForRestore(validTabs, overrides.destination ?? userPrefs.restoreDestination, userPrefs);
-
-  let removed = false;
-  if ((overrides.behavior ?? userPrefs.restoreBehavior) === 'remove') {
-    removed = await deleteGroupFromAnyList(group.id);
-  }
-
-  return { count: validTabs.length, removed };
+  return restoreGroups(
+    [group],
+    userPrefs,
+    overrides.destination ?? userPrefs.restoreDestination,
+    overrides.behavior ?? userPrefs.restoreBehavior
+  );
 }
 
-export async function restoreAllTabGroups(
-  groups: TabGroup[],
-  prefs?: UserPreferences
-): Promise<{ count: number; groupsCount: number; removed: boolean }> {
+export async function restoreAllTabGroups(groups: TabGroup[], prefs?: UserPreferences): Promise<RestoreResult> {
   const userPrefs = prefs || (await getUserPreferences());
-  const allTabs = groups.flatMap((g) => filterRestorableTabs(g.tabs));
-  if (allTabs.length === 0) return { count: 0, groupsCount: 0, removed: false };
+  return restoreGroups(groups, userPrefs, userPrefs.restoreDestination, userPrefs.restoreBehavior);
+}
 
-  await openTabsForRestore(allTabs, userPrefs.restoreDestination, userPrefs);
+async function restoreGroups(
+  groups: TabGroup[],
+  prefs: UserPreferences,
+  destination: 'new_window' | 'current_window',
+  behavior: 'keep' | 'remove'
+): Promise<RestoreResult> {
+  const openable = groups.flatMap((g) => filterRestorableTabs(g.tabs));
+  const skipped = groups.reduce((n, g) => n + (g.tabs?.length ?? 0), 0) - openable.length;
+  if (openable.length === 0) return { count: 0, skipped, groupsCount: 0, removed: false };
 
-  let removed = false;
-  if (userPrefs.restoreBehavior === 'remove') {
-    const restoredIds = new Set(groups.map((g) => g.id));
-    await storageQueue.enqueue(async () => {
-      const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
-      await safeStorageSet({
-        tabGroups: normaliseGroupList(data.tabGroups).filter((g) => !restoredIds.has(g.id)),
-        archivedGroups: normaliseGroupList(data.archivedGroups).filter((g) => !restoredIds.has(g.id)),
-      });
-    });
-    removed = true;
+  await openTabsForRestore(openable, destination, prefs);
+  if (behavior === 'remove') await removeRestoredTabs(groups);
+
+  return {
+    count: openable.length,
+    skipped,
+    groupsCount: groups.filter((g) => filterRestorableTabs(g.tabs).length > 0).length,
+    removed: behavior === 'remove',
+  };
+}
+
+/** What a restore did, in words, for the dashboard, the Inspector and the popup. */
+export function describeRestore(result: RestoreResult): { text: string; type: 'success' | 'error' } {
+  const pages = `${result.skipped} browser ${result.skipped === 1 ? 'page' : 'pages'}`;
+  if (result.count === 0) {
+    return {
+      text: result.skipped > 0
+        ? `Nothing was opened: ${pages} can't be reopened by an extension. Nothing was removed.`
+        : 'Nothing to open: there are no tabs here.',
+      type: 'error',
+    };
   }
-
-  return { count: allTabs.length, groupsCount: groups.length, removed };
+  const many = result.groupsCount > 1;
+  let text = `Restored ${result.count} ${result.count === 1 ? 'tab' : 'tabs'}`;
+  if (many) text += ` from ${result.groupsCount} collections`;
+  if (result.skipped > 0) {
+    text += `. ${pages} can't be reopened`;
+    if (result.removed) text += ` and ${result.skipped === 1 ? 'was' : 'were'} kept`;
+  } else if (result.removed) {
+    text += many ? ' & removed them from TwoTab' : ' & removed the collection';
+  }
+  return { text, type: 'success' };
 }
 
 // =============================================================================

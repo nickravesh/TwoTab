@@ -54,7 +54,7 @@ vi.mock('@/lib/storage', async (importOriginal) => {
       return Promise.resolve(null);
     }),
     restoreTabsAsChromeGroup: vi.fn(() => Promise.resolve({ count: 2 })),
-    restoreTabGroup: vi.fn(() => Promise.resolve({ count: 3, removed: false })),
+    restoreTabGroup: vi.fn(() => Promise.resolve({ count: 3, skipped: 0, groupsCount: 1, removed: false })),
     reorderTabsInGroup: vi.fn((id: number, from: number, to: number) => {
       const g = mockGroups.find((x) => x.id === id);
       if (g) {
@@ -538,7 +538,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
 
       await waitFor(() => {
         expect(storage.restoreTabGroup).toHaveBeenCalledWith(mockGroups[0], prefs, { destination: 'current_window', behavior: 'keep' });
-        expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs');
+        expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs', 'success');
       });
     });
 
@@ -646,7 +646,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       await waitFor(() =>
         expect(storage.restoreTabGroup).toHaveBeenCalledWith(mockGroups[0], undefined, { destination: 'new_window', behavior: 'keep' })
       );
-      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs'));
+      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs', 'success'));
     });
 
     // -------------------------------------------------------------------------

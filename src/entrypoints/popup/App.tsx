@@ -8,6 +8,7 @@ import {
   formatDisplayUrl,
   getFaviconUrl,
   restoreTabGroup,
+  describeRestore,
   getUserPreferences,
   type UserPreferences,
   DEFAULT_USER_PREFERENCES,
@@ -223,6 +224,8 @@ function PopupContent() {
   const handleRestoreGroup = async (group: TabGroup) => {
     try {
       const res = await restoreTabGroup(group);
+      const { text, type } = describeRestore(res);
+      showMessage(text, type);
       if (res.removed) {
         await loadData();
       }
