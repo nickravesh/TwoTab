@@ -1367,6 +1367,7 @@ function AppContent() {
   >(null);
   const [showAdvancedAppearance, setShowAdvancedAppearance] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [inspectedGroup, setInspectedGroup] = useState<TabGroup | null>(null);
   const [sourceRect, setSourceRect] = useState<DOMRect | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1926,6 +1927,7 @@ function AppContent() {
       const sortedArchive = (archiveData || []).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
       const sortedClosed = closedData || [];
 
+      setLoadFailed(false);
       setAllDashboardGroups(sortedDashboard);
       setArchivedGroups(sortedArchive);
       setRecentlyClosed(sortedClosed);
@@ -1936,6 +1938,7 @@ function AppContent() {
       }
     } catch (e) {
       console.error('Error loading data:', e);
+      setLoadFailed(true);
     } finally {
       setIsInitialLoading(false);
     }
@@ -3496,7 +3499,18 @@ function AppContent() {
         </header>
         
         {/* Main Body — Dashboard/Archive use virtualized grid, other views use ScrollArea */}
-        {(activeTab === 'dashboard' || activeTab === 'archive') ? (
+        {(activeTab === 'dashboard' || activeTab === 'archive') && loadFailed && groups.length === 0 ? (
+          <div role="alert" className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-[380px]">
+            <ShieldAlert className="w-10 h-10 text-destructive mb-4" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-foreground mb-1.5">Your collections could not be read</h3>
+            <p className="text-xs text-muted-foreground max-w-sm mb-6 leading-relaxed">
+              They are not deleted. Chrome did not answer; try again, and restart Chrome if it keeps happening.
+            </p>
+            <Button variant="outline" size="sm" onClick={loadData} className="btn-spring text-xs font-medium">
+              Try Again
+            </Button>
+          </div>
+        ) : (activeTab === 'dashboard' || activeTab === 'archive') ? (
           <>
           {meaningSearchOn && (
             <MeaningSearchStatus

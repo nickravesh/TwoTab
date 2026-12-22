@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   getGroups,
+  getArchivedGroups,
   deleteGroupFromAnyList,
   getRelativeTime,
   type TabGroup,
@@ -119,6 +120,8 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
 function PopupContent() {
   const { themeMode, resolvedTheme, setThemeMode } = useTheme();
   const [groups, setGroups] = useState<TabGroup[]>([]);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [userPreferences, setUserPreferencesState] = useState<UserPreferences>(DEFAULT_USER_PREFERENCES);
   const shortcuts = useCommandShortcuts(!!userPreferences.keyboardShortcutsEnabled);
   const [isSaving, setIsSaving] = useState(false);
@@ -138,10 +141,13 @@ function PopupContent() {
 
   const loadData = async () => {
     try {
-      const [groupsData, prefs] = await Promise.all([
+      const [groupsData, archived, prefs] = await Promise.all([
         getGroups(),
+        getArchivedGroups(),
         getUserPreferences(),
       ]);
+      setArchivedCount(archived.length);
+      setLoadState('ready');
       setGroups(groupsData.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
       setUserPreferencesState(prefs);
 
@@ -162,6 +168,7 @@ function PopupContent() {
       }
     } catch (e) {
       console.error('Error loading popup data:', e);
+      setLoadState('error');
     }
   };
 
@@ -506,14 +513,29 @@ function PopupContent() {
           )}
         </div>
 
-        {groups.length === 0 ? (
+        {loadState === 'loading' ? (
+          // Storage answers within a frame or two; saying "no collections" meanwhile would alarm.
+          <div className="flex-1" aria-busy="true" />
+        ) : loadState === 'error' ? (
+          <div role="alert" className="p-5 my-auto text-center border border-destructive/40 rounded-xl bg-destructive/5 space-y-2">
+            <p className="text-xs font-semibold text-foreground">Your collections could not be read</p>
+            <p className="text-xs text-muted-foreground leading-relaxed">They are not deleted. Close this popup and open it again.</p>
+            <Button size="sm" variant="outline" onClick={loadData} className="h-7 text-xs">
+              Try Again
+            </Button>
+          </div>
+        ) : groups.length === 0 ? (
           <div className="p-5 my-auto text-center border border-dashed border-border/70 rounded-xl bg-card/20 flex flex-col items-center justify-center">
             <div className="w-10 h-10 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center mb-2 text-primary animate-float">
               <Sparkles className="w-5 h-5" />
             </div>
-            <p className="text-xs font-semibold text-foreground mb-0.5">No saved collections yet</p>
-            <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Save your active tab or window above to clear clutter.
+            <p className="text-xs font-semibold text-foreground mb-0.5">
+              {archivedCount > 0 ? 'Everything is in the Archive' : 'No saved collections yet'}
+            </p>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              {archivedCount > 0
+                ? `Your ${archivedCount} archived ${archivedCount === 1 ? 'collection is' : 'collections are'} in the dashboard, under Archive.`
+                : 'Save Window saves the tabs of this window and closes them. You can restore them any time.'}
             </p>
           </div>
         ) : (

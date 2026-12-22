@@ -254,6 +254,19 @@ describe('<App /> dashboard', () => {
       expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
     });
 
+    it('shows a read error as an error, never as an empty library', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const get = mock.chrome.storage.local.get;
+      mock.chrome.storage.local.get = vi.fn(() => Promise.reject(new Error('IO error')));
+      render(<App />);
+      expect((await screen.findByRole('alert')).textContent).toContain('Your collections could not be read');
+      expect(screen.queryByText('No Saved Tabs Yet')).toBeNull();
+
+      mock.chrome.storage.local.get = get;
+      fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+      await groupCard('Alpha Research Group');
+    });
+
     it('switches to the Tools view and renders the tools with the dashboard data', async () => {
       render(<App />);
       await groupCard('Alpha Research Group');

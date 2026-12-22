@@ -109,8 +109,30 @@ describe('<PopupApp />', () => {
     render(<App />);
 
     await screen.findByText('No saved collections yet');
-    screen.getByText(/Save your active tab or window above to clear clutter/i);
+    screen.getByText(/saves the tabs of this window and closes them/i);
     expect(screen.queryByText(/^\d+ stash(es)?$/)).toBeNull();
+  });
+
+  it('says so when everything is archived', async () => {
+    setupChrome({ tabGroups: [] });
+    mock.local.seed({ archivedGroups: [RESEARCH] });
+    render(<App />);
+    await screen.findByText('Everything is in the Archive');
+    screen.getByText(/Your 1 archived collection is in the dashboard/);
+  });
+
+  it('shows a read error as an error, never as an empty library', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const get = mock.chrome.storage.local.get;
+    mock.chrome.storage.local.get = vi.fn(() => Promise.reject(new Error('IO error')));
+    render(<App />);
+    expect(screen.queryByText('No saved collections yet')).toBeNull(); // nor while loading
+    expect((await screen.findByRole('alert')).textContent).toContain('They are not deleted');
+    expect(screen.queryByText('No saved collections yet')).toBeNull();
+
+    mock.chrome.storage.local.get = get;
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    await stashCard('Research Paper Tabs');
   });
 
   // ===========================================================================
