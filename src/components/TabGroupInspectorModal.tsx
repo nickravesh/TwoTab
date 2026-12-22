@@ -304,6 +304,18 @@ export function TabGroupInspectorModal({
       });
   }, [group?.tabs, searchQuery, activeDomainFilter]);
 
+  // Narrowing the filter drops the tabs it hides from the selection, so the
+  // batch actions only ever touch tabs the user can see.
+  useEffect(() => {
+    const visible = new Set(filteredIndexedTabs.map((t) => t.originalIndex));
+    setSelectedIndices((prev) => {
+      const kept = new Set([...prev].filter((i) => visible.has(i)));
+      return kept.size === prev.size ? prev : kept;
+    });
+    setFocusedIndex(0);
+    // Only when the filter changes: after a removal the positions are shifted separately.
+  }, [searchQuery, activeDomainFilter]);
+
   // Highlight matching text in search
   const highlightMatches = useCallback((text: string, query: string) => {
     if (!query.trim()) return text;
@@ -345,12 +357,12 @@ export function TabGroupInspectorModal({
   // Toggle selection on a tab index
   const handleToggleSelect = (index: number, e?: React.MouseEvent) => {
     const newSet = new Set(selectedIndices);
-    if (e?.shiftKey && lastSelectedIndex !== null) {
-      const start = Math.min(lastSelectedIndex, index);
-      const end = Math.max(lastSelectedIndex, index);
-      for (let i = start; i <= end; i++) {
-        newSet.add(i);
-      }
+    // A range covers the rows on screen between the two clicks, never tabs the filter hides.
+    const rows = filteredIndexedTabs.map((t) => t.originalIndex);
+    const from = e?.shiftKey && lastSelectedIndex !== null ? rows.indexOf(lastSelectedIndex) : -1;
+    const to = rows.indexOf(index);
+    if (from !== -1 && to !== -1) {
+      for (const i of rows.slice(Math.min(from, to), Math.max(from, to) + 1)) newSet.add(i);
     } else {
       if (newSet.has(index)) {
         newSet.delete(index);

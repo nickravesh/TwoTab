@@ -554,6 +554,30 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     // -------------------------------------------------------------------------
     // Undo
     // -------------------------------------------------------------------------
+    it('Shift-click selects only the rows the filter shows', async () => {
+      renderInspector();
+      fireEvent.change(screen.getByLabelText('Filter tabs in this collection'), { target: { value: 'react' } });
+      expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+
+      // The hidden Vue.js tab sits between these two.
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React GitHub Repo/i }), { shiftKey: true });
+      screen.getByText('2 tabs selected');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(storedTabs()).toEqual(['Vue.js Official Guide']));
+    });
+
+    it('narrowing the filter drops hidden tabs from the selection', () => {
+      renderInspector();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select Vue.js Official Guide/i }));
+      screen.getByText('2 tabs selected');
+
+      fireEvent.click(screen.getByText('vuejs.org').closest('button')!);
+      screen.getByText('1 tab selected');
+    });
+
     it('Undo after a single delete puts the tab back, and keeps a link added meanwhile', async () => {
       renderInspector();
       fireEvent.click(screen.getByRole('button', { name: 'Delete React Documentation' }));

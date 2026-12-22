@@ -192,7 +192,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     whatToExpect: 'A dialog listing every tab with its favicon and address, domain filter pills, a search box and the restore options.',
     steps: [
       'Domain pills: click a website to show only its tabs; click again to show all.',
-      'Select: tick tabs (Shift+click selects a range), then Open, Extract, Copy or Delete them.',
+      'Select: tick tabs (Shift+click selects a range of the tabs shown), then Open, Extract, Copy or Delete them.',
       'Extract: moves the selected tabs into a new collection named "<collection> (Extract)".',
       'Reorder: drag a tab by its handle, or focus a row and press Alt+↑ / Alt+↓.',
       'Add Link: type or paste an address in the header to add it to the collection.',
