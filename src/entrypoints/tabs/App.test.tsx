@@ -1357,6 +1357,28 @@ describe('<App /> dashboard', () => {
         { title: 'Next-Gen Framework', url: 'https://wxt.dev' },
       ]);
       expect((screen.getByPlaceholderText(/Paste OneTab text export here/i) as HTMLTextAreaElement).value).toBe('');
+      expect(screen.queryByText(/not imported/)).toBeNull();
+    });
+
+    it('says which lines of a pasted list were left out, and shows them', async () => {
+      render(<App />);
+      await openSettings();
+
+      fireEvent.change(screen.getByPlaceholderText(/Paste OneTab text export here/i), {
+        target: { value: 'file:///Users/me/report.pdf | Report\nbuy milk\nhttps://wxt.dev | WXT' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
+
+      const toast = await screen.findByRole('status');
+      expect(toast.textContent).toContain('Imported 2 tabs in 1 collection');
+      expect(toast.textContent).toContain('1 line was not imported');
+      expect(newGroups()[0].tabs.map((t) => t.url)).toEqual(['file:///Users/me/report.pdf', 'https://wxt.dev']);
+
+      fireEvent.click(within(toast).getByRole('button', { name: 'Show' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Lines not imported' });
+      within(dialog).getByText('buy milk');
+      // The notice stays in Settings after the toast is gone.
+      expect(screen.getByText(/not imported last time/)).toBeTruthy();
     });
 
     it('asks for confirmation before a Replace import and snapshots the library first', async () => {

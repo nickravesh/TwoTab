@@ -158,3 +158,41 @@ describe('review regressions', () => {
     expect(normaliseImportedUrl('192.168.1.10:8080')).toBe('http://192.168.1.10:8080');
   });
 });
+
+describe('addresses other than web pages', () => {
+  it('keeps local files, browser pages and extension pages', () => {
+    for (const url of ['file:///Users/me/report%20final.pdf', 'chrome://extensions/', 'edge://settings', 'brave://history']) {
+      expect(normaliseImportedUrl(url)).toBe(url);
+    }
+  });
+
+  it('never imports addresses that run code or embed content', () => {
+    for (const url of ['javascript:alert(1)', 'javascript://%0aalert(1)', 'data:text/html,x', 'vbscript:x', 'blob:https://a.com/1']) {
+      expect(normaliseImportedUrl(url)).toBeNull();
+    }
+  });
+
+  it('replaces a suspended tab with the page it stands for', () => {
+    expect(
+      normaliseImportedUrl('chrome-extension://klbibkeccnjlkjkiokjodocebajanakg/suspended.html#ttl=Docs&pos=0&uri=https://docs.com/a?b=1&c=2#d')
+    ).toBe('https://docs.com/a?b=1&c=2#d');
+    expect(normaliseImportedUrl('chrome-extension://abc/park.html?title=Docs&url=https%3A%2F%2Fdocs.com%2Fa%3Fb%3D1')).toBe('https://docs.com/a?b=1');
+    // Not a placeholder, or not one that hides a page: kept as it is.
+    expect(normaliseImportedUrl('chrome-extension://abc/options.html')).toBe('chrome-extension://abc/options.html');
+    expect(normaliseImportedUrl('chrome-extension://abc/x.html?url=javascript%3Aalert(1)')).toBe('chrome-extension://abc/x.html?url=javascript%3Aalert(1)');
+  });
+});
+
+describe('skipped entries', () => {
+  it('lists every line of a plain list that holds no address', () => {
+    const res = parseTextImport('# Notes\nhttps://a.com | A\nremember the milk\n\nfile:///x.pdf | X\njavascript:alert(1)');
+    expect(res.groups.flatMap((g) => g.tabs.map((t) => t.url))).toEqual(['https://a.com', 'file:///x.pdf']);
+    expect(res.skipped).toEqual(['# Notes', 'remember the milk', 'javascript:alert(1)']);
+  });
+
+  it('lists CSV rows, bookmarks and Markdown lines without a usable address', () => {
+    expect(parseTextImport('url,title\nhttps://a.com,A\nnot a url,B').skipped).toEqual(['not a url, B']);
+    expect(parseTextImport('<DT><A HREF="https://a.com">A</A>\n<DT><A HREF="javascript:void(0)">Tool</A>').skipped).toEqual(['Tool | javascript:void(0)']);
+    expect(parseTextImport('## Reading\n*Created: today*\n\n- [A](https://a.com)\n- just a note').skipped).toEqual(['- just a note']);
+  });
+});

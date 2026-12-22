@@ -1715,6 +1715,8 @@ export interface TextImportResult {
   success: boolean;
   importedGroupsCount: number;
   importedTabsCount: number;
+  /** Entries that hold no usable address and were left out, as they were written. */
+  skipped: string[];
   format?: TextImportFormat;
 }
 
@@ -1730,7 +1732,7 @@ export async function importOneTabOrPlainText(
   text: string,
   mode: 'merge' | 'replace' = 'merge'
 ): Promise<TextImportResult> {
-  const failure: TextImportResult = { success: false, importedGroupsCount: 0, importedTabsCount: 0 };
+  const failure: TextImportResult = { success: false, importedGroupsCount: 0, importedTabsCount: 0, skipped: [] };
   if (!text || !text.trim()) return failure;
 
   if (text.length > MAX_TEXT_IMPORT_BYTES) {
@@ -1739,8 +1741,8 @@ export async function importOneTabOrPlainText(
   }
 
   try {
-    const { format, groups: parsed } = parseTextImport(text);
-    if (parsed.length === 0) return { ...failure, format };
+    const { format, groups: parsed, skipped } = parseTextImport(text);
+    if (parsed.length === 0) return { ...failure, format, skipped };
 
     const totalTabsCount = parsed.reduce((sum, g) => sum + g.tabs.length, 0);
     const baseTime = Date.now();
@@ -1781,6 +1783,7 @@ export async function importOneTabOrPlainText(
         success: true,
         importedGroupsCount: parsed.length,
         importedTabsCount: totalTabsCount,
+        skipped,
         format,
       };
     });

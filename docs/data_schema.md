@@ -263,13 +263,15 @@ The 10 MB limit applies (`MAX_TEXT_IMPORT_BYTES`). `parseTextImport()` detects t
 
 A line counts as a URL only if it is one of:
 
-- a full `http(s)://`, `chrome://` or `edge://` URL;
+- a full `scheme://` address: web pages, local files (`file://`), browser pages and extension pages. `javascript:`, `vbscript:`, `data:` and `blob:` are refused;
 - a bare domain with an optional path (`https://` is added);
 - a bare IPv4 address with an optional port and path (`http://` is added).
 
-Prose and markup are ignored.
+**Suspended tabs.** Placeholders made by tab-suspender extensions (`chrome-extension://…/suspended.html#…uri=…`, `…?url=…`) are replaced by the page they stand for (`unwrapSuspendedUrl`).
 
-**All five export formats round-trip**, and names and dates are kept wherever the format carries them.
+**Skipped entries.** Everything else (notes, headings in a plain list, bookmarklets, CSV rows with no address) is left out and returned in `TextImportResult.skipped`, in the original wording. Settings says how many lines were left out and lists them.
+
+**All five export formats round-trip**, including local files and browser pages. Names and dates are kept wherever the format carries them.
 
 ---
 

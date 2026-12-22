@@ -21,18 +21,45 @@ export interface ParsedImportGroup {
   tabs: Tab[];
 }
 
-const SCHEME_URL = /^(?:https?|chrome|edge):\/\/\S+$/i;
+// Any "scheme://" address: web pages, local files, browser and extension pages.
+const SCHEME_URL = /^[a-z][a-z0-9+.-]*:\/\/\S+$/i;
+/** Addresses that run code or embed content; never imported as tabs. */
+const UNSAFE_SCHEME = /^(?:javascript|vbscript|data|blob):/i;
 const BARE_DOMAIN_URL = /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i;
 const BARE_IPV4_URL = /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:[/?#]\S*)?$/;
 
 /**
+ * The page behind a tab-suspender placeholder, such as
+ * `chrome-extension://…/suspended.html#ttl=Title&uri=https://…` or
+ * `chrome-extension://…/park.html?url=https%3A%2F%2F…`. Those placeholders only
+ * work in the extension that made them, so the page itself is what to keep.
+ * Any other URL is returned unchanged.
+ */
+export function unwrapSuspendedUrl(url: string): string {
+  if (!/^(?:chrome|moz)-extension:\/\//i.test(url)) return url;
+  // `uri=` holds the raw address and comes last, so it runs to the end.
+  const raw = /[#?&]uri=(.+)$/i.exec(url)?.[1] ?? /[#?&]url=([^&#]+)/i.exec(url)?.[1];
+  if (!raw) return url;
+  let target = raw;
+  if (!/^[a-z]+:\/\//i.test(target)) {
+    try {
+      target = decodeURIComponent(raw);
+    } catch {
+      return url;
+    }
+  }
+  return /^(?:https?|file):\/\/\S+$/i.test(target) ? target : url;
+}
+
+/**
  * Normalises a candidate URL from imported text. Returns null when the value
- * is not URL-like (prose, markup, CSV fragments). Bare domains get https://.
+ * is not URL-like (prose, markup, CSV fragments). Bare domains get https://,
+ * and suspended tabs are replaced by the page they stand for.
  */
 export function normaliseImportedUrl(raw: string): string | null {
   const value = raw.trim();
-  if (!value || /\s/.test(value)) return null;
-  if (SCHEME_URL.test(value)) return value;
+  if (!value || /\s/.test(value) || UNSAFE_SCHEME.test(value)) return null;
+  if (SCHEME_URL.test(value)) return unwrapSuspendedUrl(value);
   if (BARE_DOMAIN_URL.test(value)) return `https://${value}`;
   if (BARE_IPV4_URL.test(value)) return `http://${value}`;
   return null;
@@ -59,7 +86,7 @@ export function detectTextImportFormat(text: string): TextImportFormat {
   }
   // Only real Markdown links make a paste "markdown"; a heading alone does not
   // (plain URL lists often start with a "# Notes" line).
-  if (/^\s*(?:[-*•]\s*)?\[[^\]]*\]\(https?:\/\//m.test(head)) {
+  if (/^\s*(?:[-*•]\s*)?\[[^\]]*\]\([a-z][a-z0-9+.-]*:\/\//im.test(head)) {
     return 'markdown';
   }
   return 'plain';
@@ -72,7 +99,11 @@ export function detectTextImportFormat(text: string): TextImportFormat {
 const TWOTAB_HTML_ROOT = 'TwoTab Collections';
 const TWOTAB_HTML_ARCHIVE = 'Archive';
 
-export function parseHtmlBookmarks(text: string): ParsedImportGroup[] {
+/**
+ * Every parser takes an optional `skipped` list and adds to it each entry it
+ * could not read as a tab, so an import can say exactly what it left out.
+ */
+export function parseHtmlBookmarks(text: string, skipped: string[] = []): ParsedImportGroup[] {
   const tokenRe = /<H3\b[^>]*>([\s\S]*?)<\/H3>|<DL\b[^>]*>|<\/DL>|<A\b([^>]*)>([\s\S]*?)<\/A>/gi;
   // One entry per open <DL>. Each folder occurrence gets its own group, so
   // sibling folders with the same name (e.g. several "Window Group"s) stay
@@ -94,8 +125,12 @@ export function parseHtmlBookmarks(text: string): ParsedImportGroup[] {
     } else if (match[2] !== undefined) {
       const hrefMatch = /HREF\s*=\s*"([^"]*)"/i.exec(match[2]) || /HREF\s*=\s*'([^']*)'/i.exec(match[2]);
       const url = hrefMatch ? normaliseImportedUrl(decodeHtmlEntities(hrefMatch[1])) : null;
-      if (!url) continue;
-      const title = decodeHtmlEntities(match[3].replace(/<[^>]+>/g, '').trim()) || url;
+      const label = decodeHtmlEntities(match[3].replace(/<[^>]+>/g, '').trim());
+      if (!url) {
+        skipped.push([label, hrefMatch ? decodeHtmlEntities(hrefMatch[1]) : ''].filter(Boolean).join(' | '));
+        continue;
+      }
+      const title = label || url;
 
       if (stack.length === 0) stack.push({ name: '', group: null });
       const frame = stack[stack.length - 1];
@@ -163,7 +198,7 @@ export function parseCsvRows(text: string): string[][] {
   return rows.filter((r) => r.some((cell) => cell.trim() !== ''));
 }
 
-export function parseCsvImport(text: string): ParsedImportGroup[] {
+export function parseCsvImport(text: string, skipped: string[] = []): ParsedImportGroup[] {
   const rows = parseCsvRows(text);
   if (rows.length < 2) return [];
 
@@ -181,7 +216,10 @@ export function parseCsvImport(text: string): ParsedImportGroup[] {
 
   for (const row of rows.slice(1)) {
     const url = normaliseImportedUrl(row[urlCol] ?? '');
-    if (!url) continue;
+    if (!url) {
+      skipped.push(row.join(', '));
+      continue;
+    }
     const title = (titleCol >= 0 ? row[titleCol] : '')?.trim() || url;
     const groupName = groupCol >= 0 ? row[groupCol]?.trim() : '';
     const section = sectionCol >= 0 ? row[sectionCol]?.trim().toLowerCase() : '';
@@ -215,7 +253,10 @@ function cleanMarkdownHeading(raw: string): string {
     .trim();
 }
 
-export function parseMarkdownImport(text: string): ParsedImportGroup[] {
+/** Lines TwoTab's own Markdown exports add under a heading. */
+const MD_EXPORT_NOTE = /^\*(?:Exported on|Created:) .*\*$/;
+
+export function parseMarkdownImport(text: string, skipped: string[] = []): ParsedImportGroup[] {
   const groups: ParsedImportGroup[] = [];
   let archivedSection = false;
   let current: ParsedImportGroup | null = null;
@@ -257,6 +298,8 @@ export function parseMarkdownImport(text: string): ParsedImportGroup[] {
     if (line.trim() === '' && current && current.tabs.length > 0 && current.name === undefined) {
       // A blank line ends an anonymous link block (OneTab-style grouping).
       current = null;
+    } else if (line.trim() !== '' && !MD_EXPORT_NOTE.test(line.trim())) {
+      skipped.push(line.trim());
     }
   }
 
@@ -297,30 +340,36 @@ export function parseLooseUrlLine(rawLine: string): Tab | null {
   return { url, title: titlePart.trim() || url };
 }
 
-export function parsePlainTextImport(text: string): ParsedImportGroup[] {
+export function parsePlainTextImport(text: string, skipped: string[] = []): ParsedImportGroup[] {
   const groups: ParsedImportGroup[] = [];
   for (const block of text.split(/\r?\n\s*\r?\n/)) {
     const tabs: Tab[] = [];
     for (const rawLine of block.split(/\r?\n/)) {
       const tab = parseLooseUrlLine(rawLine);
       if (tab) tabs.push(tab);
+      else if (rawLine.trim()) skipped.push(rawLine.trim());
     }
     if (tabs.length > 0) groups.push({ archived: false, tabs });
   }
   return groups;
 }
 
+export interface ParsedTextImport {
+  format: TextImportFormat;
+  groups: ParsedImportGroup[];
+  /** Entries that hold no usable address, in order, as they were written. */
+  skipped: string[];
+}
+
 /** Detects the format and parses it into intermediate groups. */
-export function parseTextImport(text: string): { format: TextImportFormat; groups: ParsedImportGroup[] } {
+export function parseTextImport(text: string): ParsedTextImport {
   const format = detectTextImportFormat(text);
-  switch (format) {
-    case 'html-bookmarks':
-      return { format, groups: parseHtmlBookmarks(text) };
-    case 'csv':
-      return { format, groups: parseCsvImport(text) };
-    case 'markdown':
-      return { format, groups: parseMarkdownImport(text) };
-    default:
-      return { format, groups: parsePlainTextImport(text) };
-  }
+  const skipped: string[] = [];
+  const parse = {
+    'html-bookmarks': parseHtmlBookmarks,
+    csv: parseCsvImport,
+    markdown: parseMarkdownImport,
+    plain: parsePlainTextImport,
+  }[format];
+  return { format, groups: parse(text, skipped), skipped };
 }

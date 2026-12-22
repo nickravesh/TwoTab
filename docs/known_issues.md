@@ -91,7 +91,7 @@ Commits on `fix/audit-remediation`:
 | Duplicates "Clean All" removed same-title matches (different URLs), ignored filters, and collapsed Gmail threads | Clean acts on the shown clusters and excludes same-title matches unless that filter is chosen. Routing fragments are kept |
 | Shallow backup ring (5 snapshots, churned by forced snapshots); `_emergencyBackup` could not be restored | 10 snapshots, never a duplicate of the latest. Clear All writes a normal restorable snapshot. Restores snapshot the current state first |
 | Intelligent Grouping Apply overwrote changes made meanwhile; the preview closed on failure | Apply refuses when the scanned groups changed and offers a re-scan. The preview stays open on failure. Undo is offered after applying |
-| Re-importing TwoTab's own HTML or CSV export produced junk tabs | A new `importParsers.ts` reads Netscape HTML, CSV, Markdown and OneTab text. All five export formats now round-trip |
+| Re-importing TwoTab's own HTML or CSV export produced junk tabs | A new `importParsers.ts` reads Netscape HTML, CSV, Markdown and OneTab text. All five export formats now round-trip (local files and browser pages were still dropped until finding R2 of the [UI/UX analysis](uiux_analysis.md)) |
 | Stale indices in tool single-deletes could remove a different tab | `removeTabsByRef()` verifies every tab by URL before removing it |
 
 ### 🟠 Behaviour and labels

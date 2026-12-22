@@ -52,6 +52,7 @@ import {
 } from '@/lib/storage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -370,6 +371,11 @@ function HighlightedText({ text, query }: { text: string; query?: string }) {
   if (parts.length === 0) return <>{text}</>;
   if (from < text.length) parts.push(text.slice(from));
   return <>{parts}</>;
+}
+
+/** "1 line was" / "3 lines were", for what a text import left out. */
+function skippedLinesLabel(count: number): string {
+  return `${count} ${count === 1 ? 'line was' : 'lines were'}`;
 }
 
 /** "3 tabs", or "1 of 3 tabs" while a search shows only some of them. */
@@ -2302,6 +2308,9 @@ function AppContent() {
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [importText, setImportText] = useState<string>('');
   const [isImportingText, setIsImportingText] = useState<boolean>(false);
+  /** Lines the last text import left out, kept so the user can check and copy them. */
+  const [skippedImport, setSkippedImport] = useState<string[]>([]);
+  const [skippedImportOpen, setSkippedImportOpen] = useState(false);
 
   const buildExport = async (format: 'json' | 'markdown' | 'onetab' | 'html' | 'csv'): Promise<string> => {
     switch (format) {
@@ -2399,7 +2408,16 @@ function AppContent() {
       const groupsLabel = `${res.importedGroupsCount} ${res.importedGroupsCount === 1 ? 'collection' : 'collections'}`;
       const tabsLabel = `${res.importedTabsCount} ${res.importedTabsCount === 1 ? 'tab' : 'tabs'}`;
       const fmt = res.format ? ` from ${IMPORT_FORMAT_LABELS[res.format] ?? 'text'}` : '';
-      showMessage(`Imported ${tabsLabel} in ${groupsLabel}${fmt} (${verb})!`);
+      const summary = `Imported ${tabsLabel} in ${groupsLabel}${fmt} (${verb})`;
+      setSkippedImport(res.skipped);
+      if (res.skipped.length > 0) {
+        showMessage(`${summary}. ${skippedLinesLabel(res.skipped.length)} not imported.`, 'success', {
+          label: 'Show',
+          onClick: () => setSkippedImportOpen(true),
+        });
+      } else {
+        showMessage(`${summary}!`);
+      }
       loadData();
       return true;
     }
@@ -2822,6 +2840,42 @@ function AppContent() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Lines the last text import left out */}
+      <Dialog open={skippedImportOpen} onOpenChange={setSkippedImportOpen}>
+        <DialogContent className="border-border bg-card shadow-apple-popover max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-foreground text-base font-semibold">Lines not imported</DialogTitle>
+            <DialogDescription className="text-muted-foreground text-sm leading-relaxed">
+              {skippedLinesLabel(skippedImport.length)} left out because no web address was found. Check them before you delete the original list.
+            </DialogDescription>
+          </DialogHeader>
+          <ul
+            tabIndex={0}
+            aria-label="Lines not imported"
+            className="max-h-64 overflow-y-auto custom-scrollbar rounded-lg border border-border bg-muted/30 p-2 space-y-1 text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {skippedImport.slice(0, 500).map((line, i) => (
+              <li key={i} dir="auto" className="break-all">{line}</li>
+            ))}
+            {skippedImport.length > 500 && <li className="text-muted-foreground">…and {skippedImport.length - 500} more. Copy the list to see all of them.</li>}
+          </ul>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              className="btn-spring text-xs"
+              onClick={async () => {
+                const ok = await copyToClipboardSafe(skippedImport.join('\n'));
+                showMessage(ok ? 'Copied the lines' : 'Could not copy the lines', ok ? 'success' : 'error');
+                if (ok) setSkippedImportOpen(false);
+              }}
+            >
+              <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy Lines
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Clear Recently Closed Confirmation */}
       <AlertDialog open={clearHistoryConfirm} onOpenChange={setClearHistoryConfirm}>
@@ -4583,6 +4637,19 @@ function AppContent() {
                         </Button>
                       </div>
                     </div>
+                    {skippedImport.length > 0 && (
+                      <p className="text-xs text-foreground flex items-center gap-1.5">
+                        <Info className="w-3.5 h-3.5 text-warning shrink-0" aria-hidden="true" />
+                        {skippedLinesLabel(skippedImport.length)} not imported last time.
+                        <button
+                          type="button"
+                          onClick={() => setSkippedImportOpen(true)}
+                          className="font-semibold text-primary hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          Show
+                        </button>
+                      </p>
+                    )}
                   </div>
 
                   {/* Automated Rolling Backups & Snapshot Timeline */}

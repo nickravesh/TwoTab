@@ -242,7 +242,7 @@ Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, 
    - **Dormant Tab Restoration**
 3. **Multi-Format Data Hub & Backup**
    - **Export:** JSON, Markdown, OneTab TXT, HTML Bookmarks or CSV. Download a file, or copy to the clipboard.
-   - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library. **Replace All** asks for confirmation and takes a snapshot first.
+   - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library. **Replace All** asks for confirmation and takes a snapshot first. If a list holds lines with no address, the result says how many were not imported, and **Show** lists them. Suspended tabs are imported as the page they stand for.
    - **Automated Rolling Backups:** a snapshot every 6 hours and before every bulk change; the 10 most recent are kept. **Backup Now**; **Restore** asks for confirmation.
 4. **On-device AI**
    - **AI model** status, with **Remove Model**.

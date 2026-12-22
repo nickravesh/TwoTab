@@ -780,6 +780,7 @@ export const FAQ_ITEMS: FaqItem[] = [
       'In TwoTab, open Settings → Multi-Format Data Hub & Backup.',
       'Keep "Merge (Safe)" selected so your current collections are kept.',
       'Paste the text into the import box and click "Parse & Import".',
+      'If the message says some lines were not imported, click "Show" and check them before you delete anything in OneTab.',
     ],
     keywords: ['onetab', 'migration', 'import', 'transfer', 'copy paste', 'data hub'],
   },

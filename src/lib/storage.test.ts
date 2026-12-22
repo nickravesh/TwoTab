@@ -1793,7 +1793,7 @@ describe('Storage round trips, limits and failure paths', () => {
       mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
 
       const res = await importOneTabOrPlainText('https://x.com | X\nhttps://y.com | Y', mode);
-      expect(res).toEqual({ success: false, importedGroupsCount: 0, importedTabsCount: 0 });
+      expect(res).toEqual({ success: false, importedGroupsCount: 0, importedTabsCount: 0, skipped: [] });
       expect(mock.local.tabGroups).toEqual(library().tabGroups);
       expect(mock.local.archivedGroups).toEqual(library().archivedGroups);
     });
@@ -1818,7 +1818,7 @@ describe('Storage round trips, limits and failure paths', () => {
     it('rejects empty or whitespace-only text input without writing', async () => {
       seed(library());
       for (const text of ['', '   \n\t ']) {
-        expect(await importOneTabOrPlainText(text, 'replace')).toEqual({ success: false, importedGroupsCount: 0, importedTabsCount: 0 });
+        expect(await importOneTabOrPlainText(text, 'replace')).toEqual({ success: false, importedGroupsCount: 0, importedTabsCount: 0, skipped: [] });
       }
       expect(mock.local.writeCount).toBe(0);
     });
@@ -1997,5 +1997,28 @@ describe('removeTabWithUndo / restoreRemovedTab', () => {
     seed({ tabGroups: [g(1, [tab(1)])], archivedGroups: [] });
     expect(await removeTabWithUndo(1, 'https://example.com/missing')).toBeNull();
     expect(await removeTabWithUndo(99, tab(1).url)).toBeNull();
+  });
+});
+
+describe('text exports read back in', () => {
+  const tabs = [
+    { title: 'Web page', url: 'https://page.example/a?b=1#c' },
+    { title: 'Local file', url: 'file:///Users/me/report%20final.pdf' },
+    { title: 'Browser page', url: 'chrome://extensions/' },
+  ];
+
+  it.each([
+    ['OneTab text', exportAsPlainText],
+    ['Markdown', exportAsMarkdown],
+    ['HTML', exportAsHtmlBookmarks],
+    ['CSV', exportAsCsv],
+  ])('%s keeps local files and browser pages', async (_name, buildExport) => {
+    const chromeMock = installChromeMock({ local: { tabGroups: [{ id: 1, date: '2026-08-18T10:00:00.000Z', name: 'Mixed', tabs }] } });
+    const text = await buildExport();
+    chromeMock.local.seed({ tabGroups: [] });
+
+    const res = await importOneTabOrPlainText(text, 'merge');
+    expect(res.skipped).toEqual([]);
+    expect(chromeMock.local.tabGroups.map((g) => g.tabs)).toEqual([tabs]);
   });
 });
