@@ -465,6 +465,8 @@ function PopupContent() {
                   size="icon"
                   group="splitRight"
                   disabled={isSaving}
+                  title="More save options"
+                  aria-label="More save options"
                   className="btn-spring h-9 w-7 bg-gradient-to-b from-primary via-primary to-primary/95 text-primary-foreground border-l border-primary-foreground/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.25)] hover:opacity-95"
                 >
                   <ChevronDown className="w-3.5 h-3.5" />
@@ -556,9 +558,9 @@ function PopupContent() {
                 {/* Stash Header */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span dir="auto" className="font-semibold text-xs text-foreground truncate" title={collectionName(group)}>
+                    <h3 dir="auto" className="font-semibold text-xs text-foreground truncate" title={collectionName(group)}>
                       {collectionName(group)}
-                    </span>
+                    </h3>
                     <span className="text-2xs text-muted-foreground shrink-0">
                       • {getRelativeTime(group.date)}
                     </span>
@@ -612,6 +614,7 @@ function PopupContent() {
                     variant="ghost"
                     size="sm"
                     onClick={() => setDeleteConfirm({ id: group.id, title: collectionName(group) })}
+                    aria-label={`Delete ${collectionName(group)}`}
                     className="btn-spring h-6 px-2 text-2xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors"
                   >
                     <Trash2 className="w-3 h-3 mr-1" /> Delete
@@ -620,6 +623,7 @@ function PopupContent() {
                     variant="secondary"
                     size="sm"
                     onClick={() => handleRestoreGroup(group)}
+                    aria-label={`Restore ${collectionName(group)}, ${group.tabs.length} ${group.tabs.length === 1 ? 'tab' : 'tabs'}`}
                     disabled={restoringId !== null}
                     aria-busy={restoringId === group.id}
                     className="btn-spring h-6 px-2.5 text-2xs font-semibold bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 rounded-md shadow-2xs flex items-center gap-1 transition-colors"

@@ -683,14 +683,16 @@ function ListCardItem({
                 handleInspectGroup && handleInspectGroup(group, e.currentTarget.closest('[data-group-id]'));
               }}
             >
-              <MarqueeText
-                text={collectionName(group)}
-                highlight={searchHighlight}
-                delayMs={1000}
-                isParentHovered={isCardHovered}
-                speedPxPerSec={40}
-                className="font-semibold text-sm text-foreground group-hover/title:text-primary transition-colors flex-1"
-              />
+              <h3 className="flex-1 min-w-0">
+                <MarqueeText
+                  text={collectionName(group)}
+                  highlight={searchHighlight}
+                  delayMs={1000}
+                  isParentHovered={isCardHovered}
+                  speedPxPerSec={40}
+                  className="font-semibold text-sm text-foreground group-hover/title:text-primary transition-colors"
+                />
+              </h3>
               <button
                 type="button"
                 onClick={(e) => {
@@ -716,6 +718,7 @@ function ListCardItem({
             className="btn-spring h-7 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md" 
             onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: collectionName(group) })}
             title="Delete collection"
+            aria-label={`Delete ${collectionName(group)}`}
           >
             <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
           </Button>
@@ -725,6 +728,7 @@ function ListCardItem({
             className="btn-spring h-7 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted rounded-md" 
             onClick={() => handleCopyGroupUrls(group)}
             title="Copy URLs"
+            aria-label={`Copy the URLs of ${collectionName(group)}`}
           >
             <Copy className="h-3.5 w-3.5 mr-1" /> Copy
           </Button>
@@ -735,6 +739,7 @@ function ListCardItem({
               className="btn-spring h-7 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted rounded-md" 
               onClick={() => handleArchiveGroup(group.id)}
               title="Archive"
+              aria-label={`Archive ${collectionName(group)}`}
             >
               <Archive className="h-3.5 w-3.5 mr-1" /> Archive
             </Button>
@@ -745,6 +750,7 @@ function ListCardItem({
               className="btn-spring h-7 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted rounded-md" 
               onClick={() => handleUnarchiveGroup(group.id)}
               title="Unarchive: move back to the dashboard"
+              aria-label={`Unarchive ${collectionName(group)}`}
             >
               <ArchiveRestore className="h-3.5 w-3.5 mr-1" /> Unarchive
             </Button>
@@ -759,6 +765,7 @@ function ListCardItem({
                 handleInspectGroup(group, e.currentTarget.closest('[data-group-id]'));
               }}
               title="Open collection"
+              aria-label={`Open ${collectionName(group)}`}
             >
               <Maximize2 className="h-3.5 w-3.5 mr-1" /> Expand
             </Button>
@@ -767,6 +774,7 @@ function ListCardItem({
             variant="secondary" 
             size="sm" 
             className="btn-spring h-7 px-3 text-xs font-medium bg-primary/15 hover:bg-primary/25 text-primary border border-primary/20 rounded-lg shadow-xs flex items-center gap-1.5" 
+            aria-label={`${restoreLabel(group.tabs.length, fullTabCount(group.id), 'Restore Collection')}: ${collectionName(group)}, ${countLabel(fullTabCount(group.id), 'tab')}`}
             onClick={() => handleRestoreGroup(group)}
           >
             <RotateCcw className="h-3 w-3 text-primary" /> {restoreLabel(group.tabs.length, fullTabCount(group.id), 'Restore Collection')}
@@ -892,14 +900,16 @@ function GridCardItem({
                   style={{ backgroundColor: TAB_GROUP_COLOR_HSL[group.color] }} 
                 />
               )}
-              <MarqueeText
-                text={collectionName(group)}
-                highlight={searchHighlight}
-                delayMs={1000}
-                isParentHovered={isCardHovered}
-                speedPxPerSec={40}
-                className="font-semibold text-sm text-foreground group-hover/title:text-primary transition-colors flex-1"
-              />
+              <h3 className="flex-1 min-w-0">
+                <MarqueeText
+                  text={collectionName(group)}
+                  highlight={searchHighlight}
+                  delayMs={1000}
+                  isParentHovered={isCardHovered}
+                  speedPxPerSec={40}
+                  className="font-semibold text-sm text-foreground group-hover/title:text-primary transition-colors"
+                />
+              </h3>
               <button
                 type="button"
                 onClick={(e) => {
@@ -936,6 +946,7 @@ function GridCardItem({
             className="btn-spring h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors" 
             onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: collectionName(group) })}
             title="Delete collection"
+            aria-label={`Delete ${collectionName(group)}`}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
@@ -945,6 +956,7 @@ function GridCardItem({
             className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors" 
             onClick={() => handleCopyGroupUrls(group)}
             title="Copy all URLs in this collection"
+            aria-label={`Copy the URLs of ${collectionName(group)}`}
           >
             <Copy className="h-3.5 w-3.5" />
           </Button>
@@ -955,6 +967,7 @@ function GridCardItem({
               className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors" 
               onClick={() => handleArchiveGroup(group.id)}
               title="Archive collection"
+              aria-label={`Archive ${collectionName(group)}`}
             >
               <Archive className="h-3.5 w-3.5" />
             </Button>
@@ -965,7 +978,7 @@ function GridCardItem({
               className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors" 
               onClick={() => handleUnarchiveGroup(group.id)}
               title="Unarchive: move back to the dashboard"
-              aria-label="Unarchive collection"
+              aria-label={`Unarchive ${collectionName(group)}`}
             >
               <ArchiveRestore className="h-3.5 w-3.5" />
             </Button>
@@ -982,6 +995,7 @@ function GridCardItem({
                 handleInspectGroup(group, e.currentTarget.closest('[data-group-id]'));
               }}
               title="Open collection"
+              aria-label={`Open ${collectionName(group)}`}
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </Button>
@@ -990,6 +1004,7 @@ function GridCardItem({
             variant="secondary" 
             size="sm" 
             className="btn-spring h-7 px-3 text-xs font-medium bg-primary/15 hover:bg-primary/25 text-primary border border-primary/20 rounded-lg shadow-xs flex items-center gap-1.5" 
+            aria-label={`${restoreLabel(group.tabs.length, fullTabCount(group.id))}: ${collectionName(group)}, ${countLabel(fullTabCount(group.id), 'tab')}`}
             onClick={() => handleRestoreGroup(group)}
           >
             <RotateCcw className="h-3 w-3 text-primary" /> {restoreLabel(group.tabs.length, fullTabCount(group.id))}
@@ -2991,6 +3006,7 @@ function AppContent() {
                     onClick={() => setActiveTab(item.id)}
                     title={item.label}
                     aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
                     className={`btn-spring ${
                       isSidebarCollapsed
                         ? 'w-10 h-10 mx-auto justify-center'
@@ -3024,6 +3040,7 @@ function AppContent() {
                     onClick={() => setActiveTab(item.id)}
                     title={item.label}
                     aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
                     className={`btn-spring ${
                       isSidebarCollapsed
                         ? 'w-10 h-10 mx-auto justify-center'
@@ -3516,6 +3533,8 @@ function AppContent() {
                     size="icon" 
                     group="splitRight" 
                     disabled={isSaving}
+                    title="More save options"
+                    aria-label="More save options"
                     className="btn-spring h-9 w-7 bg-gradient-to-b from-primary via-primary to-primary/95 text-primary-foreground rounded-r-lg border-l border-primary-foreground/20 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28)] hover:opacity-95 transition-all"
                   >
                     <ChevronDown className="h-3.5 w-3.5" />
@@ -3860,7 +3879,7 @@ function AppContent() {
                               </p>
                             </div>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div role="group" aria-label="Card density" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {[
                               { id: 'comfortable' as const, name: 'Comfortable', desc: 'Spacious 220px decks (Default)', icon: LayoutGrid },
                               { id: 'compact' as const, name: 'Compact Grid', desc: 'Condensed 165px cards (2x more)', icon: Maximize2 },
@@ -3872,7 +3891,8 @@ function AppContent() {
                                 <button
                                   key={item.id}
                                   type="button"
-                                  onClick={() => handleUpdatePreference('cardDensity', item.id)}
+                                  aria-pressed={isSelected}
+                            onClick={() => handleUpdatePreference('cardDensity', item.id)}
                                   className={`btn-spring flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
                                     isSelected
                                       ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-xs font-semibold text-foreground'
@@ -3908,7 +3928,7 @@ function AppContent() {
                               </p>
                             </div>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div role="group" aria-label="Ambient glow" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {[
                               { id: 'subtle' as const, name: 'Subtle Aura', desc: 'Soft & balanced (Default)' },
                               { id: 'vibrant' as const, name: 'Vibrant Glow', desc: 'High luminosity accent halos' },
@@ -3919,7 +3939,8 @@ function AppContent() {
                                 <button
                                   key={item.id}
                                   type="button"
-                                  onClick={() => handleUpdatePreference('ambientGlow', item.id)}
+                                  aria-pressed={isSelected}
+                            onClick={() => handleUpdatePreference('ambientGlow', item.id)}
                                   className={`btn-spring flex items-center justify-between p-2.5 rounded-xl border text-left transition-all ${
                                     isSelected
                                       ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-xs font-semibold text-foreground'
@@ -3952,7 +3973,7 @@ function AppContent() {
                               </p>
                             </div>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div role="group" aria-label="Favicon style" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {[
                               { id: 'color' as const, name: 'Full Color', desc: 'Original brand logos (Default)' },
                               { id: 'monochrome' as const, name: 'Monochrome', desc: 'Theme tinted harmony' },
@@ -3963,7 +3984,8 @@ function AppContent() {
                                 <button
                                   key={item.id}
                                   type="button"
-                                  onClick={() => handleUpdatePreference('faviconStyle', item.id)}
+                                  aria-pressed={isSelected}
+                            onClick={() => handleUpdatePreference('faviconStyle', item.id)}
                                   className={`btn-spring flex items-center justify-between p-2.5 rounded-xl border text-left transition-all ${
                                     isSelected
                                       ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-xs font-semibold text-foreground'
@@ -3996,7 +4018,7 @@ function AppContent() {
                               </p>
                             </div>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div role="group" aria-label="UI scale" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {[
                               { id: 'compact' as const, name: 'Compact (90%)', desc: '13px high density' },
                               { id: 'standard' as const, name: 'Standard (100%)', desc: '14px balanced (Default)' },
@@ -4007,7 +4029,8 @@ function AppContent() {
                                 <button
                                   key={item.id}
                                   type="button"
-                                  onClick={() => handleUpdatePreference('uiScale', item.id)}
+                                  aria-pressed={isSelected}
+                            onClick={() => handleUpdatePreference('uiScale', item.id)}
                                   className={`btn-spring flex items-center justify-between p-2.5 rounded-xl border text-left transition-all ${
                                     isSelected
                                       ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-xs font-semibold text-foreground'
@@ -4207,10 +4230,11 @@ function AppContent() {
                         Choose where collections open when you restore them.
                       </p>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div role="group" aria-label="Restore destination" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <button
                         type="button"
-                        onClick={() => handleUpdatePreference('restoreDestination', 'new_window')}
+                        aria-pressed={userPreferences.restoreDestination === 'new_window'}
+                            onClick={() => handleUpdatePreference('restoreDestination', 'new_window')}
                         className={`btn-spring flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all ${
                           userPreferences.restoreDestination === 'new_window'
                             ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-sm font-semibold text-foreground'
@@ -4233,7 +4257,8 @@ function AppContent() {
 
                       <button
                         type="button"
-                        onClick={() => handleUpdatePreference('restoreDestination', 'current_window')}
+                        aria-pressed={userPreferences.restoreDestination === 'current_window'}
+                            onClick={() => handleUpdatePreference('restoreDestination', 'current_window')}
                         className={`btn-spring flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all ${
                           userPreferences.restoreDestination === 'current_window'
                             ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-sm font-semibold text-foreground'
@@ -4267,10 +4292,11 @@ function AppContent() {
                         Decide whether collections stay in TwoTab after you restore them.
                       </p>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div role="group" aria-label="After restoring" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <button
                         type="button"
-                        onClick={() => handleUpdatePreference('restoreBehavior', 'keep')}
+                        aria-pressed={userPreferences.restoreBehavior === 'keep'}
+                            onClick={() => handleUpdatePreference('restoreBehavior', 'keep')}
                         className={`btn-spring flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all ${
                           userPreferences.restoreBehavior === 'keep'
                             ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-sm font-semibold text-foreground'
@@ -4293,7 +4319,8 @@ function AppContent() {
 
                       <button
                         type="button"
-                        onClick={() => handleUpdatePreference('restoreBehavior', 'remove')}
+                        aria-pressed={userPreferences.restoreBehavior === 'remove'}
+                            onClick={() => handleUpdatePreference('restoreBehavior', 'remove')}
                         className={`btn-spring flex items-start gap-3 p-3.5 rounded-xl border text-left transition-all ${
                           userPreferences.restoreBehavior === 'remove'
                             ? 'border-primary bg-primary/10 ring-2 ring-primary/30 shadow-sm font-semibold text-foreground'
@@ -4332,13 +4359,14 @@ function AppContent() {
                         {userPreferences.recentlyClosedLimit || 50} Tabs
                       </Badge>
                     </div>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    <div role="group" aria-label="Recently Closed limit" className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                       {[10, 25, 50, 100, 250, 500].map((limit) => {
                         const isSelected = (userPreferences.recentlyClosedLimit || 50) === limit;
                         return (
                           <button
                             key={limit}
                             type="button"
+                            aria-pressed={isSelected}
                             onClick={() => handleClosedLimit(limit)}
                             className={`btn-spring py-2 px-3 rounded-xl border text-center transition-all ${
                               isSelected
@@ -4444,7 +4472,7 @@ function AppContent() {
                     </div>
 
                     {/* Format Selector Pills */}
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    <div role="group" aria-label="Export format" className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                       {[
                         { id: 'json', label: 'JSON Backup', icon: Database, desc: 'Full backup to import later' },
                         { id: 'markdown', label: 'Markdown (.md)', icon: FileText, desc: 'Obsidian / Notion' },
@@ -4458,6 +4486,7 @@ function AppContent() {
                           <button
                             key={fmt.id}
                             type="button"
+                            aria-pressed={isSelected}
                             onClick={() => setExportFormat(fmt.id as any)}
                             className={`btn-spring p-2.5 rounded-xl border text-left transition-all flex flex-col justify-between gap-1.5 ${
                               isSelected
@@ -4506,10 +4535,11 @@ function AppContent() {
                       </div>
                       
                       {/* Merge vs Replace Mode Toggle */}
-                      <div className="flex items-center gap-1 bg-card p-1 rounded-lg border border-border text-xs">
+                      <div role="group" aria-label="Import mode" className="flex items-center gap-1 bg-card p-1 rounded-lg border border-border text-xs">
                         <button
                           type="button"
-                          onClick={() => setImportMode('merge')}
+                          aria-pressed={importMode === 'merge'}
+                            onClick={() => setImportMode('merge')}
                           className={`btn-spring px-2.5 py-1 rounded-md transition-all font-medium ${
                             importMode === 'merge'
                               ? 'bg-primary text-primary-foreground font-bold shadow-xs'
@@ -4520,7 +4550,8 @@ function AppContent() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setImportMode('replace')}
+                          aria-pressed={importMode === 'replace'}
+                            onClick={() => setImportMode('replace')}
                           className={`btn-spring px-2.5 py-1 rounded-md transition-all font-medium ${
                             importMode === 'replace'
                               ? 'bg-destructive text-destructive-foreground font-bold shadow-xs'

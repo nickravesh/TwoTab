@@ -37,10 +37,16 @@ export const MeaningSearchStatus: React.FC<MeaningSearchStatusProps> = ({ state,
             } analysed. Word search works meanwhile.`
           : `Search by meaning is unavailable: ${state.message}`;
 
+  // The count changes many times a second. Screen readers hear each stage and
+  // every tenth, not every tab.
+  const fraction = state.kind === 'indexing' ? state.done / Math.max(1, state.total) : state.kind === 'downloading' ? (state.percent ?? 0) / 100 : null;
+  const spoken =
+    fraction === null
+      ? text
+      : `${state.kind === 'downloading' ? 'Downloading the AI model' : 'Preparing search by meaning'}: ${Math.floor(fraction * 10) * 10}%`;
+
   return (
     <div
-      role="status"
-      aria-live="polite"
       className={`mx-8 mt-4 -mb-4 shrink-0 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${
         busy ? 'border-border bg-muted/40 text-muted-foreground' : 'border-destructive/30 bg-destructive/5 text-foreground'
       }`}
@@ -51,7 +57,8 @@ export const MeaningSearchStatus: React.FC<MeaningSearchStatusProps> = ({ state,
         ) : (
           <AlertCircle className="w-3.5 h-3.5 shrink-0 text-destructive" aria-hidden="true" />
         )}
-        <span className="truncate">{text}</span>
+        <span className="truncate" aria-hidden="true">{text}</span>
+        <span role="status" className="sr-only">{spoken}</span>
       </span>
       <Button variant="ghost" size="sm" onClick={busy ? onCancel : onRetry} className="h-7 px-2 text-xs shrink-0">
         {busy ? 'Cancel' : 'Try again'}

@@ -513,7 +513,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(nav('Archive'));
       await groupCard('Old Archived Project');
-      const unarchive = within(await groupCard('Alpha Research Group')).getByRole('button', { name: 'Unarchive collection' });
+      const unarchive = within(await groupCard('Alpha Research Group')).getByRole('button', { name: /^Unarchive/ });
       // Its icon differs from Restore's, so the two cannot be confused.
       expect(unarchive.querySelector('svg')?.getAttribute('class')).toContain('lucide-archive-restore');
       fireEvent.click(unarchive);
@@ -613,6 +613,24 @@ describe('<App /> dashboard', () => {
       await groupCard('Beta Secondary Group');
     });
 
+    it('says which collection each card control acts on, and marks names as headings', async () => {
+      render(<App />);
+      const alpha = await groupCard('Alpha Research Group');
+      within(alpha).getByRole('heading', { level: 3, name: 'Alpha Research Group' });
+      for (const name of [
+        'Delete Alpha Research Group',
+        'Copy the URLs of Alpha Research Group',
+        'Archive Alpha Research Group',
+        'Open Alpha Research Group',
+        'Restore: Alpha Research Group, 2 tabs',
+      ]) {
+        within(alpha).getByRole('button', { name });
+      }
+      screen.getByRole('button', { name: 'More save options' });
+      expect(nav('Dashboard').getAttribute('aria-current')).toBe('page');
+      expect(nav('Archive').getAttribute('aria-current')).toBeNull();
+    });
+
     it('shows the tab controls to keyboard users, with names that say what they act on', async () => {
       render(<App />);
       const alpha = await groupCard('Alpha Research Group');
@@ -659,7 +677,7 @@ describe('<App /> dashboard', () => {
     it('restores a card into a new window and keeps the group by default', async () => {
       render(<App />);
 
-      fireEvent.click(within(await groupCard('Alpha Research Group')).getByRole('button', { name: 'Restore' }));
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByRole('button', { name: /^Restore/ }));
 
       await screen.findByText('Restored 2 tabs');
       expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: ALPHA.tabs.map((t) => t.url), focused: true });
@@ -671,7 +689,7 @@ describe('<App /> dashboard', () => {
       setupChrome({ prefs: { restoreBehavior: 'remove' } });
       render(<App />);
 
-      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: 'Restore' }));
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: /^Restore/ }));
 
       await screen.findByText('Restored 1 tab & removed the collection');
       expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: [BETA.tabs[0].url], focused: true });
@@ -685,7 +703,7 @@ describe('<App /> dashboard', () => {
       mock.chrome.windows.create = vi.fn(() => Promise.reject(new Error('Window limit reached')));
       render(<App />);
 
-      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: 'Restore' }));
+      fireEvent.click(within(await groupCard('Beta Secondary Group')).getByRole('button', { name: /^Restore/ }));
 
       expect((await screen.findByRole('alert')).textContent).toContain('Failed to restore collection');
       expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
@@ -728,7 +746,7 @@ describe('<App /> dashboard', () => {
       fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'Google' } });
       await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
       // The card shows one of its two tabs, but restores both.
-      within(alpha).getByRole('button', { name: 'Restore all 2' });
+      within(alpha).getByRole('button', { name: /^Restore all 2:/ });
 
       fireEvent.click(screen.getByRole('button', { name: 'Restore 1 Shown' }));
       const dialog = await screen.findByRole('alertdialog');
@@ -761,7 +779,7 @@ describe('<App /> dashboard', () => {
       const huge = { ...ALPHA, tabs: Array.from({ length: 150 }, (_, i) => ({ title: `T${i}`, url: `https://site.com/${i}` })) };
       setupChrome({ tabGroups: [huge] });
       render(<App />);
-      fireEvent.click(within(await groupCard('Alpha Research Group')).getByRole('button', { name: 'Restore' }));
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByRole('button', { name: /^Restore/ }));
 
       const dialog = await screen.findByRole('alertdialog');
       expect(dialog.textContent).toContain('Open 150 tabs?');
@@ -1139,6 +1157,16 @@ describe('<App /> dashboard', () => {
       await screen.findByText('The older entries are back');
       expect(mock.local.data.recentlyClosed).toEqual(items);
       expect(mock.local.data[PREFERENCES_STORAGE_KEY].recentlyClosedLimit).toBe(50);
+    });
+
+    it('exposes which choice is selected in every group of choices', async () => {
+      render(<App />);
+      await openSettings();
+      for (const name of ['Restore destination', 'After restoring', 'Recently Closed limit', 'Export format', 'Import mode']) {
+        const buttons = within(screen.getByRole('group', { name })).getAllByRole('button');
+        expect([name, buttons.filter((b) => b.getAttribute('aria-pressed') === 'true').length]).toEqual([name, 1]);
+        expect(buttons.every((b) => b.hasAttribute('aria-pressed'))).toBe(true);
+      }
     });
 
     it('groups the AI settings in one On-device AI section', async () => {
