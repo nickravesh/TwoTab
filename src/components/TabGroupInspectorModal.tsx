@@ -1122,10 +1122,10 @@ export function TabGroupInspectorModal({
         </div>
 
         {/* Floating notices: stacked so the batch bar and copy feedback never overlap */}
-        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 flex flex-col-reverse items-center gap-2 pointer-events-none">
+        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 w-max max-w-full z-30 flex flex-col-reverse items-center gap-2 pointer-events-none">
           {selectedIndices.size > 0 && (
             <div className="pointer-events-auto px-3 py-1.5 rounded-full bg-card/95 backdrop-blur-xl border border-primary/40 shadow-2xl flex items-center gap-2 animate-in fade-in-50 zoom-in-95" role="toolbar" aria-label="Selected tabs actions">
-              <span className="text-xs font-semibold text-primary px-1" aria-live="polite">
+              <span className="text-xs font-semibold text-primary px-1 whitespace-nowrap" aria-live="polite">
                 {selectedIndices.size} {selectedIndices.size === 1 ? 'tab' : 'tabs'} selected
               </span>
               <div className="h-4 w-px bg-border" />
