@@ -458,6 +458,11 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
         />
       );
 
+    it('lets each title set its own direction, so right-to-left ones are cut at their end', () => {
+      renderInspector();
+      expect(screen.getByText('React Documentation').closest('[dir="auto"]')).not.toBeNull();
+    });
+
     it('is an accessible modal dialog labelled by the group name', () => {
       renderInspector();
       const dialog = screen.getByRole('dialog');

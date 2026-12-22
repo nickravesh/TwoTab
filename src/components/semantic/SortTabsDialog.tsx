@@ -136,7 +136,7 @@ export const SortTabsDialog: React.FC<SortTabsDialogProps> = ({ open, onOpenChan
                           className="w-4 h-4 rounded border-border accent-primary cursor-pointer shrink-0"
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block font-medium text-foreground truncate">{m.tab.title || m.tab.url}</span>
+                          <span dir="auto" className="block font-medium text-foreground truncate">{m.tab.title || m.tab.url}</span>
                           <span className="block text-[11px] text-muted-foreground truncate">
                             {formatDisplayUrl(m.tab.url)} · from {nameOf.get(m.fromGroupId) ?? 'a saved window'}
                           </span>
@@ -164,7 +164,7 @@ export const SortTabsDialog: React.FC<SortTabsDialogProps> = ({ open, onOpenChan
               {showStaying && (
                 <ul id="sort-staying-list" className="space-y-1 pl-4">
                   {staying.map((s) => (
-                    <li key={keyOf(s)} className="text-xs text-muted-foreground truncate">
+                    <li dir="auto" key={keyOf(s)} className="text-xs text-muted-foreground truncate">
                       {s.tab.title || s.tab.url}
                     </li>
                   ))}

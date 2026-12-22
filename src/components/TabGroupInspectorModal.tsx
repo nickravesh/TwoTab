@@ -807,7 +807,7 @@ export function TabGroupInspectorModal({
                   title="Click to rename"
                   aria-label={`Rename ${collectionName(group)}`}
                 >
-                  <h2 id={titleId} className="text-base font-bold tracking-tight text-foreground truncate group-hover/title:text-primary transition-colors">
+                  <h2 dir="auto" id={titleId} className="text-base font-bold tracking-tight text-foreground truncate group-hover/title:text-primary transition-colors">
                     {collectionName(group)}
                   </h2>
                   <Edit2 className="w-3.5 h-3.5 opacity-0 group-hover/title:opacity-70 transition-opacity text-muted-foreground shrink-0" />
@@ -1065,7 +1065,7 @@ export function TabGroupInspectorModal({
 
                     {/* Title & Domain Typography */}
                     <div className="flex flex-col min-w-0 flex-1">
-                      <span className="text-xs font-medium text-foreground truncate">
+                      <span dir="auto" className="text-xs font-medium text-foreground truncate">
                         <HighlightedText text={tab.title || tab.url} query={searchQuery} />
                       </span>
                       <span className="text-[11px] text-muted-foreground/75 truncate font-mono">

@@ -78,7 +78,7 @@ const ScopeSection: React.FC<SectionProps> = ({ title, hint, groups, selected, o
                   onChange={() => onToggle(group.id)}
                   className="w-4 h-4 rounded border-border accent-primary cursor-pointer shrink-0"
                 />
-                <span className="font-medium text-foreground truncate flex-1 min-w-0">
+                <span dir="auto" className="font-medium text-foreground truncate flex-1 min-w-0">
                   {collectionName(group)}
                 </span>
                 <span className="text-muted-foreground shrink-0">{tabsLabel(count)}</span>

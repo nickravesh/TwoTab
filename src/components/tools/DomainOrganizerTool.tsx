@@ -778,7 +778,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
                           <div className="w-1.5 h-1.5 rounded-full bg-primary/70 shrink-0" />
                           <div className="min-w-0 flex-1 space-y-0.5">
-                            <span className="font-medium text-foreground truncate block">
+                            <span dir="auto" className="font-medium text-foreground truncate block">
                               {instance.title}
                             </span>
                             <span className="text-[10px] text-muted-foreground font-mono truncate block">

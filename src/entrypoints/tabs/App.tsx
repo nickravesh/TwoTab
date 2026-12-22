@@ -415,6 +415,8 @@ function MarqueeText({
   const textRef = useRef<HTMLSpanElement>(null);
   const [isSelfHovered, setIsSelfHovered] = useState(false);
   const [overflowPx, setOverflowPx] = useState(0);
+  /** Right-to-left text is anchored on the right and overflows to the left. */
+  const [isRtl, setIsRtl] = useState(false);
 
   const active = isParentHovered || isSelfHovered;
 
@@ -424,6 +426,7 @@ function MarqueeText({
       const tWidth = textRef.current.scrollWidth;
       const diff = tWidth - cWidth;
       setOverflowPx(diff > 3 ? diff : 0);
+      setIsRtl(getComputedStyle(containerRef.current).direction === 'rtl');
     }
   }, []);
 
@@ -445,7 +448,7 @@ function MarqueeText({
   const duration = overflowPx > 0 ? Math.max(1.8, (overflowPx + 16) / speedPxPerSec) : 0;
 
   const transform = scrolling && overflowPx > 0
-    ? `translateX(-${overflowPx + 8}px)`
+    ? `translateX(${isRtl ? '' : '-'}${overflowPx + 8}px)`
     : 'translateX(0px)';
 
   const transition = scrolling && overflowPx > 0
@@ -466,7 +469,7 @@ function MarqueeText({
   const maskStyle = overflowPx > 0
     ? (active
         ? 'linear-gradient(to right, transparent 0%, black 12px, black calc(100% - 18px), transparent 100%)'
-        : 'linear-gradient(to right, black calc(100% - 18px), transparent 100%)')
+        : `linear-gradient(to ${isRtl ? 'left' : 'right'}, black calc(100% - 18px), transparent 100%)`)
     : undefined;
 
   return (
@@ -474,6 +477,7 @@ function MarqueeText({
       ref={containerRef}
       onMouseEnter={() => { measure(); setIsSelfHovered(true); }}
       onMouseLeave={() => setIsSelfHovered(false)}
+      dir="auto"
       title={title}
       aria-label={title ?? text}
       style={{
@@ -3678,7 +3682,7 @@ function AppContent() {
                             )}
                           </div>
                           <div className="truncate flex-1 min-w-0">
-                            <a href={item.url} target="_blank" rel="noreferrer" className="font-medium text-foreground truncate block hover:text-primary transition-colors text-sm">
+                            <a dir="auto" href={item.url} target="_blank" rel="noreferrer" className="font-medium text-foreground truncate block hover:text-primary transition-colors text-sm">
                               {item.title || formatDisplayUrl(item.url)}
                             </a>
                             <span className="text-xs text-muted-foreground truncate block">{formatDisplayUrl(item.url)}</span>

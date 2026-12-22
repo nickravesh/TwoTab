@@ -739,7 +739,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                         style={{ backgroundColor: colorHue }}
                         title={`Tagged: ${group.color}`}
                       />
-                      <span className="text-xs font-semibold text-foreground truncate" title={group.name}>
+                      <span dir="auto" className="text-xs font-semibold text-foreground truncate" title={group.name}>
                         {group.name}
                       </span>
                     </div>
@@ -843,7 +843,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                           >
                             <div className="flex items-center gap-2 min-w-0 flex-1">
                               <Globe className="w-3.5 h-3.5 text-muted-foreground/60 shrink-0" />
-                              <span
+                              <span dir="auto"
                                 className="font-medium text-foreground truncate"
                                 title={tab.title || tab.url}
                               >

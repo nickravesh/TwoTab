@@ -556,7 +556,7 @@ function PopupContent() {
                 {/* Stash Header */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span className="font-semibold text-xs text-foreground truncate" title={collectionName(group)}>
+                    <span dir="auto" className="font-semibold text-xs text-foreground truncate" title={collectionName(group)}>
                       {collectionName(group)}
                     </span>
                     <span className="text-[10px] text-muted-foreground/70 shrink-0">
@@ -588,7 +588,7 @@ function PopupContent() {
                             <Globe className="w-3 h-3 text-muted-foreground shrink-0" />
                           )}
                         </div>
-                        <a
+                        <a dir="auto"
                           href={tab.url}
                           target="_blank"
                           rel="noreferrer"

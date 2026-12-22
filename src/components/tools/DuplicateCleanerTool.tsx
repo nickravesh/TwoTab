@@ -571,7 +571,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                           <div key={tIdx} className="text-xs text-foreground flex items-center justify-between gap-2 py-0.5 group">
                             <div className="flex items-center gap-2 truncate min-w-0">
                               <div className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
-                              <span className="truncate">{tab.title}</span>
+                              <span dir="auto" className="truncate">{tab.title}</span>
                             </div>
                             <a
                               href={tab.url}
@@ -625,7 +625,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                   </div>
                   <div className="min-w-0 space-y-0.5">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-foreground truncate max-w-sm sm:max-w-md">
+                      <span dir="auto" className="text-sm font-bold text-foreground truncate max-w-sm sm:max-w-md">
                         {cluster.representativeTitle}
                       </span>
                       <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-3.5 shrink-0 border-border text-muted-foreground font-medium">
