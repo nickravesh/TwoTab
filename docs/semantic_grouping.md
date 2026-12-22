@@ -39,7 +39,7 @@ graph LR
 
 **Scope** (`GroupingScopeDialog.tsx`, `scope.ts`)
 - The first step lists every active collection in two sections:
-  - **Unsorted collections**: no name, or an automatic one (`hasAutomaticName`: "Window Group", "Window 1", "Untitled…", "Imported Tabs", "Ungrouped Tabs" from earlier versions). These are selected by default.
+  - **Unsorted collections**: no name, or an automatic one stored by an earlier version (`hasAutomaticName`: "Window Group", "Imported Tabs", "Selected Tabs (4)"…). They are listed by their websites (`collectionName()`). These are selected by default.
   - **Your named collections**: left as they are unless the user selects them. A name the user chose is a sign they already organised that collection.
 - Only the selected collections are scanned and changed. The current search or filter does not matter.
 - Archived groups are never touched.
@@ -371,7 +371,7 @@ When windows were saved since the last sort, the dashboard offers to sort their 
 **When it is offered** (all must hold):
 - the model is already on the device (it is never downloaded for this);
 - **Offer to sort new tabs** is on in Settings → On-device AI (the default);
-- at least one collection with an automatic name ("Window Group", a date, …) was saved after the marker `twotab_sorted_through`;
+- at least one collection without a name of the user's own was saved after the marker `twotab_sorted_through`;
 - at least one named collection with 2 or more tabs exists to sort into.
 
 The marker is set to the current time the first time it is read, so collections saved before the feature existed never count as new. It moves forward after sorting, after **Not now**, after Intelligent Grouping is applied, and when nothing fitted.

@@ -1965,7 +1965,7 @@ describe('<App /> dashboard', () => {
       await groupCard('Trip Planning');
 
       const dialog = await openScope();
-      expect((within(dialog).getByRole('checkbox', { name: /Window Group/ }) as HTMLInputElement).checked).toBe(true);
+      expect((within(dialog).getByRole('checkbox', { name: /& 5 more|Python/ }) as HTMLInputElement).checked).toBe(true);
       expect((within(dialog).getByRole('checkbox', { name: /Trip Planning/ }) as HTMLInputElement).checked).toBe(false);
       within(dialog).getByText('7 tabs from 1 collection');
       await confirmScope(false);

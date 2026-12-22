@@ -33,6 +33,7 @@ import {
 } from '@/lib/storage';
 import { normaliseImportedUrl } from '@/lib/importParsers';
 import { TAB_GROUP_COLORS } from '@/lib/colors';
+import { collectionName } from '@/lib/collectionName';
 import { useToast } from '@/components/Toaster';
 import {
   Search,
@@ -191,7 +192,7 @@ export function TabGroupInspectorModal({
   // Handle Opening Animation Lifecycle
   useEffect(() => {
     if (isOpen && group) {
-      setTitleDraft(group.name || '');
+      setTitleDraft(collectionName(group));
       setSelectedIndices(new Set());
       setLastSelectedIndex(null);
       setFocusedIndex(NO_ROW);
@@ -347,7 +348,7 @@ export function TabGroupInspectorModal({
     if (!group) return;
     const trimmed = titleDraft.trim();
     setIsEditingTitle(false);
-    if (trimmed && trimmed !== group.name) {
+    if (trimmed && trimmed !== collectionName(group)) {
       await renameGroup(group.id, trimmed);
       onGroupUpdated();
     }
@@ -565,7 +566,7 @@ export function TabGroupInspectorModal({
   const handleRestoreChromeTabGroup = async () => {
     if (!group) return;
     try {
-      const res = await restoreTabsAsChromeGroup(group.name || 'TwoTab Group', group.tabs, group.color, 'current_window', userPreferences);
+      const res = await restoreTabsAsChromeGroup(collectionName(group), group.tabs, group.color, 'current_window', userPreferences);
       notify(`Restored ${res.count} ${res.count === 1 ? 'tab' : 'tabs'} as a Chrome tab group`);
     } catch (e: any) {
       notify(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
@@ -796,7 +797,7 @@ export function TabGroupInspectorModal({
                       if (e.key === 'Enter') handleSaveTitle();
                       if (e.key === 'Escape') {
                         e.preventDefault();
-                        setTitleDraft(group.name || '');
+                        setTitleDraft(collectionName(group));
                         setIsEditingTitle(false);
                       }
                     }}
@@ -824,10 +825,10 @@ export function TabGroupInspectorModal({
                     }
                   }}
                   title="Click to rename"
-                  aria-label={`Rename ${group.name || 'Saved Collection'}`}
+                  aria-label={`Rename ${collectionName(group)}`}
                 >
                   <h2 id={titleId} className="text-base font-bold tracking-tight text-foreground truncate group-hover/title:text-primary transition-colors">
-                    {group.name || 'Saved Collection'}
+                    {collectionName(group)}
                   </h2>
                   <Edit2 className="w-3.5 h-3.5 opacity-0 group-hover/title:opacity-70 transition-opacity text-muted-foreground shrink-0" />
                 </div>
@@ -1299,7 +1300,7 @@ export function TabGroupInspectorModal({
                   Delete Collection?
                 </h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Are you sure you want to delete <strong className="text-foreground font-medium">"{group.name || 'Saved Collection'}"</strong>? All {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} in this collection will be deleted. You can undo this for a few seconds.
+                  Are you sure you want to delete <strong className="text-foreground font-medium">"{collectionName(group)}"</strong>? All {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} in this collection will be deleted. You can undo this for a few seconds.
                 </p>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -1318,7 +1319,7 @@ export function TabGroupInspectorModal({
                   className="h-8 text-xs font-medium bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm"
                   onClick={() => {
                     setShowDeleteConfirm(false);
-                    onDeleteGroup(group.id, group.name || 'Saved Collection');
+                    onDeleteGroup(group.id, collectionName(group));
                     handleClose();
                   }}
                 >

@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Sparkles } from 'lucide-react';
 import { type TabGroup, getRelativeTime } from '@/lib/storage';
+import { collectionName } from '@/lib/collectionName';
 import { defaultGroupingScope, hasAutomaticName } from '@/lib/semantic/scope';
 import { LARGE_GROUPING_SELECTION } from '@/lib/semantic/constants';
 
@@ -78,7 +79,7 @@ const ScopeSection: React.FC<SectionProps> = ({ title, hint, groups, selected, o
                   className="w-4 h-4 rounded border-border accent-primary cursor-pointer shrink-0"
                 />
                 <span className="font-medium text-foreground truncate flex-1 min-w-0">
-                  {group.name?.trim() || 'Untitled collection'}
+                  {collectionName(group)}
                 </span>
                 <span className="text-muted-foreground shrink-0">{tabsLabel(count)}</span>
                 <span className="text-muted-foreground shrink-0 hidden sm:inline">· {getRelativeTime(group.date)}</span>

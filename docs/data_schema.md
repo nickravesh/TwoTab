@@ -63,7 +63,7 @@ type TabGroupColor =
 interface TabGroup {
   id: number;            // unique across BOTH lists; ms timestamp by convention (generateUniqueGroupId)
   date: string;          // ISO-8601 save time. The only timestamp TwoTab keeps
-  name?: string;         // UI fallback: "Saved Group"
+  name?: string;         // The user's own name. Unset = shown by its tabs, see collectionName()
   color?: TabGroupColor; // undefined = untagged
   tabs: Tab[];
 }
@@ -78,9 +78,8 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 
 | Origin | Name | List |
 |---|---|---|
-| Save Window / All Windows | `Window Group` | active |
-| Save Active Tab, or a context-menu save of one tab | The tab's title, cut to 35 characters + `...` | active |
-| Context-menu save of several tabs | `Selected Tabs (N)` | active |
+| Save Window / All Windows | No name | active |
+| Save Active Tab, or a context-menu save | No name | active |
 | Inspector Extract | `<source> (Extract)` | same list as the source |
 | Text import without names | No name | active or archive (TwoTab exports keep their sections) |
 | Domain consolidate (new collection) | `<Display> (<root domain>)` (as suggested in the dialog) | active |
@@ -88,6 +87,8 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 | Stale "Bundle Small Collections" | `Cold Storage Archive (<Mon YYYY>)` | **archive** |
 | Link Health → Move to Archive | `Broken Links Archive (<Mon D>)` | **archive** |
 | Intelligent Grouping | Generated names (dated with the newest source collection) | active (inserted where the first chosen collection was; tabs that fit no group stay in their collections) |
+
+A collection with no name is shown by its tabs (`collectionName()` in `src/lib/collectionName.ts`): the tab's title when there is one, otherwise its websites, most tabs first ("GitHub, YouTube & 3 more"). Automatic names stored by earlier versions ("Window Group", "Imported Group 2", "Selected Tabs (4)") count as no name, so old libraries read the same way without a migration.
 
 ---
 

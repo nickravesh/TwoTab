@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { ChevronDown, ChevronRight, FolderInput, Loader2 } from 'lucide-react';
 import { type TabGroup, formatDisplayUrl } from '@/lib/storage';
+import { collectionName } from '@/lib/collectionName';
 import type { SortProposal, TabMove } from '@/lib/semantic/tabSorting';
 
 interface SortTabsDialogProps {
@@ -49,7 +50,7 @@ export const SortTabsDialog: React.FC<SortTabsDialogProps> = ({ open, onOpenChan
     }
   }, [open, proposal]);
 
-  const nameOf = useMemo(() => new Map(groups.map((g) => [g.id, g.name?.trim() || 'Untitled collection'])), [groups]);
+  const nameOf = useMemo(() => new Map(groups.map((g) => [g.id, collectionName(g)])), [groups]);
   const sections = useMemo(() => {
     const byDestination = new Map<number, TabMove[]>();
     for (const m of moves) {

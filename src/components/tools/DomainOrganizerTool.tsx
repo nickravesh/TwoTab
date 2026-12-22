@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe } from '@/lib/storage';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
+import { collectionName } from '@/lib/collectionName';
 import { useToast } from '@/components/Toaster';
 import {
   getLibraryDomainClusters,
@@ -232,7 +233,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
     const isExisting = destinationType === 'existing';
     const targetGroup = isExisting ? tabGroups.find((g) => g.id === selectedExistingGroupId) : null;
-    const finalName = isExisting && targetGroup ? targetGroup.name || 'Existing Collection' : customGroupName;
+    const finalName = isExisting && targetGroup ? collectionName(targetGroup) : customGroupName;
 
     try {
       const result = await consolidateDomain(cluster.rootDomain, cluster.instances, {
@@ -993,7 +994,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                             );
                             return (
                               <option key={g.id} value={g.id}>
-                                {g.name || 'Untitled Collection'} ({g.tabs?.length || 0} tabs){containsTabs ? ' • (contains tabs)' : ''}
+                                {collectionName(g)} ({g.tabs?.length || 0} tabs){containsTabs ? ' • (contains tabs)' : ''}
                               </option>
                             );
                           })}

@@ -169,15 +169,15 @@ export function library() {
 /** The library for the Intelligent Grouping scene: two unsorted windows among named collections. */
 export function unsortedLibrary() {
   return [
-    g(30, 'Window Group', undefined, 40 * 60e3, TABS.unsortedA),
-    g(31, 'Window Group', undefined, 3 * 3600e3, TABS.unsortedB),
+    g(30, undefined, undefined, 40 * 60e3, TABS.unsortedA),
+    g(31, undefined, undefined, 3 * 3600e3, TABS.unsortedB),
     ...library(),
   ];
 }
 
 /** The collection Save Window creates in the hero. */
 export function savedWindow() {
-  return g(0, 'Window Group', undefined, 20_000, TABS.window);
+  return g(0, undefined, undefined, 20_000, TABS.window);
 }
 
 export const archived = () => [

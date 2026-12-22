@@ -22,6 +22,7 @@ import {
   generateUniqueGroupId,
   getSafeDomain,
 } from './storage';
+import { collectionName } from './collectionName';
 
 export type AgeCategory = 'fresh' | 'aging' | 'stale' | 'ancient';
 
@@ -271,7 +272,7 @@ export function analyzeStaleLibrary(
 
     groups.push({
       id: group.id,
-      name: group.name || 'Saved Collection',
+      name: collectionName(group),
       color: group.color || 'blue',
       date: group.date || '',
       ageDays,

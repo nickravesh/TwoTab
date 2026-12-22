@@ -18,8 +18,8 @@ Related deep dives:
 | Where | Action |
 |---|---|
 | Popup → **Save Tab** | Saves and closes the active tab |
-| Popup → **Save Window** (split button) | Saves the window's eligible tabs into a `Window Group` and closes them |
-| Popup → ▾ → **Save All Windows** | One `Window Group` per browser window. Pop-up windows, installed apps and incognito windows are left alone |
+| Popup → **Save Window** (split button) | Saves the window's eligible tabs into a new collection and closes them |
+| Popup → ▾ → **Save All Windows** | One collection per browser window. Pop-up windows, installed apps and incognito windows are left alone |
 | Dashboard header → **Save Window** split button | **Save Window**, **Save All Windows** |
 | Keyboard (anywhere in Chrome) | Save window · save all windows · save active tab, with keys you choose. **Off by default, and no keys are reserved**; see below |
 | Right-click → **TwoTab** | Save Tab · Save Selected Tabs · Save Link to TwoTab · Save Current Window · Open Dashboard |
@@ -111,7 +111,8 @@ When the header is narrower than 900 px, Color, Sort, **Restore All** and **Grou
 ### Layouts and card contents
 
 - **Layouts.** Comfortable and Compact are virtualised grids; List shows full-width rows.
-- **Name.** Long names scroll on hover; with reduced motion they are truncated instead, and the full name appears in the tooltip.
+- **Name.** Until you name a collection, it is called after its websites ("GitHub, YouTube & 3 more"), or after its tab when there is only one. Dates from earlier years show the year.
+- **Long names** scroll on hover; with reduced motion they are truncated instead, and the full name appears in the tooltip.
   - Rename with the pencil icon: **Enter** saves, **Esc** cancels.
 - **Color dot.** Shown in both grid and list layouts.
 - **Tab rows.** Each row shows the favicon (following *Favicon Style*) and a link. **✕** removes **that one tab** at once, and the message offers **Undo** for 10 seconds (⌘/Ctrl+Z works too), which puts it back in the same place. Remove several and one Undo brings them all back. Removing the last tab removes the collection too; Undo brings it back where it was.

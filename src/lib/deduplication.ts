@@ -7,6 +7,7 @@
  */
 
 import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo, changeLibrary, type LibraryUndo } from './storage';
+import { collectionName } from './collectionName';
 
 // =============================================================================
 // 1. Tracking Parameters & Mirror Normalization Constants
@@ -395,7 +396,7 @@ export function findDuplicateClusters(
 
       const instance: DuplicateInstance = {
         groupId: group.id,
-        groupName: group.name || 'Untitled Collection',
+        groupName: collectionName(group),
         groupDate,
         groupColor: group.color,
         tabIndex,
@@ -587,14 +588,14 @@ export function findDuplicateGroups(
         groupPairs.push({
           groupA: {
             id: groupUrlSets[i].group.id,
-            name: groupUrlSets[i].group.name || 'Saved Collection',
+            name: collectionName(groupUrlSets[i].group),
             date: groupUrlSets[i].group.date || new Date().toISOString(),
             tabCount: groupUrlSets[i].rawTabs.length,
             color: groupUrlSets[i].group.color,
           },
           groupB: {
             id: groupUrlSets[j].group.id,
-            name: groupUrlSets[j].group.name || 'Saved Collection',
+            name: collectionName(groupUrlSets[j].group),
             date: groupUrlSets[j].group.date || new Date().toISOString(),
             tabCount: groupUrlSets[j].rawTabs.length,
             color: groupUrlSets[j].group.color,

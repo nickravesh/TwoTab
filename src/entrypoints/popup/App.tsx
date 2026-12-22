@@ -45,6 +45,7 @@ import {
   X,
 } from 'lucide-react';
 import { openDashboard } from '@/lib/dashboardTab';
+import { collectionName } from '@/lib/collectionName';
 import { takeNotice, type Notice } from '@/lib/notices';
 import { describeSave, requestSave } from '@/lib/saveReport';
 import { useTheme } from '@/hooks/useTheme';
@@ -505,8 +506,8 @@ function PopupContent() {
                 {/* Stash Header */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span className="font-semibold text-xs text-foreground truncate" title={group.name}>
-                      {group.name || 'Saved Collection'}
+                    <span className="font-semibold text-xs text-foreground truncate" title={collectionName(group)}>
+                      {collectionName(group)}
                     </span>
                     <span className="text-[10px] text-muted-foreground/70 shrink-0">
                       • {getRelativeTime(group.date)}
@@ -560,7 +561,7 @@ function PopupContent() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setDeleteConfirm({ id: group.id, title: group.name || 'Saved Collection' })}
+                    onClick={() => setDeleteConfirm({ id: group.id, title: collectionName(group) })}
                     className="btn-spring h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors"
                   >
                     <Trash2 className="w-3 h-3 mr-1" /> Delete

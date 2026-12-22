@@ -27,7 +27,7 @@
 // =============================================================================
 
 import type { Tab, TabGroupColor } from '../storage';
-import { BRANDED_DOMAINS } from '../domainOrganizer';
+import { BRANDED_DOMAINS } from '../siteInfo';
 import type {
   ClusterGroup,
   ClusteringResult,

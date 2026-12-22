@@ -28,7 +28,7 @@ import {
   MAX_PATH_SEGMENTS,
   MAX_DORMANT_UNWRAP_DEPTH,
 } from './constants';
-import { MULTI_PART_TLDS } from '../domainOrganizer';
+import { MULTI_PART_TLDS } from '../siteInfo';
 
 // -----------------------------------------------------------------------------
 // 1. Tracking Parameter Evaluator & Safeguard

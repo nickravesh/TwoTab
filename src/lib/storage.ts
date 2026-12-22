@@ -13,6 +13,7 @@
 
 import { parseTextImport, type TextImportFormat } from './importParsers';
 import { TAB_GROUP_COLORS } from './colors';
+import { collectionName, hasAutomaticName } from './collectionName';
 import { clearEmbeddingStore } from './semantic/embeddingStore';
 
 export const CURRENT_SCHEMA_VERSION = 1;
@@ -105,9 +106,10 @@ export function filterAndSortTabGroups(
           best = Math.max(best, score);
           return true;
         });
-        const nameMatches = !!(g.name && g.name.toLowerCase().includes(lower));
+        const nameMatches = !hasAutomaticName(g) && g.name!.toLowerCase().includes(lower);
         if (tabs.length === 0 && !nameMatches) return null;
-        const filtered = { ...g, tabs: tabs.length > 0 ? tabs : g.tabs };
+        // The copy keeps the name of the whole collection, not of the matching tabs.
+        const filtered = { ...g, name: collectionName(g), tabs: tabs.length > 0 ? tabs : g.tabs };
         relevance.set(filtered, nameMatches ? 1 : best);
         return filtered;
       })
@@ -135,9 +137,9 @@ export function filterAndSortTabGroups(
       case 'tabs-asc':
         return (a.tabs?.length || 0) - (b.tabs?.length || 0);
       case 'title-asc':
-        return (a.name || 'Saved Collection').localeCompare(b.name || 'Saved Collection');
+        return (collectionName(a)).localeCompare(collectionName(b));
       case 'title-desc':
-        return (b.name || 'Saved Collection').localeCompare(a.name || 'Saved Collection');
+        return (collectionName(b)).localeCompare(collectionName(a));
       case 'color': {
         const colorOrder = ['blue', 'cyan', 'green', 'yellow', 'orange', 'red', 'pink', 'purple', 'grey', 'none'];
         const aIdx = colorOrder.indexOf(a.color || 'none');
@@ -982,7 +984,7 @@ export async function extractTabsToNewGroup(
     const newGroup: TabGroup = {
       id: newGroupId,
       date: new Date().toISOString(),
-      name: (newGroupName || `${source.name || 'Saved Collection'} (Extract)`).trim(),
+      name: (newGroupName || `${collectionName(source)} (Extract)`).trim(),
       tabs: removed.undo.groups.flatMap((g) => g.removed.map((r) => r.tab)),
       color: source.color,
     };
@@ -1012,7 +1014,7 @@ export async function undoExtract({ newGroupId, undo }: ExtractedTabs): Promise<
 
 export function exportSingleGroupAsMarkdown(group: TabGroup): string {
   const lines: string[] = [];
-  lines.push(`## ${group.name || 'Saved Collection'} (${group.tabs.length} tabs)`);
+  lines.push(`## ${collectionName(group)} (${group.tabs.length} tabs)`);
   lines.push(`*Created: ${new Date(group.date).toLocaleString()}*\n`);
   for (const tab of group.tabs) {
     const title = (tab.title || tab.url).replace(/[\[\]]/g, '');
@@ -1401,7 +1403,7 @@ export async function exportAsMarkdown(): Promise<string> {
   if (tabGroups.length > 0) {
     md += `## 📂 Active Tab Groups (${tabGroups.length})\n\n`;
     for (const g of tabGroups) {
-      const title = g.name || 'Saved Collection';
+      const title = collectionName(g);
       const date = g.date ? new Date(g.date).toLocaleString() : 'Unknown date';
       md += `### ${title} — *${date}* (${g.tabs.length} tabs)\n\n`;
       for (const t of g.tabs) {
@@ -1415,7 +1417,7 @@ export async function exportAsMarkdown(): Promise<string> {
   if (archivedGroups.length > 0) {
     md += `## 📦 Archived Groups (${archivedGroups.length})\n\n`;
     for (const g of archivedGroups) {
-      const title = g.name || 'Archived Collection';
+      const title = collectionName(g);
       const date = g.date ? new Date(g.date).toLocaleString() : 'Unknown date';
       md += `### ${title} — *${date}* (${g.tabs.length} tabs)\n\n`;
       for (const t of g.tabs) {
@@ -1477,7 +1479,7 @@ export async function exportAsHtmlBookmarks(): Promise<string> {
 `;
 
   for (const g of tabGroups) {
-    const groupName = g.name || 'Saved Collection';
+    const groupName = collectionName(g);
     const groupDate = Math.floor(new Date(g.date).getTime() / 1000) || Math.floor(Date.now() / 1000);
     html += `        <DT><H3 ADD_DATE="${groupDate}">${escapeHtml(groupName)}</H3>\n        <DL><p>\n`;
     for (const t of g.tabs) {
@@ -1489,7 +1491,7 @@ export async function exportAsHtmlBookmarks(): Promise<string> {
   if (archivedGroups.length > 0) {
     html += `        <DT><H3 ADD_DATE="${Math.floor(Date.now() / 1000)}">Archive</H3>\n        <DL><p>\n`;
     for (const g of archivedGroups) {
-      const groupName = g.name || 'Archived Collection';
+      const groupName = collectionName(g);
       const groupDate = Math.floor(new Date(g.date).getTime() / 1000) || Math.floor(Date.now() / 1000);
       html += `            <DT><H3 ADD_DATE="${groupDate}">${escapeHtml(groupName)}</H3>\n            <DL><p>\n`;
       for (const t of g.tabs) {
@@ -1512,7 +1514,7 @@ export async function exportAsCsv(): Promise<string> {
   const rows: string[] = ['"Section","Group Name","Tab Title","URL","Saved Date"'];
 
   const addGroup = (section: string, g: TabGroup) => {
-    const gName = (g.name || 'Saved Collection').replace(/"/g, '""');
+    const gName = (collectionName(g)).replace(/"/g, '""');
     const gDate = (g.date || '').replace(/"/g, '""');
     for (const t of g.tabs) {
       const title = (t.title || t.url || '').replace(/"/g, '""');
@@ -1717,14 +1719,13 @@ export async function importOneTabOrPlainText(
         const id = generateUniqueGroupId(taken, baseTime + i);
         taken.add(id);
         const parsedDate = g.date && !Number.isNaN(new Date(g.date).getTime()) ? new Date(g.date).toISOString() : null;
-        const unnamedIndex = active.length + archived.length;
         const group: TabGroup = {
           id,
           // Preserve block order when sorted newest-first: earlier blocks are "newer".
           date: parsedDate ?? new Date(baseTime - i * 60000).toISOString(),
-          name: g.name || (unnamedIndex === 0 ? 'Imported Tabs' : `Imported Group ${unnamedIndex + 1}`),
           tabs: g.tabs,
         };
+        if (g.name) group.name = g.name;
         if (g.color) group.color = g.color;
         (g.archived ? archived : active).push(group);
       });
@@ -1916,7 +1917,8 @@ export function getRelativeTime(input: string | number): string {
   if (diffDays === 1) return 'yesterday';
   if (diffDays < 7) return `${diffDays}d ago`;
 
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const sameYear = date.getFullYear() === now.getFullYear();
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
 // =============================================================================

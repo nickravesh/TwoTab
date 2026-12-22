@@ -70,6 +70,7 @@ import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
+import { collectionName } from '@/lib/collectionName';
 import { describeSave, requestSave } from '@/lib/saveReport';
 import {
   AlertDialog,
@@ -604,7 +605,7 @@ function ListCardItem({
               }}
             >
               <MarqueeText
-                text={group.name || 'Saved Collection'}
+                text={collectionName(group)}
                 highlight={searchHighlight}
                 delayMs={1000}
                 isParentHovered={isCardHovered}
@@ -619,7 +620,7 @@ function ListCardItem({
                 }}
                 className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-opacity shrink-0 cursor-pointer"
                 title="Rename collection"
-                aria-label={`Rename ${group.name || 'Saved Collection'}`}
+                aria-label={`Rename ${collectionName(group)}`}
               >
                 <Edit2 className="w-3 h-3" />
               </button>
@@ -634,7 +635,7 @@ function ListCardItem({
             variant="ghost" 
             size="sm" 
             className="btn-spring h-7 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md" 
-            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: group.name || 'Saved Collection' })}
+            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: collectionName(group) })}
             title="Delete collection"
           >
             <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
@@ -859,7 +860,7 @@ function GridCardItem({
                 />
               )}
               <MarqueeText
-                text={group.name || 'Saved Collection'}
+                text={collectionName(group)}
                 highlight={searchHighlight}
                 delayMs={1000}
                 isParentHovered={isCardHovered}
@@ -874,7 +875,7 @@ function GridCardItem({
                 }}
                 className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground opacity-0 group-hover/title:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-opacity shrink-0 cursor-pointer"
                 title="Rename collection"
-                aria-label={`Rename ${group.name || 'Saved Collection'}`}
+                aria-label={`Rename ${collectionName(group)}`}
               >
                 <Edit2 className="w-3 h-3" />
               </button>
@@ -946,7 +947,7 @@ function GridCardItem({
             variant="ghost" 
             size="icon" 
             className="btn-spring h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors" 
-            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: group.name || 'Saved Collection' })}
+            onClick={() => setDeleteConfirm({ type: 'group', id: group.id, title: collectionName(group) })}
             title="Delete collection"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -2150,12 +2151,13 @@ function AppContent() {
 
   const handleStartRename = (group: TabGroup) => {
     setEditingGroupId(group.id);
-    setEditingName(group.name || '');
+    setEditingName(collectionName(group));
   };
 
   const handleSaveRename = async (id: number) => {
     const next = editingName.trim();
-    const current = findStoredGroup(id)?.name || '';
+    const stored = findStoredGroup(id);
+    const current = stored ? collectionName(stored) : '';
     setEditingGroupId(null);
     if (!next || next === current) return;
     try {
@@ -2643,7 +2645,7 @@ function AppContent() {
             </AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
               {deleteConfirm && (
-                <>Delete <strong className="text-foreground font-medium">"{deleteConfirm.title}"</strong> and its {tabCountLabel(fullTabCount(deleteConfirm.id), fullTabCount(deleteConfirm.id))}? You can undo this for a few seconds.</>
+                <>Delete <strong className="text-foreground font-medium">"{deleteConfirm.title}"</strong> and its {tabCountLabel(fullTabCount(deleteConfirm.id), fullTabCount(deleteConfirm.id))}, saved {getRelativeTime(findStoredGroup(deleteConfirm.id)?.date ?? '')}? You can undo this for a few seconds.</>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>

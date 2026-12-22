@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain } from '@/lib/storage';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
+import { collectionName } from '@/lib/collectionName';
 import { useToast } from '@/components/Toaster';
 import {
   calculateAgeInDays,
@@ -99,7 +100,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
       return {
         id: g.id,
-        name: g.name || 'Saved Collection',
+        name: collectionName(g),
         color: g.color || 'blue',
         date: g.date || '',
         ageDays,

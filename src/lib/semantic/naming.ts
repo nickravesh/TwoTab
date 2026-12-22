@@ -16,7 +16,7 @@
 import type { Tab, TabGroupColor } from '../storage';
 import type { NormalizedTabMetadata, GroupNameOptions } from './types';
 import { normalizeTab, GENERIC_PAGE_TITLES } from './normalization';
-import { BRANDED_DOMAINS } from '../domainOrganizer';
+import { BRANDED_DOMAINS } from '../siteInfo';
 import { computeCosineSimilarity } from './similarity';
 
 /**

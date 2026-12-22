@@ -19,6 +19,7 @@ import {
   LINK_HEALTH_SCAN_STATE_KEY,
 } from '@/lib/linkHealth';
 import { useToast } from '@/components/Toaster';
+import { collectionName } from '@/lib/collectionName';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { LinkReviewDialog, type ReviewLink } from './LinkReviewDialog';
 import { Button } from '@/components/ui/button';
@@ -81,7 +82,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
   const allLibraryTabs = useMemo(() => {
     const byUrl = new Map<string, { url: string; title: string; collections: string[] }>();
     for (const group of tabGroups) {
-      const name = group.name || 'Saved Collection';
+      const name = collectionName(group);
       for (const t of group.tabs || []) {
         if (!t || !t.url || !isCheckableUrl(t.url)) continue;
         const known = byUrl.get(t.url);

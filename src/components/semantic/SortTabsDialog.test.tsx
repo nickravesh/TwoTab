@@ -22,7 +22,7 @@ describe('<SortTabsDialog />', () => {
     render(<SortTabsDialog open onOpenChange={onOpenChange} proposal={proposal} groups={groups} onApply={onApply} />);
 
     screen.getByRole('heading', { name: /Move to Python \(1 tab\)/ });
-    screen.getByText(/docs\.python\.org.*from Window Group/);
+    screen.getByText(/docs\.python\.org.*from Saved Collection/);
     expect(screen.queryByText('Electricity bill')).toBeNull();
 
     const disclosure = screen.getByRole('button', { name: /Staying where they are \(1 tab\)/ });

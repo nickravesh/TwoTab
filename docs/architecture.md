@@ -98,6 +98,8 @@ src/
 │   ├── importParsers.ts           Pure parsers for HTML bookmarks, CSV, Markdown, OneTab/plain text
 │   ├── colors.ts                  The single group colour palette
 │   ├── theme.ts                   Theme registry and persistence
+│   ├── collectionName.ts · siteInfo.ts   Names for unnamed collections, and which website an address belongs to
+│   ├── saveReport.ts · notices.ts · placeholders.ts · dashboardTab.ts   Save results, popup notices, placeholder recovery, opening the dashboard
 │   ├── deduplication.ts · domainOrganizer.ts · linkHealth.ts · staleTabs.ts   Tool engines
 │   ├── semantic/                  Normalisation, provider, clustering, naming, scan cache, reorganiser
 │   ├── utils.ts · version.ts
@@ -204,10 +206,10 @@ Dormant placeholders are TwoTab's own pages, so Chrome closes them when the exte
 
 | Function | Trigger | Group name |
 |---|---|---|
-| `saveCurrentWindowTabs()` → `saveWindow()` | `saveTabs`, `save-window`, menu "Save Current Window" | `Window Group` |
-| `saveAllWindowsTabs()` | `saveAllWindows`, `save-all-windows` | `Window Group` (one per window) |
-| `saveActiveTab()` → `saveSpecificTabs([tab])` | `saveActiveTab`, `save-active-tab` | The tab's title, cut to 35 characters + `...` |
-| `saveSpecificTabs(tabs, close)` | Menus "Save Tab", "Save Selected Tabs", "Save Link to TwoTab" (`close=false`) | The title (one tab) or `Selected Tabs (N)` |
+| `saveCurrentWindowTabs()` → `saveWindow()` | `saveTabs`, `save-window`, menu "Save Current Window" | None (shown by its tabs, see `collectionName()`) |
+| `saveAllWindowsTabs()` | `saveAllWindows`, `save-all-windows` | None (one per window) |
+| `saveActiveTab()` → `saveSpecificTabs([tab])` | `saveActiveTab`, `save-active-tab` | None |
+| `saveSpecificTabs(tabs, close)` | Menus "Save Tab", "Save Selected Tabs", "Save Link to TwoTab" (`close=false`) | None |
 
 Rules shared by all saves:
 

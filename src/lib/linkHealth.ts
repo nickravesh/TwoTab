@@ -9,7 +9,7 @@ import {
   type TabGroup,
   type Tab,
 } from './storage';
-import { getRootDomain } from './domainOrganizer';
+import { getRootDomain } from './siteInfo';
 
 // =============================================================================
 // Link Health Types & Constants

@@ -44,11 +44,6 @@ function isInternalUrl(url: string): boolean {
 /** Pages with nothing on them. They stay open, and a save doesn't mention them. */
 const BLANK_PAGES = /^(?:about:blank|(?:chrome|edge):\/\/(?:newtab|new-tab-page)\/?)$/i;
 
-function truncateGroupName(title: string | undefined, fallback: string): string {
-  if (!title) return fallback;
-  return title.length > 35 ? `${title.slice(0, 35)}...` : title;
-}
-
 export default defineBackground(() => {
   const getStorageSession = () => chrome.storage.session || chrome.storage.local;
   let activeHealthScanController: HealthScanController | null = null;
@@ -732,21 +727,15 @@ export default defineBackground(() => {
    * dashboard, ...) are neither saved nor closed.
    */
   async function saveWindow(tabs: chrome.tabs.Tab[]): Promise<SaveReport> {
-    return saveAndClose(tabs, true, () => 'Window Group');
+    return saveSpecificTabs(tabs, true);
   }
 
-  /** Saves the given tabs as one collection, and closes them when `closeTabs` is set. */
+  /**
+   * Saves the given tabs as one collection, and closes them when `closeTabs` is
+   * set. It gets no name: collectionName() describes it by its tabs until the
+   * user names it.
+   */
   async function saveSpecificTabs(tabs: chrome.tabs.Tab[], closeTabs: boolean): Promise<SaveReport> {
-    return saveAndClose(tabs, closeTabs, (saved) =>
-      saved.length === 1 ? truncateGroupName(saved[0].title, 'Saved Tab') : `Selected Tabs (${saved.length})`
-    );
-  }
-
-  async function saveAndClose(
-    tabs: chrome.tabs.Tab[],
-    closeTabs: boolean,
-    nameFor: (saved: Array<{ title: string }>) => string
-  ): Promise<SaveReport> {
     const prefs = await getUserPreferences();
     const report = emptyReport();
     const eligible = sortOutTabs(tabs, prefs.protectPinnedTabs, report);
@@ -756,7 +745,6 @@ export default defineBackground(() => {
     await appendTabGroup({
       id: Date.now() + Math.floor(Math.random() * 1000),
       date: new Date().toISOString(),
-      name: nameFor(saved),
       tabs: saved,
     });
     report.status = 'success';

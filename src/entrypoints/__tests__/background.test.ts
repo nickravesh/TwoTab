@@ -377,7 +377,7 @@ describe('background service worker', () => {
       await clickMenu({ menuItemId: 'twotab_save_active' }, clicked);
 
       expect(savedGroups()).toHaveLength(1);
-      expect(savedGroups()[0]).toMatchObject({ name: 'Active Page', tabs: [{ title: 'Active Page', url: 'https://example.com/page' }] });
+      expect(savedGroups()[0]).toMatchObject({ tabs: [{ title: 'Active Page', url: 'https://example.com/page' }] });
       expect(env.chrome.tabs.remove).toHaveBeenCalledWith([1]);
       expect(env.chrome.tabs.create).not.toHaveBeenCalled();
       expect(env.badge).toEqual({ text: '✓', color: '#10b981' });
@@ -411,7 +411,7 @@ describe('background service worker', () => {
       await clickMenu({ menuItemId: 'twotab_save_selected' }, env.tabs[0]);
 
       expect(savedGroups()).toHaveLength(1);
-      expect(savedGroups()[0].name).toBe('Selected Tabs (2)');
+      expect(savedGroups()[0].name).toBeUndefined(); // shown by its websites
       expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://site1.com', 'https://site2.com']);
       expect(env.chrome.tabs.remove).toHaveBeenCalledWith([21, 22]);
       expect(env.tabs.map((t) => t.id)).toEqual([23]);
@@ -464,7 +464,7 @@ describe('background service worker', () => {
       await clickMenu({ menuItemId: 'twotab_save_window' });
 
       expect(savedGroups()).toHaveLength(1);
-      expect(savedGroups()[0].name).toBe('Window Group');
+      expect(savedGroups()[0].name).toBeUndefined();
       expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://a.com', 'https://b.com']);
       expect(env.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://newtab', windowId: 77 });
       expect(env.chrome.tabs.create.mock.invocationCallOrder[0]).toBeLessThan(env.chrome.tabs.remove.mock.invocationCallOrder[0]);
@@ -572,7 +572,7 @@ describe('background service worker', () => {
       await expect(send({ action: 'saveActiveTab' })).resolves.toEqual(report({ status: 'success', count: 1, collections: 1 }));
 
       expect(savedGroups()).toHaveLength(1);
-      expect(savedGroups()[0]).toMatchObject({ name: 'Active', tabs: [{ title: 'Active', url: 'https://active.com' }] });
+      expect(savedGroups()[0]).toMatchObject({ tabs: [{ title: 'Active', url: 'https://active.com' }] });
       expect(env.chrome.tabs.remove).toHaveBeenCalledWith([91]);
       expect(env.chrome.tabs.create).not.toHaveBeenCalled();
     });
