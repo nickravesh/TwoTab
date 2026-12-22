@@ -47,7 +47,7 @@ import {
   X,
 } from 'lucide-react';
 import { LARGE_RESTORE, RestoreConfirmDialog } from '@/components/RestoreConfirmDialog';
-import { openDashboard } from '@/lib/dashboardTab';
+import { IMPORT_HASH, openDashboard } from '@/lib/dashboardTab';
 import { collectionName } from '@/lib/collectionName';
 import { takeNotice, type Notice } from '@/lib/notices';
 import { describeSave, requestSave } from '@/lib/saveReport';
@@ -62,11 +62,13 @@ interface DeleteConfirmState {
 }
 
 /** Shows the dashboard and gets out of its way. */
-const handleOpenDashboard = () =>
-  openDashboard().then(
+const showDashboard = (hash?: string) =>
+  openDashboard(hash).then(
     () => window.close(),
     (e) => console.error('[TwoTab Popup] Could not open the dashboard:', e)
   );
+
+const handleOpenDashboard = () => showDashboard();
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -437,7 +439,7 @@ function PopupContent() {
             disabled={isSaving}
             variant="outline"
             className="btn-spring flex-1 h-9 text-xs font-semibold border border-border/80 bg-card hover:bg-muted/70 text-foreground shadow-[inset_0_1px_0_0_rgba(255,255,255,0.7),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.3)] hover:border-primary/40 rounded-lg"
-            title="Save only the active tab in this window"
+            title="Save this tab and close it"
           >
             <Plus className="w-3.5 h-3.5 mr-1 text-primary shrink-0" />
             <span className="truncate">Save Tab</span>
@@ -451,7 +453,7 @@ function PopupContent() {
               variant="default"
               group="splitLeft"
               className="btn-spring flex-1 h-9 text-xs font-bold bg-gradient-to-b from-primary via-primary to-primary/95 text-primary-foreground shadow-[inset_0_1px_0_0_rgba(255,255,255,0.25)] hover:opacity-95"
-              title="Save all tabs in current window"
+              title="Save this window's tabs and close them. Pinned tabs and browser pages stay open."
             >
               <Bookmark className="w-3.5 h-3.5 mr-1 shrink-0" />
               <span className="truncate">{isSaving ? 'Saving...' : 'Save Window'}</span>
@@ -537,6 +539,11 @@ function PopupContent() {
                 ? `Your ${archivedCount} archived ${archivedCount === 1 ? 'collection is' : 'collections are'} in the dashboard, under Archive.`
                 : 'Save Window saves the tabs of this window and closes them. You can restore them any time.'}
             </p>
+            {archivedCount === 0 && (
+              <Button variant="outline" size="sm" onClick={() => showDashboard(IMPORT_HASH)} className="mt-3 h-7 text-xs">
+                Import from OneTab…
+              </Button>
+            )}
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2 pb-1 -mr-2.5 pr-2.5">

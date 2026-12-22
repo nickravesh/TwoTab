@@ -66,6 +66,8 @@ The popup is a 360 px panel with:
 - **Recent Collections**: the 3 newest collections, each with 2 tab previews, **Delete** (asks for confirmation) and **Restore** (follows your restore preferences). The restore runs in the background, so it finishes even though Chrome closes the popup when the new window appears.
 - **A footer link** to the dashboard. If the dashboard is already open, TwoTab switches to it.
 
+With nothing saved yet, the popup says what Save Window does and offers **Import from OneTab…**, which opens the dashboard on the import box. If everything is archived, or the collections can't be read, it says that instead.
+
 An error boundary catches crashes and offers **Retry** and **Open Dashboard**.
 
 ---
@@ -127,6 +129,10 @@ When the header is narrower than 900 px, Color, Sort, **Restore All** and **Grou
 - **Restore**
 
 To open the Inspector, click the title area, double-click the card, or press the expand button.
+
+### When there is nothing to show
+
+An empty dashboard says what Save Window does, and offers **Save Window** and **Import from OneTab or a File**, which opens the import box in Settings. When everything is archived it offers **Open Archive** instead. If the collections can't be read, it says that nothing is deleted and offers **Try Again**.
 
 ### During a search
 

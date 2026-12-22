@@ -111,6 +111,9 @@ describe('<PopupApp />', () => {
     await screen.findByText('No saved collections yet');
     screen.getByText(/saves the tabs of this window and closes them/i);
     expect(screen.queryByText(/^\d+ stash(es)?$/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import from OneTab…' }));
+    await waitFor(() => expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: `${DASHBOARD_URL}#import` }));
   });
 
   it('says so when everything is archived', async () => {

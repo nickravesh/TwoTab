@@ -71,6 +71,7 @@ import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
+import { IMPORT_HASH } from '@/lib/dashboardTab';
 import { collectionName } from '@/lib/collectionName';
 import { describeSave, requestSave } from '@/lib/saveReport';
 import {
@@ -347,6 +348,10 @@ interface VirtualizedCardGridProps {
   hasColorFilters?: boolean;
   onClearColorFilters?: () => void;
   isSidebarCollapsed?: boolean;
+  /** Collections in the Archive, mentioned when the dashboard is empty. */
+  archivedCount?: number;
+  onImport?: () => void;
+  onOpenArchive?: () => void;
 }
 
 // Smooth Horizontal Auto-Scroll Marquee Component for Long Titles
@@ -1048,6 +1053,9 @@ function VirtualizedCardGrid({
   hasColorFilters = false,
   onClearColorFilters,
   isSidebarCollapsed = false,
+  archivedCount = 0,
+  onImport,
+  onOpenArchive,
 }: VirtualizedCardGridProps) {
   const isCompact = cardDensity === 'compact';
   const minCardWidth = isCompact ? 240 : 280;
@@ -1099,7 +1107,7 @@ function VirtualizedCardGrid({
             ? `No Matching ${activeTab === 'dashboard' ? 'Collections' : 'Archived Collections'}`
             : hasColorFilters
             ? 'No Collections Match Selected Color Tags'
-            : activeTab === 'dashboard' ? 'No Saved Tabs Yet' : 'No Archived Collections'}
+            : activeTab === 'archive' ? 'No Archived Collections' : archivedCount > 0 ? 'Nothing on the Dashboard' : 'No Saved Tabs Yet'}
         </h3>
         <p className="text-xs text-muted-foreground max-w-sm mb-6 leading-relaxed">
           {isSearching
@@ -1107,7 +1115,7 @@ function VirtualizedCardGrid({
             : hasColorFilters
             ? 'Try selecting different color tags or clear all color filters to view your collections.'
             : activeTab === 'dashboard' 
-              ? 'Click "+ Save Window" in the top bar to save all open tabs from this window into a clean collection.'
+              ? 'Save Window saves the tabs of this window as a collection and closes them. Restore them any time.'
               : 'Archived collections will appear here for long-term safekeeping.'}
         </p>
         {isSearching && setSearch ? (
@@ -1129,13 +1137,24 @@ function VirtualizedCardGrid({
             Clear Color Filters
           </Button>
         ) : activeTab === 'dashboard' ? (
-          <Button 
-            onClick={handleSaveCurrentWindow} 
-            disabled={isSaving}
-            className="btn-spring shadow-sm bg-primary hover:bg-primary/90 text-primary-foreground text-xs px-4 h-9 font-medium rounded-lg"
-          >
-            <Plus className="w-4 h-4 mr-1.5" /> Save Current Window
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button 
+              onClick={handleSaveCurrentWindow} 
+              disabled={isSaving}
+              className="btn-spring shadow-sm bg-primary hover:bg-primary/90 text-primary-foreground text-xs px-4 h-9 font-medium rounded-lg"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Save Window
+            </Button>
+            {archivedCount > 0 ? (
+              <Button variant="outline" onClick={onOpenArchive} className="btn-spring text-xs px-4 h-9 font-medium rounded-lg">
+                <Archive className="w-4 h-4 mr-1.5" /> Open Archive ({archivedCount})
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={onImport} className="btn-spring text-xs px-4 h-9 font-medium rounded-lg">
+                <Upload className="w-4 h-4 mr-1.5" /> Import from OneTab or a File
+              </Button>
+            )}
+          </div>
         ) : null}
       </div>
     );
@@ -2215,6 +2234,31 @@ function AppContent() {
   const [exportFormat, setExportFormat] = useState<'json' | 'markdown' | 'onetab' | 'html' | 'csv'>('json');
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [importText, setImportText] = useState<string>('');
+  const importBoxRef = useRef<HTMLTextAreaElement>(null);
+  /** Set by openImport(): focus the import box once Settings is on screen. */
+  const [importRequested, setImportRequested] = useState(false);
+  const openImport = useCallback(() => {
+    setActiveTab('settings');
+    setImportRequested(true);
+  }, []);
+  useEffect(() => {
+    if (!importRequested || activeTab !== 'settings' || !importBoxRef.current) return;
+    importBoxRef.current.scrollIntoView?.({ block: 'center' });
+    importBoxRef.current.focus({ preventScroll: true });
+    setImportRequested(false);
+  }, [importRequested, activeTab]);
+  // The popup opens the dashboard with #import. The fragment is a request, not a
+  // place to stay: drop it so a reload shows the dashboard.
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash !== IMPORT_HASH) return;
+      window.history.replaceState(null, '', window.location.pathname);
+      openImport();
+    };
+    onHash();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [openImport]);
   const [isImportingText, setIsImportingText] = useState<boolean>(false);
   /** Lines the last text import left out, kept so the user can check and copy them. */
   const [skippedImport, setSkippedImport] = useState<string[]>([]);
@@ -3441,7 +3485,7 @@ function AppContent() {
                 variant="default"
                 group="splitLeft"
                 className="btn-spring h-9 px-3.5 text-xs font-semibold bg-gradient-to-b from-primary via-primary to-primary/95 text-primary-foreground rounded-l-lg shadow-[inset_0_1px_0_0_rgba(255,255,255,0.28)] hover:opacity-95 transition-all"
-                title={`Save all open tabs in current window${shortcuts['save-window'] ? ` (${shortcuts['save-window']})` : ''}`}
+                title={`Save this window's tabs and close them. Pinned tabs and browser pages stay open.${shortcuts['save-window'] ? ` (${shortcuts['save-window']})` : ''}`}
               >
                 <Plus className="w-3.5 h-3.5 mr-1" /> {isSaving ? 'Saving...' : 'Save Window'}
               </Button>
@@ -3551,6 +3595,9 @@ function AppContent() {
             hasColorFilters={selectedColorFilters.size > 0}
             onClearColorFilters={() => setSelectedColorFilters(new Set())}
             isSidebarCollapsed={isSidebarCollapsed}
+            archivedCount={archivedGroups.length}
+            onImport={openImport}
+            onOpenArchive={() => setActiveTab('archive')}
           />
           </>
         ) : (
@@ -4484,6 +4531,8 @@ function AppContent() {
                             <span className="text-[10px] text-muted-foreground font-normal">url | title or plain URLs</span>
                           </div>
                           <textarea
+                            ref={importBoxRef}
+                            aria-label="Paste a OneTab export or a list of addresses"
                             value={importText}
                             onChange={(e) => setImportText(e.target.value)}
                             placeholder="Paste OneTab text export here...&#10;https://example.com | Example Title&#10;https://github.com | GitHub"

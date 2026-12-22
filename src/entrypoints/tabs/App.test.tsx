@@ -242,16 +242,39 @@ describe('<App /> dashboard', () => {
     });
 
     it('shows the empty state and saves the current window from it', async () => {
-      setupChrome({ tabGroups: [] });
+      setupChrome({ tabGroups: [], archivedGroups: [] });
       render(<App />);
 
       await screen.findByText('No Saved Tabs Yet');
+      screen.getByText(/saves the tabs of this window as a collection and closes them/);
       expect(screen.queryByRole('button', { name: /Restore All/ })).toBeNull();
       expect(screen.queryByRole('button', { name: /Group Intelligently/ })).toBeNull();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Save Current Window' }));
+      fireEvent.click(screen.getAllByRole('button', { name: /Save Window/ }).at(-1)!);
       await screen.findByText('Saved 3 tabs');
       expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
+    });
+
+    it('takes a new user from the empty dashboard to the import box', async () => {
+      setupChrome({ tabGroups: [], archivedGroups: [] });
+      render(<App />);
+      fireEvent.click(await screen.findByRole('button', { name: /Import from OneTab/ }));
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/Paste a OneTab export/)));
+    });
+
+    it('opens on the import box when the popup asks for it, and forgets the request', async () => {
+      window.location.hash = '#import';
+      render(<App />);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/Paste a OneTab export/)));
+      expect(window.location.hash).toBe('');
+    });
+
+    it('points to the Archive when everything is there', async () => {
+      setupChrome({ tabGroups: [] });
+      render(<App />);
+      await screen.findByText('Nothing on the Dashboard');
+      fireEvent.click(screen.getByRole('button', { name: 'Open Archive (1)' }));
+      await groupCard('Old Archived Project');
     });
 
     it('shows a read error as an error, never as an empty library', async () => {
