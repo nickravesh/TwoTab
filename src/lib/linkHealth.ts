@@ -371,10 +371,10 @@ export async function checkSingleUrl(
   };
 
   try {
-    let result: { response: Response; finalUrl: string };
+    let result: { response: Response; finalUrl: string; method: 'HEAD' | 'GET' };
 
     try {
-      result = await runFetch('HEAD');
+      result = { ...(await runFetch('HEAD')), method: 'HEAD' };
     } catch (headErr: any) {
       if (parentSignal?.aborted) {
         throw headErr;
@@ -385,7 +385,7 @@ export async function checkSingleUrl(
       // give it one GET with the same timeout; any other HEAD failure also
       // falls back to GET.
       try {
-        result = await runFetch('GET');
+        result = { ...(await runFetch('GET')), method: 'GET' };
       } catch (getErr: any) {
         if (parentSignal?.aborted) throw getErr;
         if (headTimedOut && (getErr.name === 'AbortError' || (getErr.message && getErr.message.includes('aborted')))) {
@@ -403,8 +403,9 @@ export async function checkSingleUrl(
     const { response, finalUrl } = result;
     const statusCode = response.status;
 
-    // 1. If 405 (Method Not Allowed) on HEAD, retry with GET
-    if (statusCode === 405 || statusCode === 501) {
+    // 1. Some servers reject HEAD (405, 501) or answer it with a wrong 404.
+    // Before calling a page missing, ask for it the way a browser would.
+    if (statusCode === 405 || statusCode === 501 || (result.method === 'HEAD' && (statusCode === 404 || statusCode === 410))) {
       try {
         const getResult = await runFetch('GET');
         return evaluateResponse(url, getResult.response, getResult.finalUrl, checkedAt);
@@ -488,6 +489,17 @@ export function redirectConcern(originalUrl: string, finalUrl: string): string |
   }
 }
 
+/** Sites that answer "not found" for private pages instead of asking to sign in. */
+const HIDES_PRIVATE_PAGES = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'codeberg.org']);
+
+/**
+ * True when "not found" may only mean "not signed in": the check carries no
+ * cookies, and these sites hide private pages behind a 404.
+ */
+export function mayNeedSignIn(url: string): boolean {
+  return HIDES_PRIVATE_PAGES.has(getRootDomain(extractDomainFromUrl(url)));
+}
+
 function evaluateResponse(
   originalUrl: string,
   response: Response,
@@ -538,7 +550,7 @@ function evaluateResponse(
       url: originalUrl,
       status: 'protected',
       statusCode,
-      error: statusCode === 429 ? 'Rate limited (429)' : 'Authentication / Protected (401/403)',
+      error: statusCode === 429 ? 'Too many requests: the site asked us to slow down' : 'Needs a sign-in or blocks automatic checks',
       checkedAt,
     };
   }
@@ -549,7 +561,7 @@ function evaluateResponse(
       url: originalUrl,
       status: 'broken',
       statusCode,
-      error: statusCode === 410 ? 'Page Gone (410)' : 'Not Found (404)',
+      error: statusCode === 410 ? 'Page removed' : 'Page not found',
       checkedAt,
     };
   }
@@ -559,7 +571,7 @@ function evaluateResponse(
     url: originalUrl,
     status: 'unreachable',
     statusCode,
-    error: `Server Error (${statusCode})`,
+    error: 'The site has a problem right now',
     checkedAt,
   };
 }
@@ -575,11 +587,13 @@ function evaluateError(url: string, err: any, checkedAt: string): LinkHealthResu
     };
   }
 
-  // Common CORS / Network / DNS errors
+  // DNS, TLS and connection failures all surface as "Failed to fetch", which
+  // says nothing to the user.
+  const network = /failed to fetch|fetch failed|networkerror|err_/i.test(errMsg);
   return {
     url,
     status: 'unreachable',
-    error: errMsg.length > 60 ? `${errMsg.slice(0, 57)}...` : errMsg,
+    error: network ? 'The site could not be reached' : errMsg.length > 60 ? `${errMsg.slice(0, 57)}...` : errMsg,
     checkedAt,
   };
 }

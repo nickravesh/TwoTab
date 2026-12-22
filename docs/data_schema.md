@@ -84,7 +84,7 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 | Domain consolidate (new collection) | `<Display> (<root domain>)` (as suggested in the dialog) | active |
 | Domain Auto-Organize | `<Display> (<root>)` and `Miscellaneous & Single Links` | active (replaces the list) |
 | Stale "Bundle Small Collections" | `Cold Storage Archive (<Mon YYYY>)` | **archive** |
-| Link Health quarantine | `Broken Links Archive (<Mon D>)` | **archive** |
+| Link Health → Move to Archive | `Broken Links Archive (<Mon D>)` | **archive** |
 | Intelligent Grouping | Generated names (dated with the newest source collection) | active (inserted where the first chosen collection was; tabs that fit no group stay in their collections) |
 
 ---

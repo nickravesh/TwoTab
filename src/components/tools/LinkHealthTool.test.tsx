@@ -3,7 +3,6 @@ import { render as renderUi, screen, fireEvent, waitFor, act, within } from '@te
 import { ToastProvider } from '@/components/Toaster';
 import { LinkHealthTool } from './LinkHealthTool';
 import { type TabGroup } from '@/lib/storage';
-import * as linkHealthLib from '@/lib/linkHealth';
 import {
   LINK_HEALTH_CACHE_KEY,
   LINK_HEALTH_SCAN_STATE_KEY,
@@ -106,8 +105,10 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(await screen.findByText(OK)).toBeTruthy();
     expect(screen.getByText(OLD)).toBeTruthy();
     expect(screen.getByText(DEAD)).toBeTruthy();
-    expect(screen.getByText('All 3 links evaluated & verified')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Resume \/ Check Unscanned/i })).toBeTruthy();
+    expect(screen.getByText('Scan complete: 1 broken, 1 moved of 3 links')).toBeTruthy();
+    // Everything is checked: no button that would do nothing.
+    expect(screen.queryByRole('button', { name: /Scan Library|Remaining/ })).toBeNull();
+    screen.getByRole('button', { name: 'Re-scan All' });
   });
 
   it('ignores expired cache entries and offers a first scan', async () => {
@@ -117,8 +118,8 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     });
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
-    expect(await screen.findByText('No links have been evaluated yet')).toBeTruthy();
-    expect(screen.getByText('Ready to scan 3 unique tabs in the background')).toBeTruthy();
+    expect(await screen.findByText('No links checked yet')).toBeTruthy();
+    expect(screen.getByText('Ready to check 3 links')).toBeTruthy();
     expect(screen.queryByText(OK)).toBeNull();
   });
 
@@ -126,12 +127,12 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
     await screen.findByText(DEAD);
 
-    fireEvent.click(screen.getByRole('button', { name: /Broken/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Broken/ }));
     expect(screen.getByText(DEAD)).toBeTruthy();
     expect(screen.queryByText(OK)).toBeNull();
     expect(screen.queryByText(OLD)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Redirects/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Redirects/ }));
     expect(screen.getByText(OLD)).toBeTruthy();
     expect(screen.queryByText(DEAD)).toBeNull();
   });
@@ -140,7 +141,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
     await screen.findByText(OK);
 
-    fireEvent.change(screen.getByPlaceholderText(/Search evaluated links/i), { target: { value: 'dead-link' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search by title/i), { target: { value: 'dead-link' } });
 
     expect(screen.getByText(DEAD)).toBeTruthy();
     expect(screen.queryByText(OK)).toBeNull();
@@ -152,7 +153,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     await screen.findByRole('button', { name: 'Scan Library (3)' });
     expect(screen.getAllByRole('button', { name: /scan/i })).toHaveLength(1);
-    screen.getByText('Click "Scan Library" above to check the links of your 3 saved tabs.');
+    screen.getByText('Click "Scan Library" above to check your 3 links.');
   });
 
   it('starts a background scan and switches the UI to the scanning state', async () => {
@@ -163,7 +164,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     fireEvent.click(scanBtn);
 
     expect(sendMessage).toHaveBeenCalledWith({ action: 'startLinkHealthScan', forceRefresh: false }, expect.any(Function));
-    expect(screen.getByText('Background scanning 0 of 3 links (0%)')).toBeTruthy();
+    expect(screen.getByText('Checking 0 of 3 links (0%)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Scan Library/i })).toBeNull();
@@ -178,7 +179,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Resume \/ Check Unscanned/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Re-scan All/i }));
 
     expect(await screen.findByText('No internet connection detected')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
@@ -188,7 +189,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     expect(screen.queryByText('No internet connection detected')).toBeNull();
     expect(sentActions()).toEqual([
-      { action: 'startLinkHealthScan', forceRefresh: false },
+      { action: 'startLinkHealthScan', forceRefresh: true },
       { action: 'startLinkHealthScan', forceRefresh: false },
     ]);
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
@@ -206,33 +207,36 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     });
 
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
-    fireEvent.click(await screen.findByRole('button', { name: /Resume \/ Check Unscanned/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Re-scan All/i }));
 
     expect(warnSpy).toHaveBeenCalledWith(
       '[TwoTab LinkHealth] Start scan message failed:',
       'Could not establish connection.'
     );
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
-    expect(screen.getByText('All 3 links evaluated & verified')).toBeTruthy();
+    expect(screen.getByText('Scan complete: 1 broken, 1 moved of 3 links')).toBeTruthy();
   });
 
   it('updates live progress and results from runtime progress messages', async () => {
+    setup({ [LINK_HEALTH_CACHE_KEY]: { [OK]: result(OK, {}) } });
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
-    await screen.findByText(OK);
+    await screen.findByText('Healthy Website');
+    screen.getByText('1 of 3 links checked');
+    screen.getByRole('button', { name: 'Check 2 Remaining' });
     expect(mock.onMessage.listeners).toHaveLength(1);
 
     act(() => {
       mock.onMessage.emit({
         action: 'linkHealthProgress',
         progress: { total: 10, checked: 5, isScanning: true, isPaused: false },
-        currentResult: result('https://example.com/new-page', { status: 'unreachable', statusCode: undefined }),
+        currentResult: result(DEAD, { status: 'unreachable', statusCode: undefined }),
       });
     });
 
-    expect(screen.getByText('Background scanning 5 of 10 links (50%)')).toBeTruthy();
-    expect(screen.getByText('https://example.com/new-page')).toBeTruthy();
+    expect(screen.getByText('Checking 5 of 10 links (50%)')).toBeTruthy();
+    expect(screen.getByText('Broken 404 Page')).toBeTruthy();
     // Existing results are kept when only the current result arrives
-    expect(screen.getByText(OK)).toBeTruthy();
+    expect(screen.getByText('Healthy Website')).toBeTruthy();
   });
 
   it('a linkHealthCompleted message replaces the results and ends scanning', async () => {
@@ -253,7 +257,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(screen.queryByText(DEAD)).toBeNull();
     expect(screen.queryByText(OLD)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
-    expect(screen.getByText('All 3 links evaluated & verified')).toBeTruthy();
+    expect(screen.getByText('1 of 3 links checked')).toBeTruthy();
     expect((screen.getByRole('button', { name: /Re-scan All/i }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -271,7 +275,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     expect(screen.queryByText(OK)).toBeNull();
     expect(screen.getByText(DEAD)).toBeTruthy();
     expect(screen.getByText('410')).toBeTruthy();
-    expect(screen.getByText('Background scanning 2 of 4 links (50%)')).toBeTruthy();
+    expect(screen.getByText('Checking 2 of 4 links (50%)')).toBeTruthy();
 
     // Changes to the session area are ignored
     await act(async () => {
@@ -290,13 +294,13 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     expect(sentActions().at(-1)).toEqual({ action: 'resumeLinkHealthScan' });
-    expect(screen.getByText('Background scanning 3 of 3 links (100%)')).toBeTruthy();
+    expect(screen.getByText('Checking 3 of 3 links (100%)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(sentActions().at(-1)).toEqual({ action: 'stopLinkHealthScan' });
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
-    expect(screen.getByRole('button', { name: /Resume \/ Check Unscanned/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Re-scan All/i })).toBeTruthy();
   });
 
   it('Pause follows the state the background reports back', async () => {
@@ -379,59 +383,94 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     });
   });
 
-  it('quarantines dead links after confirmation and reports success', async () => {
-    const onDataMutated = vi.fn();
-    const quarantineSpy = vi.spyOn(linkHealthLib, 'quarantineBrokenLinks').mockResolvedValue({
-      quarantinedCount: 1,
-      newGroupId: 501,
+  describe('broken links', () => {
+    const PRIVATE = 'https://github.com/me/private/issues/7';
+    const groups: TabGroup[] = [
+      { id: 1, name: 'Work', date: '2026-01-01T00:00:00.000Z', tabs: [{ title: 'Broken page', url: DEAD }, { title: 'My private issue', url: PRIVATE }] },
+      { id: 2, name: 'Trip', date: '2026-01-02T00:00:00.000Z', tabs: [{ title: 'Broken page', url: DEAD }] },
+    ];
+    const broken = (url: string) => result(url, { status: 'broken', statusCode: 404, error: 'Page not found' });
+
+    beforeEach(() => {
+      setup({ tabGroups: groups, archivedGroups: [], [LINK_HEALTH_CACHE_KEY]: { [DEAD]: broken(DEAD), [PRIVATE]: broken(PRIVATE) } });
+    });
+    const openReview = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Review 2 Broken Links' }));
+      return screen.getByRole('dialog', { name: 'Review broken links' });
+    };
+
+    it('shows each tab by its title, with its collections', async () => {
+      render(<LinkHealthTool tabGroups={groups} />);
+      expect((await screen.findByRole('link', { name: 'Broken page' })).getAttribute('href')).toBe(DEAD);
+      screen.getByText(/In Work, Trip/);
     });
 
-    render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+    it('leaves pages that may only need a sign-in unticked, and deletes only the ticked ones', async () => {
+      render(<LinkHealthTool tabGroups={groups} />);
+      const dialog = await openReview();
+      within(dialog).getByText(/May only need a sign-in/);
+      expect((within(dialog).getAllByRole('checkbox') as HTMLInputElement[]).map((c) => c.checked)).toEqual([true, false]);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Quarantine 1 Dead/i }));
-    expect(screen.getByText('Quarantine Dead Links?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Quarantine \(1\)/i }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete 1' }));
+      const toast = await screen.findByRole('status');
+      expect(toast.textContent).toContain('Removed 2 tabs from 2 collections');
+      expect(mock.local.tabGroups).toEqual([{ ...groups[0], tabs: [groups[0].tabs[1]] }]);
 
-    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
-    expect(quarantineSpy).toHaveBeenCalledWith([DEAD]);
-    expect((await screen.findByRole('status')).textContent).toContain(
-      'Moved 1 dead link into a "Broken Links Archive" collection in your Archive.'
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('shows an error banner when a batch action fails', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const onDataMutated = vi.fn();
-    vi.spyOn(linkHealthLib, 'quarantineBrokenLinks').mockRejectedValue(new Error('Storage write failed'));
-
-    render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: /Quarantine 1 Dead/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Quarantine \(1\)/i }));
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('Could not quarantine dead links: Storage write failed');
-    expect(onDataMutated).not.toHaveBeenCalled();
-    expect(sendMessage).not.toHaveBeenCalled();
-  });
-
-  it('purges dead links after confirmation and reports success', async () => {
-    const onDataMutated = vi.fn();
-    const purgeSpy = vi.spyOn(linkHealthLib, 'purgeBrokenLinks').mockResolvedValue({
-      purgedCount: 1,
-      affectedGroupsCount: 1,
+      fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+      await screen.findByText('Restored 2 tabs');
+      expect(mock.local.tabGroups).toEqual(groups);
     });
 
-    render(<LinkHealthTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
+    it('moves the ticked links to the Archive, and Undo moves them back', async () => {
+      render(<LinkHealthTool tabGroups={groups} />);
+      const dialog = await openReview();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 to Archive' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: /Purge 1 Dead/i }));
-    expect(screen.getByText('Permanently Delete Dead Links?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Purge \(1\)/i }));
+      const toast = await screen.findByRole('status');
+      expect(toast.textContent).toContain('to a new collection in your Archive');
+      expect(mock.local.archivedGroups[0].tabs.map((t) => t.url)).toEqual([DEAD, DEAD]);
 
-    await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
-    expect(purgeSpy).toHaveBeenCalledWith([DEAD]);
-    expect((await screen.findByRole('status')).textContent).toContain('Permanently deleted 1 dead link across 1 collection.');
+      fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+      await screen.findByText('The links are back in their collections');
+      expect(mock.local.tabGroups).toEqual(groups);
+      expect(mock.local.archivedGroups).toEqual([]);
+    });
+
+    it('removes one link from its row', async () => {
+      render(<LinkHealthTool tabGroups={groups} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove My private issue' }));
+      await screen.findByText('Removed 1 tab from 1 collection');
+      expect(mock.local.tabGroups[0].tabs).toEqual([groups[0].tabs[0]]);
+      expect(sendMessage).not.toHaveBeenCalled(); // no new scan as a side effect
+    });
+
+    it('shows an error when the change cannot be saved', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      render(<LinkHealthTool tabGroups={groups} />);
+      const dialog = await openReview();
+      mock.local.failWritesWith = 'Storage write failed';
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 to Archive' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not move the links');
+      expect(mock.local.tabGroups).toEqual(groups);
+    });
+  });
+
+  it('drops results of links that are no longer saved', async () => {
+    const without = [{ ...mockTabGroups[0], tabs: mockTabGroups[0].tabs.filter((t) => t.url !== DEAD) }];
+    render(<LinkHealthTool tabGroups={without} />);
+    await screen.findByText('Scan complete: 1 moved of 2 links');
+    expect(screen.queryByText(DEAD)).toBeNull();
+  });
+
+  it('says so when nothing is wrong, and offers no scan for an empty library', async () => {
+    const healthy = [{ ...mockTabGroups[0], tabs: [mockTabGroups[0].tabs[0]] }];
+    const { rerender } = render(<LinkHealthTool tabGroups={healthy} />);
+    await screen.findByText('No problems found in 1 link');
+
+    rerender(<LinkHealthTool tabGroups={[]} />);
+    await screen.findByText('There are no web links to check yet');
+    expect(screen.queryByRole('button', { name: /Scan/ })).toBeNull();
   });
 
   it('opens the Wayback Machine for a broken link', async () => {

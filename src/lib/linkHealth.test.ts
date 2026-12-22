@@ -19,6 +19,7 @@ import {
   getWaybackUrl,
   type LinkHealthResult,
   isAuthRedirect,
+  mayNeedSignIn,
   redirectConcern,
   withOriginalFragment,
   getCacheTtlForResult,
@@ -188,21 +189,33 @@ describe('Link Health & Dead Link Inspector Engine', () => {
     });
 
     it.each([
-      [401, 'protected', 'Authentication / Protected (401/403)'],
-      [403, 'protected', 'Authentication / Protected (401/403)'],
-      [429, 'protected', 'Rate limited (429)'],
-      [404, 'broken', 'Not Found (404)'],
-      [410, 'broken', 'Page Gone (410)'],
-      [500, 'unreachable', 'Server Error (500)'],
-      [502, 'unreachable', 'Server Error (502)'],
-      [503, 'unreachable', 'Server Error (503)'],
-      [504, 'unreachable', 'Server Error (504)'],
+      [401, 'protected', 'Needs a sign-in or blocks automatic checks'],
+      [403, 'protected', 'Needs a sign-in or blocks automatic checks'],
+      [429, 'protected', 'Too many requests: the site asked us to slow down'],
+      [404, 'broken', 'Page not found'],
+      [410, 'broken', 'Page removed'],
+      [500, 'unreachable', 'The site has a problem right now'],
+      [502, 'unreachable', 'The site has a problem right now'],
+      [503, 'unreachable', 'The site has a problem right now'],
+      [504, 'unreachable', 'The site has a problem right now'],
     ] as const)('HTTP %i is classified as %s', async (code, status, error) => {
       const fetchMock = stubFetch((url: string) => Promise.resolve(response(code, url)));
 
       const res = await checkSingleUrl('https://example.com/page');
       expect(res).toMatchObject({ url: 'https://example.com/page', status, statusCode: code, error });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // "Missing" is confirmed with a GET before it is reported.
+      expect(fetchMock).toHaveBeenCalledTimes(status === 'broken' ? 2 : 1);
+    });
+
+    it('a page that answers HEAD with 404 but GET with 200 is healthy', async () => {
+      stubFetch((url: string, init?: RequestInit) => Promise.resolve(response(init?.method === 'HEAD' ? 404 : 200, url)));
+      expect(await checkSingleUrl('https://wrong-head.com/page')).toMatchObject({ status: 'healthy', statusCode: 200 });
+    });
+
+    it('knows the sites whose 404 may only mean "not signed in"', () => {
+      expect(mayNeedSignIn('https://github.com/me/private-repo/issues/1')).toBe(true);
+      expect(mayNeedSignIn('https://gist.github.com/me/1')).toBe(true);
+      expect(mayNeedSignIn('https://example.com/missing')).toBe(false);
     });
 
     it('a server error is never reported as broken (so it can never be purged)', async () => {

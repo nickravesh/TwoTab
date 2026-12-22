@@ -266,7 +266,7 @@ Every mutating action reads fresh data and takes a snapshot first. Every action,
 
 | Tool | Summary |
 |---|---|
-| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. **Update Redirects**, **Quarantine** (into an Archive collection), **Purge**, and a Wayback lookup. Before the first scan, **Scan Library** is the only scan button; **Re-scan All** appears once there are results and keeps them until each link is rechecked |
+| **Link Health** | Checks saved URLs as Healthy / Redirected / Protected (sign-in or rate-limited) / Broken / Unreachable. Redirects and broken links are reviewed in a list with a checkbox each, then updated, moved to an Archive collection or deleted; single links can be removed from their row; broken ones have a Wayback lookup. Before the first scan, **Scan Library** is the only scan button; **Re-scan All** appears once there are results and keeps them until each link is rechecked |
 | **Duplicates** | Exact, cleaned-URL and same-title matches; keep first / most recent / largest-collection copy. **Clean** acts on what is shown; same-title matches are cleaned only on request. Merge overlapping collections (in either direction) |
 | **Domain Sorter** | Groups tabs by website (hosting platforms such as github.io are kept separate). Consolidate (move or copy) and delete. **Auto-Organize** rebuilds the active library by website (names and colors are replaced, ages are kept) |
 | **Stale Tabs** | Collections older than 30 / 90 / 180 / 365 days: archive, bundle the selected small ones into an Archive collection, delete, or export as Markdown |

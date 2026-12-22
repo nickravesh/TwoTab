@@ -45,7 +45,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 ### Per-URL check (`checkSingleUrl`)
 
 1. Sends `HEAD` with `redirect: 'follow'` and an 8 s timeout.
-2. Falls back to `GET` if HEAD returns 405 or 501, or fails for any other reason. A HEAD timeout is retried once with GET (some servers never answer HEAD); only if GET also times out is the link reported as "Connection timed out".
+2. Falls back to `GET` if HEAD returns 405, 501, 404 or 410 (some servers answer HEAD wrongly, so "missing" is always confirmed with a GET), or fails for any other reason. A HEAD timeout is retried once with GET (some servers never answer HEAD); only if GET also times out is the link reported as "Connection timed out".
 
 ### Classification
 
@@ -53,7 +53,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 2. **redirected:** the final URL differs and the status is below 400. A response's address never carries the `#fragment`, so the saved one is added back (`withOriginalFragment`).
 3. **healthy:** 2xx.
 4. **protected:** 401, 403 or 429.
-5. **broken:** 404 or 410.
+5. **broken:** 404 or 410. Checks carry no cookies, and GitHub, GitLab, Bitbucket and Codeberg answer 404 for private pages, so their links are labelled "may only need a sign-in" (`mayNeedSignIn`) and start unticked in the review.
 6. **unreachable:** everything else (5xx, DNS failures, timeouts).
 
 ### Pause and offline handling
@@ -71,15 +71,19 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 ### Cache
 
 - 7 days in general; 6 hours for `unreachable` and 429 results (`getCacheTtlForResult`).
-- **Re-scan All** re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping a re-scan midway loses nothing. It appears only once there are results, so before the first scan **Scan Library** is the only scan button.
+- **Re-scan All** re-checks every link but keeps the previous results visible and cached until each one is replaced, so stopping a re-scan midway loses nothing. It appears only once there are results, so before the first scan **Scan Library** is the only scan button. When some links are unchecked the main button reads **Check N Remaining**; when all are checked it is hidden.
+- Results of links that are no longer saved are not shown.
 
-### Batch actions
+### Results and actions
+
+Each row shows the tab's title, its address, what went wrong in plain words, and the collections that hold it. Batch actions open a review with a checkbox per link (`LinkReviewDialog`), and every action can be undone.
 
 | Action | Effect |
 |---|---|
 | Review N Redirects (`applyBatchRedirects`) | Lists every old → new pair with a checkbox and replaces the ticked URLs in active groups. Redirects to a different site or to a homepage start unticked with the reason (`redirectConcern`), because the page may be gone. If a group already contains the destination, the old tab is dropped instead of creating a duplicate. The result is copied to the new URL, and Undo brings the old addresses back |
-| Quarantine N Dead (`quarantineBrokenLinks`) | Moves broken tabs into a red `Broken Links Archive (<Mon D>)` group **in the Archive** |
-| Purge N Dead (`purgeBrokenLinks`) | Deletes broken tabs |
+| Review N Broken Links → **Move to Archive** (`quarantineBrokenLinks`) | Moves the ticked links into a red `Broken Links Archive (<Mon D>)` group **in the Archive** |
+| Review N Broken Links → **Delete** (`purgeBrokenLinks`) | Deletes the ticked links |
+| ✕ on a row | Removes that link from every active collection |
 | Single "Update" | The same for one URL, from its row |
 
 ---

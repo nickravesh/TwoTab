@@ -1,7 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import {
-  type TabGroup,
-} from '@/lib/storage';
+import { formatDisplayUrl, type TabGroup } from '@/lib/storage';
 import {
   type LinkHealthResult,
   type HealthScanProgress,
@@ -14,26 +12,19 @@ import {
   purgeBrokenLinks,
   getWaybackUrl,
   redirectConcern,
+  mayNeedSignIn,
   withOriginalFragment,
   isCheckableUrl,
   LINK_HEALTH_CACHE_KEY,
   LINK_HEALTH_SCAN_STATE_KEY,
 } from '@/lib/linkHealth';
 import { useToast } from '@/components/Toaster';
-import { undoOption } from '@/components/undoOption';
+import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { LinkReviewDialog, type ReviewLink } from './LinkReviewDialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardFooter } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog';
 import {
   Activity,
   CheckCircle2,
@@ -44,14 +35,12 @@ import {
   Play,
   Pause,
   RotateCcw,
-  ExternalLink,
-  Archive,
-  Trash2,
   Search,
   Loader2,
   History,
   Zap,
   WifiOff,
+  X,
 } from 'lucide-react';
 
 interface LinkHealthToolProps {
@@ -83,9 +72,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
   const [activeFilter, setActiveFilter] = useState<'all' | LinkHealthStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Action / Confirmation States
-  const [confirmAction, setConfirmAction] = useState<'quarantine_broken' | 'purge_broken' | null>(null);
-  const [reviewingRedirects, setReviewingRedirects] = useState(false);
+  const [reviewing, setReviewing] = useState<'redirects' | 'broken' | null>(null);
   const [isPerformingAction, setIsPerformingAction] = useState(false);
   const { show } = useToast();
 
@@ -273,6 +260,11 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     handleStartScan(true);
   };
 
+  // Only links still in the library: a removed tab leaves its cached result
+  // behind until it expires (so Undo can show it again).
+  const checkedLinks = useMemo(() => Object.values(results).filter((r) => libraryTab.has(r.url)), [results, libraryTab]);
+  const uncheckedCount = allLibraryTabs.length - checkedLinks.length;
+
   // Group and count categorized items
   const {
     redirectItems,
@@ -287,7 +279,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     const healthy: LinkHealthResult[] = [];
     const unreachable: LinkHealthResult[] = [];
 
-    for (const res of Object.values(results)) {
+    for (const res of checkedLinks) {
       if (res.status === 'redirected') redirects.push(res);
       else if (res.status === 'broken') broken.push(res);
       else if (res.status === 'protected') protectedList.push(res);
@@ -302,11 +294,11 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
       healthyItems: healthy,
       unreachableItems: unreachable,
     };
-  }, [results]);
+  }, [checkedLinks]);
 
   // Filtered and searched result list
   const displayItems = useMemo(() => {
-    let list = Object.values(results);
+    let list = checkedLinks;
 
     if (activeFilter !== 'all') {
       list = list.filter((item) => item.status === activeFilter);
@@ -317,6 +309,8 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
       list = list.filter(
         (item) =>
           item.url.toLowerCase().includes(q) ||
+          libraryTab.get(item.url)!.title.toLowerCase().includes(q) ||
+          libraryTab.get(item.url)!.collections.some((c) => c.toLowerCase().includes(q)) ||
           (item.finalUrl && item.finalUrl.toLowerCase().includes(q)) ||
           (item.error && item.error.toLowerCase().includes(q))
       );
@@ -331,8 +325,8 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
       healthy: 5,
     };
 
-    return list.sort((a, b) => (priority[a.status] || 99) - (priority[b.status] || 99));
-  }, [results, activeFilter, searchQuery]);
+    return [...list].sort((a, b) => (priority[a.status] || 99) - (priority[b.status] || 99));
+  }, [checkedLinks, libraryTab, activeFilter, searchQuery]);
 
   // Execute Batch Resolution Actions
   /** Redirects as the user will see them: the target keeps the saved #anchor. */
@@ -366,47 +360,60 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     }
   };
 
-  const executeQuarantineBroken = async () => {
-    if (brokenItems.length === 0) return;
+  const brokenLinks: ReviewLink[] = brokenItems.map((r) => ({
+    ...libraryTab.get(r.url)!,
+    concern: mayNeedSignIn(r.url) ? 'May only need a sign-in: this site shows private pages as missing' : undefined,
+  }));
+
+  const archiveBroken = async (urls: string[]) => {
     setIsPerformingAction(true);
     try {
-      const brokenUrls = brokenItems.map((r) => r.url);
-      const res = await quarantineBrokenLinks(brokenUrls);
-      show(`Moved ${res.quarantinedCount} dead ${res.quarantinedCount === 1 ? 'link' : 'links'} into a "Broken Links Archive" collection in your Archive.`);
-      setConfirmAction(null);
-      if (onDataMutated) onDataMutated();
-      handleStartScan(false);
+      const res = await quarantineBrokenLinks(urls);
+      show(
+        `Moved ${res.quarantinedCount} broken ${res.quarantinedCount === 1 ? 'link' : 'links'} to a new collection in your Archive`,
+        'success',
+        undoOption(res.undo, 'The links are back in their collections', onDataMutated)
+      );
+      onDataMutated?.();
     } catch (e: any) {
-      console.error('[TwoTab] Error quarantining broken links:', e);
-      setConfirmAction(null);
-      show(`Could not quarantine dead links: ${e?.message || 'unknown error'}. Nothing was changed.`, 'error');
+      console.error('[TwoTab] Error archiving broken links:', e);
+      show(`Could not move the links: ${e?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
     }
   };
 
-  const executePurgeBroken = async () => {
-    if (brokenItems.length === 0) return;
+  const removeLinks = async (urls: string[]) => {
     setIsPerformingAction(true);
     try {
-      const brokenUrls = brokenItems.map((r) => r.url);
-      const res = await purgeBrokenLinks(brokenUrls);
-      show(`Permanently deleted ${res.purgedCount} dead ${res.purgedCount === 1 ? 'link' : 'links'} across ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}.`);
-      setConfirmAction(null);
-      if (onDataMutated) onDataMutated();
-      handleStartScan(false);
+      const res = await purgeBrokenLinks(urls);
+      if (res.purgedCount === 0) show('Those links are no longer in your collections.', 'info');
+      else {
+        show(
+          `Removed ${res.purgedCount} ${res.purgedCount === 1 ? 'tab' : 'tabs'} from ${res.affectedGroupsCount} ${res.affectedGroupsCount === 1 ? 'collection' : 'collections'}`,
+          'success',
+          undoRemovalOption(res.undo, onDataMutated)
+        );
+      }
+      onDataMutated?.();
     } catch (e: any) {
-      console.error('[TwoTab] Error purging broken links:', e);
-      setConfirmAction(null);
-      show(`Could not delete dead links: ${e?.message || 'unknown error'}. Nothing was changed.`, 'error');
+      console.error('[TwoTab] Error removing links:', e);
+      show(`Could not remove the links: ${e?.message || 'unknown error'}. Nothing was changed.`, 'error');
     } finally {
       setIsPerformingAction(false);
     }
   };
 
-  const percentComplete = progress.total > 0
-    ? Math.min(100, Math.round((progress.checked / progress.total) * 100))
-    : 0;
+  /** What the finished check found, in one line. */
+  const findings = [
+    brokenItems.length > 0 && `${brokenItems.length} broken`,
+    unreachableItems.length > 0 && `${unreachableItems.length} unreachable`,
+    redirectItems.length > 0 && `${redirectItems.length} moved`,
+  ].filter(Boolean);
+  const linksLabel = (n: number) => `${n} ${n === 1 ? 'link' : 'links'}`;
+
+  const [checkedNow, totalNow] = progress.isScanning ? [progress.checked, progress.total] : [checkedLinks.length, allLibraryTabs.length];
+  const percentComplete = totalNow > 0 ? Math.min(100, Math.round((checkedNow / totalNow) * 100)) : 0;
 
   return (
     <div className="flex flex-col h-full space-y-4">
@@ -416,7 +423,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shadow-sm">
-                <Activity className={`w-5 h-5 ${progress.isScanning && !progress.isPaused && !progress.isWaitingForNetwork ? 'animate-pulse' : ''}`} />
+                <Activity className={`w-5 h-5 ${progress.isScanning && !progress.isPaused && !progress.isWaitingForNetwork ? 'motion-safe:animate-pulse' : ''}`} />
               </div>
               <div>
                 <h3 className="text-base font-bold tracking-tight text-foreground flex items-center gap-2">
@@ -429,18 +436,19 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             </div>
 
             <div className="flex items-center gap-2">
-              {!progress.isScanning && (
+              {/* Nothing left to check: no button that would do nothing. */}
+              {!progress.isScanning && uncheckedCount > 0 && (
                 <Button
                   size="sm"
                   onClick={() => handleStartScan(false)}
                   className="text-xs h-8 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
                 >
                   <Play className="w-3 h-3 fill-current" />
-                  {progress.checked > 0 ? 'Resume / Check Unscanned' : `Scan Library (${allLibraryTabs.length})`}
+                  {checkedLinks.length > 0 ? `Check ${uncheckedCount} Remaining` : `Scan Library (${allLibraryTabs.length})`}
                 </Button>
               )}
               {/* Until there are results, "Scan Library" is the only way to start. */}
-              {Object.keys(results).length > 0 && (
+              {checkedLinks.length > 0 && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -479,7 +487,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             <div className="flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 font-medium">
                 {progress.isWaitingForNetwork ? (
-                  <span className="flex items-center gap-1.5 text-warning font-semibold animate-pulse">
+                  <span className="flex items-center gap-1.5 text-warning font-semibold motion-safe:animate-pulse">
                     <WifiOff className="w-3.5 h-3.5" />
                     Network interrupted. Waiting for internet connection to auto-resume...
                   </span>
@@ -490,23 +498,30 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                   </span>
                 ) : progress.isScanning ? (
                   <span className="flex items-center gap-1.5 text-primary font-medium">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Background scanning {progress.checked} of {progress.total} {progress.total === 1 ? 'link' : 'links'} ({percentComplete}%)
+                    <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" />
+                    Checking {progress.checked} of {progress.total} {progress.total === 1 ? 'link' : 'links'} ({percentComplete}%)
                   </span>
-                ) : progress.checked > 0 && progress.checked >= progress.total ? (
-                  <span className="flex items-center gap-1.5 text-success font-semibold">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    All {progress.checked} {progress.checked === 1 ? 'link' : 'links'} evaluated & verified
-                  </span>
-                ) : progress.checked > 0 ? (
-                  <span className="flex items-center gap-1.5 text-foreground font-medium">
-                    <History className="w-3.5 h-3.5 text-primary" />
-                    {progress.checked} of {progress.total} {progress.total === 1 ? 'link' : 'links'} evaluated ({percentComplete}%)
-                  </span>
-                ) : (
+                ) : allLibraryTabs.length === 0 ? (
+                  <span className="text-muted-foreground">There are no web links to check yet</span>
+                ) : checkedLinks.length === 0 ? (
                   <span className="flex items-center gap-1.5 text-muted-foreground">
                     <Zap className="w-3.5 h-3.5 text-warning" />
-                    Ready to scan {allLibraryTabs.length} unique {allLibraryTabs.length === 1 ? 'tab' : 'tabs'} in the background
+                    Ready to check {linksLabel(allLibraryTabs.length)}
+                  </span>
+                ) : uncheckedCount > 0 ? (
+                  <span className="flex items-center gap-1.5 text-foreground font-medium">
+                    <History className="w-3.5 h-3.5 text-primary" />
+                    {checkedLinks.length} of {linksLabel(allLibraryTabs.length)} checked{findings.length > 0 && `: ${findings.join(', ')}`}
+                  </span>
+                ) : findings.length > 0 ? (
+                  <span className="flex items-center gap-1.5 text-foreground font-medium">
+                    <Activity className="w-3.5 h-3.5 text-primary" />
+                    Scan complete: {findings.join(', ')} of {linksLabel(allLibraryTabs.length)}
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-success font-semibold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    No problems found in {linksLabel(allLibraryTabs.length)}
                   </span>
                 )}
 
@@ -552,7 +567,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             <div className="w-full bg-muted/60 rounded-full h-2 overflow-hidden border border-border/30">
               <div
                 className={`h-full transition-all duration-300 ease-out ${
-                  progress.isWaitingForNetwork ? 'bg-warning animate-pulse' : 'bg-primary'
+                  progress.isWaitingForNetwork ? 'bg-warning motion-safe:animate-pulse' : 'bg-primary'
                 }`}
                 style={{ width: `${percentComplete}%` }}
               />
@@ -563,6 +578,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {/* Healthy */}
             <button
+              aria-pressed={activeFilter === 'healthy'}
               onClick={() => setActiveFilter(activeFilter === 'healthy' ? 'all' : 'healthy')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'healthy'
@@ -583,6 +599,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
             {/* Redirected */}
             <button
+              aria-pressed={activeFilter === 'redirected'}
               onClick={() => setActiveFilter(activeFilter === 'redirected' ? 'all' : 'redirected')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'redirected'
@@ -603,6 +620,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
             {/* Protected */}
             <button
+              aria-pressed={activeFilter === 'protected'}
               onClick={() => setActiveFilter(activeFilter === 'protected' ? 'all' : 'protected')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'protected'
@@ -623,6 +641,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
             {/* Broken */}
             <button
+              aria-pressed={activeFilter === 'broken'}
               onClick={() => setActiveFilter(activeFilter === 'broken' ? 'all' : 'broken')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'broken'
@@ -632,7 +651,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-                  <XCircle className="w-3.5 h-3.5 text-destructive" /> Broken 404
+                  <XCircle className="w-3.5 h-3.5 text-destructive" /> Broken
                 </span>
                 <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-destructive/30 text-destructive bg-destructive/10 font-bold">
                   {brokenItems.length}
@@ -643,6 +662,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
             {/* Unreachable */}
             <button
+              aria-pressed={activeFilter === 'unreachable'}
               onClick={() => setActiveFilter(activeFilter === 'unreachable' ? 'all' : 'unreachable')}
               className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                 activeFilter === 'unreachable'
@@ -673,17 +693,18 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search evaluated links, target destination URLs, or errors..."
+              aria-label="Search checked links"
+              placeholder="Search by title, address or collection..."
               className="pl-9 h-8.5 text-xs bg-muted/30 border-border"
             />
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Quick Action: Batch Update Redirects */}
+            {/* Both lists open a review with a checkbox per link. */}
             {redirectLinks.length > 0 && (
               <Button
                 size="sm"
-                onClick={() => setReviewingRedirects(true)}
+                onClick={() => setReviewing('redirects')}
                 className="h-8 text-xs gap-1.5 bg-info hover:bg-info/90 text-info-foreground shadow-sm font-medium"
               >
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -691,29 +712,15 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               </Button>
             )}
 
-            {/* Quick Action: Quarantine Dead Links */}
-            {brokenItems.length > 0 && (
+            {brokenLinks.length > 0 && (
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => setConfirmAction('quarantine_broken')}
+                onClick={() => setReviewing('broken')}
                 className="h-8 text-xs gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/15 font-medium"
               >
-                <Archive className="w-3.5 h-3.5" />
-                Quarantine {brokenItems.length} Dead
-              </Button>
-            )}
-
-            {/* Quick Action: Purge Dead Links */}
-            {brokenItems.length > 0 && (
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => setConfirmAction('purge_broken')}
-                className="h-8 text-xs gap-1.5 font-medium"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Purge {brokenItems.length} Dead
+                <XCircle className="w-3.5 h-3.5" />
+                Review {brokenLinks.length} Broken {brokenLinks.length === 1 ? 'Link' : 'Links'}
               </Button>
             )}
           </div>
@@ -723,26 +730,29 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
         <CardContent className="flex-1 min-h-0 overflow-y-auto custom-scrollbar scroll-fade-bottom p-5 space-y-2.5">
           {isLoadingInitialState ? (
             <div className="flex flex-col items-center justify-center h-48 text-center text-muted-foreground space-y-2">
-              <Loader2 className="w-8 h-8 animate-spin text-primary" />
-              <p className="text-xs">Loading health inspection state...</p>
+              <Loader2 className="w-8 h-8 animate-spin motion-reduce:animate-none text-primary" />
+              <p className="text-xs">Loading results...</p>
             </div>
           ) : displayItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-64 text-center text-muted-foreground space-y-3">
               <ShieldCheck className="w-12 h-12 opacity-30 text-primary" />
               <div className="space-y-1">
                 <p className="text-sm font-semibold text-foreground">
-                  {Object.keys(results).length === 0 ? 'No links have been evaluated yet' : 'No links matching the selected filter'}
+                  {checkedLinks.length === 0 ? 'No links checked yet' : 'No links match'}
                 </p>
                 <p className="text-xs text-muted-foreground max-w-sm">
-                  {Object.keys(results).length === 0
-                    ? `Click "Scan Library" above to check the links of your ${allLibraryTabs.length} saved ${allLibraryTabs.length === 1 ? 'tab' : 'tabs'}.`
-                    : searchQuery ? 'Try clearing your search term.' : 'All evaluated links in this category are clear.'}
+                  {allLibraryTabs.length === 0
+                    ? 'Save some web pages first. Browser pages and local files are not checked.'
+                    : checkedLinks.length === 0
+                    ? `Click "Scan Library" above to check your ${linksLabel(allLibraryTabs.length)}.`
+                    : searchQuery ? 'Try clearing your search term.' : 'There are no links with this result.'}
                 </p>
               </div>
             </div>
           ) : (
             displayItems.map((item) => {
               const waybackUrl = getWaybackUrl(item.url);
+              const saved = libraryTab.get(item.url)!;
 
               return (
                 <div
@@ -770,31 +780,24 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-1">
-                      {/* URL Display */}
-                      <div className="flex items-center gap-2">
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-medium text-foreground hover:underline truncate max-w-[550px]"
-                          title={item.url}
-                        >
-                          {item.url}
-                        </a>
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-muted-foreground hover:text-foreground shrink-0"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      </div>
-
+                      {/* The tab as the user knows it, then its address */}
+                      <a
+                        href={item.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        dir="auto"
+                        className="block font-medium text-foreground hover:underline truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        title={saved.title}
+                      >
+                        {saved.title}
+                      </a>
+                      <p className="text-muted-foreground truncate" title={item.url}>
+                        {formatDisplayUrl(item.url)}
+                      </p>
                       {/* Redirect Diff / Target URL */}
                       {item.status === 'redirected' && item.finalUrl && (
                         <div className="flex items-center gap-1.5 text-info font-mono text-[11px] truncate">
-                          <span>Target:</span>
+                          <span>Now at</span>
                           <a
                             href={item.finalUrl}
                             target="_blank"
@@ -807,11 +810,12 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         </div>
                       )}
 
-                      {/* Error or Status message */}
-                      {item.error && (
-                        <p className="text-[11px] text-muted-foreground">
-                          {item.error}
-                        </p>
+                      <p className="text-muted-foreground truncate">
+                        {item.error && <span className="text-foreground">{item.error} · </span>}
+                        In {saved.collections.join(', ')}
+                      </p>
+                      {item.status === 'broken' && mayNeedSignIn(item.url) && (
+                        <p className="text-warning">May only need a sign-in: this site shows private pages as missing</p>
                       )}
                     </div>
                   </div>
@@ -862,6 +866,18 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         Update
                       </Button>
                     )}
+
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      disabled={isPerformingAction}
+                      onClick={() => removeLinks([item.url])}
+                      title="Remove from your collections"
+                      aria-label={`Remove ${saved.title}`}
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </Button>
                   </div>
                 </div>
               );
@@ -872,20 +888,20 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
         {/* Tier 3: Fixed Footer Info */}
         <CardFooter className="shrink-0 p-3 bg-card border-t border-border flex items-center justify-between text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
-            <span>Showing {displayItems.length} of {Object.keys(results).length} {Object.keys(results).length === 1 ? 'link' : 'links'} evaluated</span>
+            <span>Showing {displayItems.length} of {linksLabel(checkedLinks.length)} checked</span>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-muted-foreground">
-              Results cached for 7 days (timeouts and rate limits: 6 hours)
+              Results are kept for 7 days (6 hours for sites that did not answer)
             </span>
           </div>
         </CardFooter>
       </Card>
 
       <LinkReviewDialog
-        open={reviewingRedirects}
-        onOpenChange={setReviewingRedirects}
+        open={reviewing === 'redirects'}
+        onOpenChange={(open) => !open && setReviewing(null)}
         icon={<ArrowRight className="w-5 h-5 text-info" />}
         title="Review redirects"
         description="These saved addresses now lead somewhere else. Updating replaces the saved address with the new one. Links that may no longer show the same page start unticked."
@@ -893,65 +909,18 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
         actions={[{ label: (n) => `Update ${n} ${n === 1 ? 'Link' : 'Links'}`, run: updateRedirects }]}
       />
 
-      {/* Confirmation Dialog for Batch Actions */}
-      <Dialog open={confirmAction !== null} onOpenChange={(open) => !open && setConfirmAction(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-foreground">
-              {confirmAction === 'quarantine_broken' && <Archive className="w-5 h-5 text-destructive" />}
-              {confirmAction === 'purge_broken' && <Trash2 className="w-5 h-5 text-destructive" />}
-              {confirmAction === 'quarantine_broken' && 'Quarantine Dead Links?'}
-              {confirmAction === 'purge_broken' && 'Permanently Delete Dead Links?'}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground pt-2">
-              {confirmAction === 'quarantine_broken' &&
-                `This will move ${brokenItems.length} broken (404/410) ${brokenItems.length === 1 ? 'tab' : 'tabs'} out of their current collections into a new 'Broken Links Archive' collection in your Archive.`}
-              {confirmAction === 'purge_broken' &&
-                `This will permanently delete ${brokenItems.length} broken ${brokenItems.length === 1 ? 'tab' : 'tabs'} from your TwoTab library.`}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="p-3 bg-muted/40 rounded-xl border border-border/80 text-xs text-muted-foreground flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-success shrink-0" />
-            <span>An automatic rolling backup snapshot will be recorded before this action.</span>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setConfirmAction(null)}
-              disabled={isPerformingAction}
-              className="text-xs"
-            >
-              Cancel
-            </Button>
-            {confirmAction === 'quarantine_broken' && (
-              <Button
-                size="sm"
-                onClick={executeQuarantineBroken}
-                disabled={isPerformingAction}
-                className="text-xs bg-destructive hover:bg-destructive text-white gap-1.5"
-              >
-                {isPerformingAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Quarantine ({brokenItems.length})
-              </Button>
-            )}
-            {confirmAction === 'purge_broken' && (
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={executePurgeBroken}
-                disabled={isPerformingAction}
-                className="text-xs gap-1.5"
-              >
-                {isPerformingAction && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Purge ({brokenItems.length})
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LinkReviewDialog
+        open={reviewing === 'broken'}
+        onOpenChange={(open) => !open && setReviewing(null)}
+        icon={<XCircle className="w-5 h-5 text-destructive" />}
+        title="Review broken links"
+        description="These sites say the page no longer exists. Move them to a collection in your Archive to keep the addresses, or delete them. Either can be undone."
+        links={brokenLinks}
+        actions={[
+          { label: (n) => `Delete ${n}`, run: removeLinks, tone: 'destructive' },
+          { label: (n) => `Move ${n} to Archive`, run: archiveBroken },
+        ]}
+      />
     </div>
   );
 }

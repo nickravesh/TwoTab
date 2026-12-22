@@ -126,7 +126,7 @@ Bring your whole library across. Each OneTab group becomes a TwoTab collection, 
 - **Archive** for collections you want out of the way, and **Recently Closed** for tabs you closed in the browser.
 
 ### Tools
-- **Link Health:** a background scan you start, which sorts saved links into Healthy, Redirected, Protected, Broken and Unreachable. It is polite to each site and pauses while you are offline. Update, quarantine to the Archive, or delete in bulk.
+- **Link Health:** a background scan you start, which sorts saved links into Healthy, Redirected, Protected, Broken and Unreachable. It is polite to each site and pauses while you are offline. Review the list, then update, archive or delete the ones you choose.
 - **Duplicates:** exact, tracking-stripped and same-title matches. Keep the first-saved, most recent or largest-collection copy, and merge collections that overlap by 70% or more.
 - **Domain Sorter:** tabs clustered by site (hosting platforms such as github.io stay separate). Move, copy or delete by site, or organize the whole library.
 - **Stale Tabs:** collections saved more than 30, 90, 180 or 365 days ago, to archive, delete, bundle or export.
