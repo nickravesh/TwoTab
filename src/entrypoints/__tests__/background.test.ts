@@ -311,7 +311,7 @@ describe('background service worker', () => {
       expect(env.chrome.contextMenus.create.mock.calls.map(([props]: any[]) => props)).toEqual([
         { id: 'twotab_root', title: 'TwoTab', contexts: ['tab', 'page', 'link', 'selection', 'action'] },
         { id: 'twotab_save_active', parentId: 'twotab_root', title: 'Save Tab', contexts: ['tab', 'page', 'selection', 'action'] },
-        { id: 'twotab_save_selected', parentId: 'twotab_root', title: 'Save Selected Tabs', contexts: ['tab', 'page', 'selection', 'action'] },
+        { id: 'twotab_save_selected', parentId: 'twotab_root', title: 'Save Selected Tabs', contexts: ['tab', 'page', 'action'] },
         { id: 'twotab_save_link', parentId: 'twotab_root', title: 'Save Link to TwoTab', contexts: ['link'] },
         { id: 'twotab_save_window', parentId: 'twotab_root', title: 'Save Current Window', contexts: ['tab', 'page', 'selection', 'action'] },
         { id: 'twotab_open_dashboard', parentId: 'twotab_root', title: 'Open Dashboard', contexts: ['tab', 'page', 'selection', 'link', 'action'] },
@@ -416,6 +416,13 @@ describe('background service worker', () => {
       expect(env.chrome.tabs.remove).toHaveBeenCalledWith([21, 22]);
       expect(env.tabs.map((t) => t.id)).toEqual([23]);
       expect(env.badge.text).toBe('2');
+    });
+
+    it('Save Selected Tabs saves the clicked tab when it is not part of the selection', async () => {
+      env.tabs = [tab(21, 'https://active.com', { highlighted: true, active: true }), tab(22, 'https://clicked.com')];
+      await clickMenu({ menuItemId: 'twotab_save_selected' }, env.tabs[1]);
+      expect(savedGroups()[0].tabs.map((t) => t.url)).toEqual(['https://clicked.com']);
+      expect(env.tabs.map((t) => t.id)).toEqual([21]);
     });
 
     it('Save Selected Tabs falls back to the clicked tab when nothing is highlighted', async () => {

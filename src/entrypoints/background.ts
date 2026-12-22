@@ -243,7 +243,8 @@ export default defineBackground(() => {
           id: 'twotab_save_selected',
           parentId: 'twotab_root',
           title: 'Save Selected Tabs',
-          contexts: ['tab', 'page', 'selection', 'action'],
+          // Not on selected text, where "selected" would mean the text.
+          contexts: ['tab', 'page', 'action'],
         });
 
         // 3. Save Link
@@ -281,7 +282,8 @@ export default defineBackground(() => {
         if (tab) await announceSave(() => saveSpecificTabs([tab], true));
       } else if (info.menuItemId === 'twotab_save_selected') {
         const highlighted = await chrome.tabs.query({ currentWindow: true, highlighted: true });
-        const targets = highlighted && highlighted.length > 0 ? highlighted : (tab ? [tab] : []);
+        // Right-clicking a tab outside the selection means that tab, as in Chrome's own menu.
+        const targets = tab && !highlighted.some((t) => t.id === tab.id) ? [tab] : highlighted;
         if (targets.length > 0) await announceSave(() => saveSpecificTabs(targets, true));
       } else if (info.menuItemId === 'twotab_save_link') {
         const { linkUrl } = info;

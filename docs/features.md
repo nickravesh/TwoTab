@@ -37,7 +37,7 @@ Every save runs in the background service worker, so the same rules always apply
 
 ### Context-menu saves
 
-- **Save Selected Tabs** saves the tabs highlighted in the tab strip (Shift- or ⌘/Ctrl-click to select them).
+- **Save Selected Tabs** saves the tabs highlighted in the tab strip (Shift- or ⌘/Ctrl-click to select them). If you right-click a tab outside the selection, it saves that tab instead.
 - **Save Link** saves the link as a new single-tab collection without opening it.
 
 ### Turning on and changing the keyboard shortcuts
