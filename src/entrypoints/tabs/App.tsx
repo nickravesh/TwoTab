@@ -2011,7 +2011,7 @@ function AppContent() {
     }
   };
 
-  const save = async (action: 'saveTabs' | 'saveAllWindows' | 'saveActiveTab') => {
+  const save = async (action: 'saveTabs' | 'saveAllWindows') => {
     setIsSaving(true);
     try {
       const { text, type } = describeSave(await requestSave(action));
@@ -2026,7 +2026,6 @@ function AppContent() {
 
   const handleSaveCurrentWindow = () => save('saveTabs');
   const handleSaveAllWindows = () => save('saveAllWindows');
-  const handleSaveActiveTab = () => save('saveActiveTab');
 
   const handleCopyGroupUrls = async (shownGroup: TabGroup) => {
     const group = findStoredGroup(shownGroup.id) ?? shownGroup;
@@ -3474,14 +3473,6 @@ function AppContent() {
                       <span className="text-xs font-medium">Save All Windows</span>
                     </div>
                     {shortcuts['save-all-windows'] && <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-all-windows']}</kbd>}
-                  </DropdownMenuItem>
-
-                  <DropdownMenuItem onClick={handleSaveActiveTab} className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted">
-                    <div className="flex items-center gap-2">
-                      <Bookmark className="w-4 h-4 text-primary" />
-                      <span className="text-xs font-medium">Save Active Tab Only</span>
-                    </div>
-                    {shortcuts['save-active-tab'] && <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-active-tab']}</kbd>}
                   </DropdownMenuItem>
 
                   <div role="separator" className="my-1 h-px bg-border/60" />

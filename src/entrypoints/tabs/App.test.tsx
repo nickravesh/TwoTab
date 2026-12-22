@@ -728,24 +728,18 @@ describe('<App /> dashboard', () => {
       expect((await screen.findByRole('alert')).textContent).toContain('Storage quota exceeded');
     });
 
-    it('saves only the active tab from the menu', async () => {
+    it('reports a worker that does not answer', async () => {
+      respondToSaves({});
       render(<App />);
-      await openSaveMenu();
-
-      fireEvent.click(screen.getByText('Save Active Tab Only'));
-
-      await screen.findByText('Saved 1 tab');
-      expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveActiveTab' }, expect.any(Function));
+      fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
+      expect((await screen.findByRole('alert')).textContent).toContain('TwoTab did not answer');
     });
 
-    it('falls back to a generic error when saving the active tab gets no response', async () => {
-      respondToSaves({ saveActiveTab: undefined });
+    it('offers no "save active tab": here that is always the dashboard itself', async () => {
       render(<App />);
       await openSaveMenu();
-
-      fireEvent.click(screen.getByText('Save Active Tab Only'));
-
-      expect((await screen.findByRole('alert')).textContent).toContain('TwoTab did not answer');
+      screen.getByText('Save All Windows');
+      expect(screen.queryByText(/Active Tab/)).toBeNull();
     });
 
     it('shows no shortcut hints while shortcuts are off and offers to turn them on', async () => {
@@ -780,7 +774,6 @@ describe('<App /> dashboard', () => {
       await openSaveMenu();
       const item = (text: string) => screen.getByText(text).closest('[role="menuitem"]') as HTMLElement;
       within(item('Save Current Window')).getByText('Alt+Shift+W');
-      within(item('Save Active Tab Only')).getByText('Alt+Shift+A');
       expect(item('Save All Windows').querySelector('kbd')).toBeNull();
 
       fireEvent.click(screen.getByText('Customize keyboard shortcuts…'));

@@ -130,7 +130,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Click the TwoTab icon in the toolbar, or open the dashboard.',
       'Click "Save Window", or open the split arrow for more options:',
       '"Save All Windows": saves every window into its own collection.',
-      '"Save Active Tab Only": saves just the tab you are looking at.',
+      '"Save Tab" in the popup saves just the tab you are looking at.',
       'Keyboard shortcuts are off by default and TwoTab reserves no keys, because they close tabs. Turn them on in Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts.',
       'Then choose your keys with "Choose keys…" there, or at chrome://extensions/shortcuts. Chrome only lets you pick extension keys on that page.',
     ],
