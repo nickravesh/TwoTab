@@ -366,7 +366,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Filter (Scattered, Already Organized, High Volume), search, or switch between Root Domains and Subdomains.',
       'Consolidate: move or copy a site\'s tabs into a new or existing collection.',
       'Delete a site\'s tabs, or remove single tabs (click "Undo" in the message to bring one back).',
-      'Auto-Organize Library rebuilds all active collections by website (names and colors are replaced; ages are kept).',
+      'Auto-Organize Library rebuilds all active collections by website (names and colors are replaced; each new collection gets the date of its newest tab).',
     ],
     proTip: 'Moving tabs removes collections that end up empty. Every action saves a snapshot first.',
     actionLabel: 'Launch Domain Sorter',

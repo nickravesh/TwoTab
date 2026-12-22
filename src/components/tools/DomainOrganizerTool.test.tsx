@@ -284,6 +284,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Auto-Organize Library/i }));
     expect(screen.getByText('Auto-Organize Entire Library by Domain')).toBeTruthy();
+    screen.getByText(/Each new collection gets the date of its newest tab/);
 
     fireEvent.click(screen.getByRole('button', { name: /At least 5 tabs/i }));
     fireEvent.click(screen.getByRole('button', { name: /Replace & Organize/i }));

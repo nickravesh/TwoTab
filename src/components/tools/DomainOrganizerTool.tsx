@@ -1038,6 +1038,9 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 <p className="text-destructive font-medium">
                   All current collections on the dashboard are replaced: their names and color tags are not kept. Archived collections are not touched.
                 </p>
+                <p>
+                  Each new collection gets the date of its newest tab, so Stale Tabs counts its age from there.
+                </p>
 
                 <div className="p-3 bg-muted/30 rounded-xl border border-border/70 space-y-2 text-xs">
                   <span className="font-semibold text-foreground block">Grouping Threshold:</span>

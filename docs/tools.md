@@ -175,7 +175,7 @@ Each row shows the tab's title, its address, what went wrong in plain words, and
 - Each domain with at least the threshold of unique tabs (3, 5 or 10) gets `<Display> (<root>)`. Everything else goes into `Miscellaneous & Single Links`.
 - Exact duplicate URLs are merged, and the number merged is reported.
 - **All active group names and colors are replaced**; the dialog warns about this, and the button is styled as destructive.
-- Each new group keeps the newest save date of its tabs.
+- Each new group gets the newest save date of its tabs, so Stale Tabs counts its age from there. The dialog says so.
 
 ---
 
