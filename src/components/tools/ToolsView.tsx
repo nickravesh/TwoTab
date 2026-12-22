@@ -45,7 +45,7 @@ export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
       id: 'stale-tabs' as const,
       label: 'Stale Tabs',
       icon: Clock,
-      description: 'Find collections you have not opened in a while, and archive or delete them',
+      description: 'Find collections you saved a long time ago, and archive or delete them',
     },
   ];
 

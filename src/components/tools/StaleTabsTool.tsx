@@ -162,6 +162,9 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
     return selectedGroupsList.reduce((acc, g) => acc + g.tabCount, 0);
   }, [selectedGroupsList]);
 
+  // The preview shows what the buttons would do: they act on the selection.
+  const remainingAfterArchive = impactSummary.totalActiveGroups - selectedGroupsList.length;
+
   // Bundling acts on what the user selected (and can see), never on hidden groups.
   const bundleCandidates = useMemo(
     () => selectedGroupsList.filter((g) => g.tabCount <= 2),
@@ -502,12 +505,18 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                 </span>
               </div>
               <p className="text-2xs text-muted-foreground leading-relaxed">
-                Moving them to Archive will reduce your active dashboard from{' '}
-                <strong className="text-foreground">{impactSummary.totalActiveGroups} collections</strong> down to{' '}
-                <strong className="text-foreground font-semibold text-success">
-                  {impactSummary.remainingActiveGroups} active collections
-                </strong>
-                . All {impactSummary.matchingInactiveTabs} tabs remain safely preserved in the Archive tab.
+                {selectedGroupsList.length === 0 ? (
+                  'Select collections below to move them to the Archive.'
+                ) : (
+                  <>
+                    Moving the{' '}
+                    <strong className="text-foreground">
+                      {selectedGroupsList.length} selected {selectedGroupsList.length === 1 ? 'collection' : 'collections'}
+                    </strong>{' '}
+                    ({selectedTabsCount} {selectedTabsCount === 1 ? 'tab' : 'tabs'}) to the Archive leaves{' '}
+                    <strong className="text-foreground">{remainingAfterArchive}</strong> on your dashboard. Nothing is deleted.
+                  </>
+                )}
               </p>
             </div>
 
@@ -519,9 +528,9 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               </div>
               <span className="text-muted-foreground font-light text-sm">→</span>
               <div className="text-center px-1">
-                <div className="text-2xs text-success uppercase font-medium">After Clean</div>
+                <div className="text-2xs text-success uppercase font-medium">After</div>
                 <div className="font-bold text-success">
-                  {impactSummary.remainingActiveGroups} {impactSummary.remainingActiveGroups === 1 ? 'collection' : 'collections'}
+                  {remainingAfterArchive} {remainingAfterArchive === 1 ? 'collection' : 'collections'}
                 </div>
               </div>
             </div>
@@ -714,6 +723,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                     {/* Checkbox */}
                     <input
                       type="checkbox"
+                      aria-label={`Select ${group.name}`}
                       checked={isSelected}
                       onChange={() => toggleSelectGroup(group.id)}
                       className="w-4 h-4 rounded border-border text-primary focus:ring-primary accent-primary cursor-pointer shrink-0"

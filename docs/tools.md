@@ -191,7 +191,7 @@ Each row shows the tab's title, its address, what went wrong in plain words, and
 ### Selection
 
 - Selection is opt-out: every matching group starts selected.
-- Counts and actions apply only to selected groups that are **visible** under the current search.
+- Counts, the before/after preview and actions apply only to selected groups that are **visible** under the current search.
 
 ### Actions
 

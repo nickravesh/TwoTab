@@ -93,6 +93,21 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     expect(screen.queryByText(/Fresh Daily Tabs/i)).toBeNull();
   });
 
+  it('the before/after preview follows the selection', () => {
+    render(<StaleTabsTool tabGroups={mockTabGroups} />);
+    const preview = () => screen.getByText('After').parentElement!.textContent;
+    expect(preview()).toBe('After1 collection');
+    screen.getByText('2 selected collections');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Old Summer Vacation/ }));
+    expect(preview()).toBe('After2 collections');
+    screen.getByText('1 selected collection');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Legacy Project Spec/ }));
+    expect(preview()).toBe('After3 collections');
+    screen.getByText('Select collections below to move them to the Archive.');
+  });
+
   it('switches time horizon filter to 1 Month and 6 Months', () => {
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
