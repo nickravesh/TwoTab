@@ -28,6 +28,17 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 4. **`public/theme-init.js` runs before first paint** in the popup and the dashboard. *Automated:* the dark theme is set before `<body>` exists.
 5. **Favicons from `chrome-extension://<id>/_favicon/`.** *Automated:* the endpoint serves an image, and saved tabs show loaded favicons in the dashboard. **Manual:** a glance at the popup, the Inspector and the Domain Sorter.
 
+### Manual checks to do
+
+These fixes from the [UI/UX analysis](uiux_analysis.md) pass their automated tests, but the test browser cannot show the last step. Check each one once in a real Chrome with `.output/chrome-mv3` loaded unpacked (`npm run build` first). When a check passes, delete its row; when it fails, move it to **Open items**.
+
+| Done | Check | Steps | Expected | Why it needs a person |
+|---|---|---|---|---|
+| ☐ | **Placeholders survive an update** (R6) | 1. In Settings → Saving & Restoring, set After Restoring Collection to **Remove from TwoTab**. 2. Restore a collection of 20 web pages. 3. Switch to 2 of the tabs that have not loaded yet. 4. At `chrome://extensions`, click the reload icon on TwoTab's card. 5. Open the dashboard | The placeholders close, and every page that had not loaded is in a new collection, "Unopened tabs from before the update". In a new window the first tab loads at once, so that is 17 tabs | The test browser treats every tab as visible, so placeholders load at once, and the extension does not come back after a reload there |
+| ☐ | **Restoring and saving from the toolbar popup** (O1, O2) | 1. Click the TwoTab icon in the toolbar and restore a collection of 11 or more tabs. 2. Count the tabs in the new window. 3. Click the icon again and choose **Save Window**. 4. Open the popup once more within 10 minutes | Step 2: every web page of the collection is there. Step 4: the popup says how many tabs were saved, and how many stayed open and why | Tests open the popup as a page in a tab. Chrome closes the real popup when another window or tab takes over |
+| ☐ | **Save Selected Tabs on a tab outside the selection** (M11) | 1. Select two tabs in the tab strip (⌘/Ctrl-click). 2. Right-click a third tab and choose TwoTab → **Save Selected Tabs** | Only the third tab is saved and closed; the two selected tabs stay open | Tests cannot open Chrome's own tab menu |
+| ☐ | **A private page is not offered for deletion** (O25) | 1. Save a link to an issue in a private GitHub repository that you can open. 2. Run Tools → Link Health → **Scan Library**. 3. Open **Review N Broken Links** | The link is listed as one that may only need a sign-in, and its checkbox starts unticked | It needs a real private page; tests answer every address locally |
+
 ### Open items
 
 | # | Sev | Issue | Notes |
@@ -37,7 +48,7 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 
 Items 1, 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed). Item 9, the smaller UI/UX review findings, is fixed; see [UI/UX review fixes](#uiux-review-fixes-v1181).
 
-A second, full [UI/UX analysis](uiux_analysis.md) followed on v1.18.2. Its [fix log](uiux_analysis.md#part-4--fix-log) lists every finding with its commit, and the two that wait for a product decision (M8, and part of M9).
+A second, full [UI/UX analysis](uiux_analysis.md) followed on v1.18.2. Its [fix log](uiux_analysis.md#part-4--fix-log) lists every finding with its commit. All of them are fixed or decided; four fixes are listed under [Manual checks to do](#manual-checks-to-do).
 
 ### By design (documented, not bugs)
 
@@ -47,7 +58,9 @@ A second, full [UI/UX analysis](uiux_analysis.md) followed on v1.18.2. Its [fix 
 - **The stored AI analysis** keeps each tab's embedding in IndexedDB with no expiry, so tabs are analysed only once. Clear All Data and Remove Model empty it.
 - **Sorting new tabs** is only offered once the model is on the device, and only into collections you named.
 - **Recently Closed** records every tab you close in the browser, except internal pages, incognito tabs, and tabs TwoTab closes after saving them.
-- **Inspector restores** always keep the collection. Card restores follow the "After Restore" preference.
+- **Save All Windows** closes the saved tabs but keeps every window open, with a New Tab page. Pop-up windows and installed apps are left alone.
+- **Save Tab** and **Save Selected Tabs** make one collection even when the tabs come from different Chrome tab groups; only saving a window splits by group.
+- **Inspector restores** always keep the collection. Card restores follow the "After Restoring Collection" preference.
 
 ---
 
