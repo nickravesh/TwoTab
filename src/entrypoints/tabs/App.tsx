@@ -2000,11 +2000,18 @@ function AppContent() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleToggleSidebar]);
 
+  /** The list in Settings. The library's own error screen covers an unreadable storage. */
+  const refreshSnapshots = () => {
+    getRollingBackupSnapshots()
+      .then(setBackupSnapshots)
+      .catch((err) => console.warn('Could not read the snapshots:', err));
+  };
+
   const loadData = async () => {
     try {
       // Also refresh preferences & rolling snapshots
       getUserPreferences().then(setUserPreferencesState);
-      getRollingBackupSnapshots().then(setBackupSnapshots);
+      refreshSnapshots();
 
       const [dashboardData, archiveData, closedData] = await Promise.all([
         getGroups(),
@@ -2078,7 +2085,7 @@ function AppContent() {
           loadData();
         }
         if (changes._backupSnapshots) {
-          getRollingBackupSnapshots().then(setBackupSnapshots);
+          refreshSnapshots();
         }
         if (changes[PREFERENCES_STORAGE_KEY]) {
           const stored = changes[PREFERENCES_STORAGE_KEY]?.newValue as Partial<UserPreferences> | undefined;
