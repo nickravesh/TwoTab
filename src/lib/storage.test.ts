@@ -56,6 +56,9 @@ import {
   updateGroups,
   getFaviconUrl,
   updateLibrary,
+  undoLibraryChange,
+  type LibraryState,
+  type LibraryUndo,
   exportAsJson,
   MAX_JSON_IMPORT_BYTES,
   MAX_TEXT_IMPORT_BYTES,
@@ -1938,26 +1941,21 @@ describe('Storage round trips, limits and failure paths', () => {
 
     it('does not write when the transform returns null', async () => {
       seed(library());
-      const onSnapshot = vi.fn();
-      expect(await updateLibrary(() => null, { snapshot: true, onSnapshot })).toBeNull();
+      const onUndo = vi.fn();
+      expect(await updateLibrary(() => null, { snapshot: true, onUndo })).toBeNull();
       expect(mock.local.writeCount).toBe(0);
-      expect(onSnapshot).not.toHaveBeenCalled();
+      expect(onUndo).not.toHaveBeenCalled();
     });
 
-    it('snapshots the pre-change state and reports its timestamp', async () => {
+    it('snapshots the pre-change state', async () => {
       seed(library());
-      let snapshotTs = 0;
-      await updateLibrary(
-        (state) => ({ next: { tabGroups: state.tabGroups.slice(1) }, result: null }),
-        { snapshot: true, onSnapshot: (ts) => { snapshotTs = ts; } }
-      );
+      await updateLibrary((state) => ({ next: { tabGroups: state.tabGroups.slice(1) }, result: null }), { snapshot: true });
 
       expect(mock.local.tabGroups.map((g) => g.id)).toEqual([12]);
       const snaps = mock.local.snapshots;
       expect(snaps).toHaveLength(1);
-      expect(snapshotTs).toBe(snaps[0].timestamp);
       expect(snaps[0].data).toEqual(library());
-      expect(await restoreFromRollingBackup(snapshotTs)).toBe(true);
+      expect(await restoreFromRollingBackup(snaps[0].timestamp)).toBe(true);
       expect(mock.local.tabGroups).toEqual(library().tabGroups);
     });
 
@@ -2016,5 +2014,54 @@ describe('text exports read back in', () => {
     const res = await importOneTabOrPlainText(text, 'merge');
     expect(res.skipped).toEqual([]);
     expect(chromeMock.local.tabGroups.map((g) => g.tabs)).toEqual([tabs]);
+  });
+});
+
+describe('undoLibraryChange', () => {
+  const g = (id: number, urls: string[], extra: Partial<TabGroup> = {}): TabGroup => ({
+    id,
+    date: '2026-01-01T00:00:00.000Z',
+    name: `G${id}`,
+    tabs: urls.map((u) => ({ title: u, url: `https://${u}.com` })),
+    ...extra,
+  });
+  const active = [g(1, ['a', 'b']), g(2, ['c']), g(3, ['d'])];
+  const archived = [g(9, ['z'])];
+
+  /** Runs a change and returns its undo record. */
+  const change = async (next: (s: LibraryState) => Partial<LibraryState>) => {
+    let undo: LibraryUndo | undefined;
+    await updateLibrary((s) => ({ next: next(s), result: true }), { onUndo: (u) => (undo = u) });
+    return undo!;
+  };
+
+  beforeEach(() => {
+    seed({ tabGroups: active, archivedGroups: archived });
+  });
+
+  it('reverses edits, removals, additions and moves between the lists, in place', async () => {
+    const undo = await change((s) => ({
+      // 1 loses a tab, 2 moves to the Archive, 3 is deleted, 4 is new
+      tabGroups: [{ ...s.tabGroups[0], tabs: [s.tabGroups[0].tabs[0]] }, g(4, ['new'])],
+      archivedGroups: [s.tabGroups[1], ...s.archivedGroups],
+    }));
+    expect(undo.changes).toHaveLength(4); // the untouched archived group is not part of it
+
+    await undoLibraryChange(undo);
+    expect(db().tabGroups).toEqual(active);
+    expect(db().archivedGroups).toEqual(archived);
+  });
+
+  it('is empty for a write that changes nothing', async () => {
+    expect((await change((s) => ({ tabGroups: [...s.tabGroups] }))).changes).toEqual([]);
+  });
+
+  it('still recognises the change when storage hands keys back in another order', async () => {
+    const undo = await change(() => ({ tabGroups: [g(5, ['x'], { color: undefined })] }));
+    const [stored] = db().tabGroups;
+    seed({ tabGroups: [{ tabs: stored.tabs.map((t: any) => ({ url: t.url, title: t.title })), name: stored.name, id: stored.id, date: stored.date }] });
+
+    await undoLibraryChange(undo);
+    expect(db().tabGroups).toEqual(active);
   });
 });

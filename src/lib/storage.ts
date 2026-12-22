@@ -622,14 +622,15 @@ export interface LibraryUpdate<R> {
  *   1. reads the CURRENT active and archived lists (never a stale UI copy),
  *   2. runs `transform` — returning `null` aborts without writing,
  *   3. optionally writes a rolling safety snapshot of the pre-change state,
- *   4. writes the changed lists in a single atomic `set`.
+ *   4. writes the changed lists in a single atomic `set`,
+ *   5. optionally hands back a record that `undoLibraryChange()` can reverse.
  */
 export async function updateLibrary<R>(
   transform: (state: LibraryState) => LibraryUpdate<R> | null,
   options: {
     snapshot?: boolean;
-    /** Receives the timestamp of the snapshot holding the pre-change state (read inside the lock). */
-    onSnapshot?: (timestamp: number) => void;
+    /** Receives the record that reverses this change, once it is written. */
+    onUndo?: (undo: LibraryUndo) => void;
   } = {}
 ): Promise<R | null> {
   return storageQueue.enqueue(async () => {
@@ -641,23 +642,97 @@ export async function updateLibrary<R>(
     const update = transform(state);
     if (update === null) return null;
 
-    if (options.snapshot) {
-      await writeRollingSnapshotUnlocked({ force: true });
-      if (options.onSnapshot) {
-        // Newest snapshot = the state just before this write (identical
-        // snapshots are never duplicated, so this is exact).
-        const res = await chrome.storage.local.get('_backupSnapshots');
-        const list = (res._backupSnapshots as BackupSnapshot[]) || [];
-        const newest = list.reduce((max, s) => Math.max(max, s.timestamp), 0);
-        if (newest > 0) options.onSnapshot(newest);
-      }
-    }
+    if (options.snapshot) await writeRollingSnapshotUnlocked({ force: true });
     const write: Record<string, TabGroup[]> = {};
     if (update.next.tabGroups) write.tabGroups = update.next.tabGroups;
     if (update.next.archivedGroups) write.archivedGroups = update.next.archivedGroups;
     if (Object.keys(write).length > 0) await safeStorageSet(write);
+    options.onUndo?.(diffLibrary(state, { ...state, ...update.next }));
     return update.result;
   });
+}
+
+interface PlacedGroup {
+  list: GroupListKey;
+  position: number;
+  group: TabGroup;
+}
+
+/**
+ * What one library change did: every group it added, removed, edited or moved
+ * between the lists, before and after. It holds only those groups, so undoing
+ * never touches anything else (a window saved meanwhile stays saved).
+ */
+export interface LibraryUndo {
+  changes: Array<{ before: PlacedGroup | null; after: PlacedGroup | null }>;
+}
+
+/** Same group with the same content. Compares fields, because storage reorders keys. */
+function sameGroup(a: PlacedGroup | null, b: PlacedGroup | null): boolean {
+  if (!a || !b) return a === b;
+  if (a.list !== b.list) return false;
+  const [x, y] = [a.group, b.group];
+  if (x === y) return true;
+  return (
+    x.id === y.id &&
+    x.date === y.date &&
+    (x.name ?? '') === (y.name ?? '') &&
+    (x.color ?? '') === (y.color ?? '') &&
+    x.tabs.length === y.tabs.length &&
+    x.tabs.every((t, i) => t.url === y.tabs[i].url && t.title === y.tabs[i].title)
+  );
+}
+
+function placeGroups(state: LibraryState): Map<number, PlacedGroup> {
+  const placed = new Map<number, PlacedGroup>();
+  for (const list of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
+    state[list].forEach((group, position) => placed.set(group.id, { list, position, group }));
+  }
+  return placed;
+}
+
+function diffLibrary(before: LibraryState, after: LibraryState): LibraryUndo {
+  const old = placeGroups(before);
+  const now = placeGroups(after);
+  const changes: LibraryUndo['changes'] = [];
+  for (const id of new Set([...old.keys(), ...now.keys()])) {
+    const change = { before: old.get(id) ?? null, after: now.get(id) ?? null };
+    if (!sameGroup(change.before, change.after)) changes.push(change);
+  }
+  return { changes };
+}
+
+/**
+ * Reverses a change recorded by `updateLibrary({ onUndo })` and leaves every
+ * other collection as it is. Rejects, changing nothing, when one of the
+ * collections it touched was edited since: putting the old version back would
+ * lose that edit.
+ */
+export async function undoLibraryChange(undo: LibraryUndo): Promise<void> {
+  const done = await updateLibrary((state) => {
+    const now = placeGroups(state);
+    const idOf = (c: LibraryUndo['changes'][number]) => (c.before ?? c.after)!.group.id;
+    if (!undo.changes.every((c) => sameGroup(now.get(idOf(c)) ?? null, c.after))) return null;
+
+    const lists: LibraryState = { tabGroups: [...state.tabGroups], archivedGroups: [...state.archivedGroups] };
+    // Edited in place: swap the old version in. Everything else is taken out
+    // first, then what was there before goes back at its old position.
+    const rest = undo.changes.filter((c) => {
+      if (!c.before || !c.after || c.before.list !== c.after.list) return true;
+      const list = lists[c.before.list];
+      list[list.findIndex((g) => g.id === c.before!.group.id)] = c.before.group;
+      return false;
+    });
+    for (const { after } of rest) {
+      if (after) lists[after.list] = lists[after.list].filter((g) => g.id !== after.group.id);
+    }
+    const returning = rest.flatMap((c) => (c.before ? [c.before] : [])).sort((a, b) => a.position - b.position);
+    for (const { list, position, group } of returning) {
+      lists[list].splice(Math.min(position, lists[list].length), 0, group);
+    }
+    return { next: lists, result: true };
+  });
+  if (!done) throw new Error('some of these collections were changed since');
 }
 
 /**

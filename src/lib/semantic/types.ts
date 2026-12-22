@@ -2,7 +2,7 @@
 // TwoTab Intelligent Tab Grouping — Semantic Subsystem Types
 // =============================================================================
 
-import type { Tab, TabGroup, TabGroupColor } from '../storage';
+import type { LibraryUndo, Tab, TabGroup, TabGroupColor } from '../storage';
 
 // Re-export core storage primitives for unified semantic imports
 export type { Tab, TabGroup, TabGroupColor };
@@ -178,7 +178,8 @@ export interface ReorganizationPlan {
 
 export interface ReorganizationResult {
   success: boolean;
-  snapshotTimestamp: number;
+  /** Reverses exactly this change; pass to undoLibraryChange(). Set on success. */
+  undo?: LibraryUndo;
   updatedGroups: TabGroup[];
   /** True when the library changed since the scan and nothing was written. */
   conflict?: boolean;

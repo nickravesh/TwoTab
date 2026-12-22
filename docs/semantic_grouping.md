@@ -306,7 +306,7 @@ On the labelled sample, names that fit their topic rose from 68% to 92%. On a la
 
 **After a successful apply**
 - The scan cache is cleared and the dashboard reloads.
-- A toast offers **Undo**, which calls `rollbackReorganization(snapshotTimestamp)` (a restore of the pre-apply snapshot).
+- A toast offers **Undo**, which passes the `undo` record in the result to `undoLibraryChange()`. It reverses only the collections this step changed, so a window saved meanwhile stays. If one of them was edited since, nothing changes and the message points to the snapshot.
 - The pre-apply library also stays available in Settings → Rolling Backups.
 
 Only the collections chosen in the scope step are passed as `originalGroups`. Nothing else in the library changes, and the archive is never touched.
@@ -406,8 +406,6 @@ One function is implemented and tested but **not called** in production:
 - `computeSimilarityMatrix` (`similarity.ts`)
 
 The unused visualisations (`SemanticConstellation`, `VectorSpectrum`, `CohesionRing`) and their 2-D projection helpers (`projection.ts`) have been removed.
-
-(`rollbackReorganization` is now used by the Undo action.)
 
 ---
 

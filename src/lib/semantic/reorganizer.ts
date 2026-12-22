@@ -9,13 +9,13 @@
 // 4. New groups keep the newest date of the collections their tabs came from
 // 5. Only {title, url} reach storage (no embeddings or internal fields)
 // 6. Unique ids for every new group
-// 7. Rollback to the pre-apply snapshot (rollbackReorganization)
+// 7. Returns an undo record that reverses only this change (undoLibraryChange)
 // =============================================================================
 
 import {
   type TabGroup,
   type Tab,
-  restoreFromRollingBackup,
+  type LibraryUndo,
   updateLibrary,
   generateUniqueGroupId,
 } from '../storage';
@@ -139,7 +139,7 @@ export async function applyReorganization(
   plan: ReorganizationPlan
 ): Promise<ReorganizationResult> {
   let conflict = false;
-  let snapshotTimestamp = 0;
+  let undo: LibraryUndo | undefined;
   try {
     const finalGroups = await updateLibrary(({ tabGroups, archivedGroups }) => {
       const currentById = new Map(tabGroups.map((g) => [g.id, g]));
@@ -183,48 +183,24 @@ export async function applyReorganization(
       }
 
       return { next: { tabGroups: next }, result: next };
-    }, { snapshot: true, onSnapshot: (ts) => (snapshotTimestamp = ts) });
+    }, { snapshot: true, onUndo: (record) => (undo = record) });
 
     if (!finalGroups) {
       return {
         success: false,
-        snapshotTimestamp: 0,
         updatedGroups: [],
         conflict,
         error: conflict ? LIBRARY_CHANGED_ERROR : 'Nothing to apply: no groups were proposed.',
       };
     }
 
-    // snapshotTimestamp was captured inside the lock, so a later auto-backup
-    // cannot make Undo restore the post-apply state.
-    return { success: true, snapshotTimestamp, updatedGroups: finalGroups };
+    return { success: true, undo, updatedGroups: finalGroups };
   } catch (err: any) {
     console.error('[TwoTab AI] Reorganization failed:', err);
     return {
       success: false,
-      snapshotTimestamp: 0,
       updatedGroups: [],
       error: err?.message || String(err),
     };
-  }
-}
-
-/**
- * Rolls back a reorganization to the state captured at snapshotTimestamp.
- */
-export async function rollbackReorganization(
-  snapshotTimestamp: number
-): Promise<boolean> {
-  try {
-    const success = await restoreFromRollingBackup(snapshotTimestamp);
-    if (success) {
-      console.log(`[TwoTab AI] Successfully rolled back to snapshot ${snapshotTimestamp}`);
-    } else {
-      console.error(`[TwoTab AI] Failed to restore snapshot ${snapshotTimestamp}`);
-    }
-    return success;
-  } catch (err) {
-    console.error('[TwoTab AI] Rollback exception:', err);
-    return false;
   }
 }

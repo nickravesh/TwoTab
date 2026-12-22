@@ -3,12 +3,11 @@ import { installChromeMock, type MemoryStorageArea } from '../../../tests/helper
 import {
   applyReorganization,
   planReorganization,
-  rollbackReorganization,
   LIBRARY_CHANGED_ERROR,
 } from './reorganizer';
 import type { ReorganizationPlan } from './types';
 import type { TabGroup } from '../storage';
-import { getRollingBackupSnapshots } from '../storage';
+import { appendTabGroup, getRollingBackupSnapshots, renameGroup, undoLibraryChange } from '../storage';
 
 describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
   let mockStorage: MemoryStorageArea;
@@ -55,12 +54,9 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
 
     const res = await applyReorganization(plan);
     expect(res.success).toBe(true);
-    expect(res.snapshotTimestamp).toBeGreaterThan(0);
 
     const snapshots = await getRollingBackupSnapshots();
-    const used = snapshots.find((snap) => snap.timestamp === res.snapshotTimestamp);
-    // Original 2 groups preserved in the snapshot used for Undo
-    expect(used?.data.tabGroups).toEqual(initialGroups);
+    expect(snapshots[0].data.tabGroups).toEqual(initialGroups);
 
     // The new group takes the scanned group's place. The tab it did not take
     // stays in its own collection (same id, name, date and color), and the
@@ -128,19 +124,40 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     }
   });
 
-  it('allows rolling back reorganization using snapshot timestamp', async () => {
+  describe('undo', () => {
     const plan: ReorganizationPlan = {
       originalGroups: [initialGroups[0]],
       proposedGroups: [{ id: 0, date: '', name: 'All', color: 'green', tabs: initialGroups[0].tabs }],
     };
 
-    const res = await applyReorganization(plan);
-    expect(res.success).toBe(true);
-    expect(mockStorage.tabGroups.map((g) => g.name)).toEqual(['All', 'Untouched Work']);
+    it('puts the previous collections back', async () => {
+      const res = await applyReorganization(plan);
+      expect(mockStorage.tabGroups.map((g) => g.name)).toEqual(['All', 'Untouched Work']);
 
-    const rolledBack = await rollbackReorganization(res.snapshotTimestamp);
-    expect(rolledBack).toBe(true);
-    expect(mockStorage.tabGroups).toEqual(initialGroups);
+      await undoLibraryChange(res.undo!);
+      expect(mockStorage.tabGroups).toEqual(initialGroups);
+    });
+
+    it('keeps a window saved after the grouping, and edits to other collections', async () => {
+      const res = await applyReorganization(plan);
+      const saved = { id: 900, date: '2026-10-02T10:00:00Z', name: 'Saved meanwhile', tabs: [{ title: 'New', url: 'https://new.com' }] };
+      await appendTabGroup(saved);
+      await renameGroup(102, 'Renamed Work');
+
+      await undoLibraryChange(res.undo!);
+      expect(mockStorage.tabGroups.map((g) => g.name).sort()).toEqual(['Renamed Work', 'Saved meanwhile', 'Unorganized Mess']);
+      expect(mockStorage.tabGroups).toContainEqual(initialGroups[0]);
+    });
+
+    it('refuses, changing nothing, when a new group was edited since', async () => {
+      const res = await applyReorganization(plan);
+      const created = mockStorage.tabGroups.find((g) => g.name === 'All')!;
+      await renameGroup(created.id, 'My name');
+      const before = mockStorage.tabGroups;
+
+      await expect(undoLibraryChange(res.undo!)).rejects.toThrow('changed since');
+      expect(mockStorage.tabGroups).toEqual(before);
+    });
   });
 
   it('writes nothing when no group is proposed', async () => {
@@ -202,24 +219,6 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
     expect(ids).toContain(102); // the untouched group keeps its id
   });
 
-  it('returns the pre-apply snapshot even if another snapshot is taken right after', async () => {
-    const plan: ReorganizationPlan = {
-      originalGroups: [initialGroups[0]],
-      proposedGroups: [{ id: 0, date: '', name: 'Merged', color: 'green', tabs: initialGroups[0].tabs }],
-    };
-    const res = await applyReorganization(plan);
-    expect(res.success).toBe(true);
-
-    // e.g. the 6-hourly alarm fires right after applying
-    const { createRollingBackup } = await import('../storage');
-    await createRollingBackup(true);
-
-    const snapshots = await getRollingBackupSnapshots();
-    const used = snapshots.find((s) => s.timestamp === res.snapshotTimestamp)!;
-    expect(used.data.tabGroups?.map((g) => g.name)).toEqual(['Unorganized Mess', 'Untouched Work']);
-    expect(snapshots[0].timestamp).not.toBe(res.snapshotTimestamp);
-  });
-
   describe('failure paths', () => {
     afterEach(() => {
       vi.restoreAllMocks();
@@ -238,7 +237,7 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
       expect(res.success).toBe(false);
       expect(res.error).toMatch(/quota exceeded/i);
       expect(res.updatedGroups).toEqual([]);
-      expect(res.snapshotTimestamp).toBe(0);
+      expect(res.undo).toBeUndefined();
       expect(mockStorage.tabGroups).toEqual(initialGroups);
       expect(consoleError).toHaveBeenCalled();
     });
@@ -257,14 +256,6 @@ describe('Storage Safety & Reorganization (reorganizer.ts)', () => {
       expect(res.error).toBe(LIBRARY_CHANGED_ERROR);
       // The deleted tabs are not resurrected.
       expect(mockStorage.tabGroups).toEqual([initialGroups[1]]);
-    });
-
-    it('returns false when rolling back to an unknown snapshot timestamp', async () => {
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      await expect(rollbackReorganization(123456789)).resolves.toBe(false);
-      expect(mockStorage.tabGroups).toEqual(initialGroups);
-      expect(consoleError).toHaveBeenCalled();
     });
   });
 

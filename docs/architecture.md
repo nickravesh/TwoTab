@@ -246,7 +246,8 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | Primitive | Purpose |
 |---|---|
 | `safeStorageSet(data)` | `chrome.storage.local.set` that rejects on `runtime.lastError` |
-| `updateLibrary(transform, { snapshot })` | **The bulk-mutation primitive.** Inside the lock it reads the current active and archived lists, runs `transform`, optionally writes a rolling snapshot, and writes the changed lists in one `set`. If `transform` returns `null`, nothing is written. Used by all four tools and by the semantic reorganiser |
+| `updateLibrary(transform, { snapshot, onUndo })` | **The bulk-mutation primitive.** Inside the lock it reads the current active and archived lists, runs `transform`, optionally writes a rolling snapshot, and writes the changed lists in one `set`. If `transform` returns `null`, nothing is written. Used by all four tools and by the semantic reorganiser |
+| `undoLibraryChange(undo)` | Reverses one `updateLibrary` change from the record its `onUndo` received: the groups it added, removed, edited or moved, and nothing else. If one of those groups was edited since, it rejects and changes nothing |
 | `removeTabsByRef(groups, refs)` | Pure helper. Removes the referenced tabs, verifying each one by URL (the index is a hint), skips references that no longer match, and prunes empty groups. Also returns an `undo` record: each affected group's metadata and position, and each removed tab with its index |
 | `restoreRemovedTabs(undo)` | Targeted undo for `removeTabsByRef`. Inside the lock it puts each tab back at its index (or at the end if the group is now shorter), recreates a pruned group at its old position, restores into the Archive if the group moved there, and leaves every other change untouched |
 | `mutateGroupById(id, fn)` (internal) | Finds a group in **either** list and updates it. Used by rename, colour, reorder and add |

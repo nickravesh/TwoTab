@@ -5,6 +5,8 @@ import {
   deleteGroupFromAnyList, 
   removeTabsWithUndo,
   restoreRemovedTabs,
+  undoLibraryChange,
+  type LibraryUndo,
   getRelativeTime, 
   type Tab,
   type TabGroup, 
@@ -64,7 +66,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ToastProvider, useToast } from '@/components/Toaster';
+import { ToastProvider, useToast, type ToastOptions } from '@/components/Toaster';
 import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
@@ -156,7 +158,6 @@ import {
   getCachedSemanticScan,
   saveSemanticScanCache,
   clearSemanticScanCache,
-  rollbackReorganization,
   deleteCachedModel,
   checkBrowserModelCache,
   resolveEmbeddings,
@@ -1605,6 +1606,22 @@ function AppContent() {
     newTabCount > 0 &&
     sortTargets.length > 0;
 
+  /**
+   * The Undo of a bulk change. It reverses only what that change touched, so
+   * anything saved meanwhile stays, and it refuses when those collections were
+   * edited since.
+   */
+  const undoOption = (undo: LibraryUndo | undefined, doneText: string): ToastOptions =>
+    undo && undo.changes.length > 0
+      ? {
+          undo: async () => {
+            await undoLibraryChange(undo);
+            await loadData();
+            return doneText;
+          },
+        }
+      : {};
+
   /** Every collection saved so far now counts as sorted. */
   const markAllSorted = async () => {
     const now = Date.now();
@@ -1655,14 +1672,14 @@ function AppContent() {
 
   /** Moves the chosen tabs; true when the dialog can close. */
   const handleApplySort = async (moves: TabMove[]): Promise<boolean> => {
-    let snapshotTimestamp: number | null = null;
+    let undo: LibraryUndo | undefined;
     try {
       const result = await updateLibrary(
         (state) => {
           const r = applyTabMoves(state.tabGroups, moves);
           return r.moved === 0 ? null : { next: { tabGroups: r.groups }, result: r };
         },
-        { snapshot: true, onSnapshot: (t) => (snapshotTimestamp = t) }
+        { snapshot: true, onUndo: (record) => (undo = record) }
       );
       await markAllSorted();
       await loadData();
@@ -1672,19 +1689,10 @@ function AppContent() {
       }
       const destinations = new Set(moves.map((m) => m.toGroupId)).size;
       const skipped = result.skipped > 0 ? ` ${result.skipped} could not be moved because they changed.` : '';
-      const undoAt = snapshotTimestamp;
       showMessage(
         `Moved ${result.moved} ${result.moved === 1 ? 'tab' : 'tabs'} into ${destinations} ${destinations === 1 ? 'collection' : 'collections'}.${skipped}`,
         'success',
-        undoAt
-          ? {
-              undo: async () => {
-                if (!(await rollbackReorganization(undoAt))) throw new Error('the snapshot is gone');
-                await loadData();
-                return 'Tabs are back where they were.';
-              },
-            }
-          : undefined
+        undoOption(undo, 'Tabs are back where they were.')
       );
       return true;
     } catch (err: any) {
@@ -1718,19 +1726,10 @@ function AppContent() {
       // Tabs left in saved windows were looked at: they are not "new" any more.
       await markAllSorted();
       await loadData();
-      const snapshotTimestamp = result.snapshotTimestamp;
       showMessage(
         'Intelligent grouping applied.',
         'success',
-        snapshotTimestamp
-          ? {
-              undo: async () => {
-                if (!(await rollbackReorganization(snapshotTimestamp))) throw new Error('the snapshot is gone');
-                await loadData();
-                return 'Grouping undone. Your previous collections are back.';
-              },
-            }
-          : undefined
+        undoOption(result.undo, 'Grouping undone. Your previous collections are back.')
       );
       return true;
     }
