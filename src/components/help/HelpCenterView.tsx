@@ -295,7 +295,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                     <Badge variant="outline" className="text-2xs py-0 px-1.5">4 Tools</Badge>
                   </div>
                   <p className="text-2xs text-muted-foreground leading-relaxed">
-                    Audit dead 404 links with Wayback recovery, purge marketing tracking duplicates, cluster library by domains, and review dormant stale tabs.
+                    Find broken links and replace them with archived copies, remove tabs you saved twice, sort your library by website, and review collections you saved long ago.
                   </p>
                 </div>
               </div>

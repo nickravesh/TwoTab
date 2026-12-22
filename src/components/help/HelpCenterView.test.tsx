@@ -44,7 +44,7 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
     expect(screen.getByText('Link Health', { selector: '[class*="font-bold"]' })).toBeDefined();
     expect(screen.getByText('Duplicates', { selector: '[class*="font-bold"]' })).toBeDefined();
     expect(screen.getByText('Domain Sorter', { selector: '[class*="font-bold"]' })).toBeDefined();
-    expect(screen.getByText('Stale Tabs & Aging Purifier')).toBeDefined();
+    expect(screen.getByText('Stale Tabs', { selector: '[class*="font-bold"]' })).toBeDefined();
   });
 
   it('filters content live when typing in the search input', () => {

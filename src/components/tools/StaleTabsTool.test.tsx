@@ -87,7 +87,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
   it('renders impact preview and stale collections matching 3 months horizon', () => {
     render(<StaleTabsTool tabGroups={mockTabGroups} />);
 
-    expect(screen.getByText('Inactive Collections Review')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Stale Tabs' })).toBeTruthy();
     expect(collectionOrder()).toEqual(['Legacy Project Spec', 'Old Summer Vacation']);
     // 5-day old group should NOT appear under 90-day horizon
     expect(screen.queryByText(/Fresh Daily Tabs/i)).toBeNull();

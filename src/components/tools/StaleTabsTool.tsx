@@ -390,7 +390,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-sm font-semibold text-foreground tracking-tight">
-                    Inactive Collections Review
+                    Stale Tabs
                   </h2>
                   <Badge
                     variant="outline"
