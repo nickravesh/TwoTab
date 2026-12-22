@@ -60,6 +60,8 @@ interface FakeTab {
   pinned?: boolean;
   active?: boolean;
   highlighted?: boolean;
+  incognito?: boolean;
+  windowType?: 'normal' | 'popup' | 'app';
 }
 
 interface Env {
@@ -98,6 +100,7 @@ const flush = async (rounds = 3) => {
 };
 
 function matches(tab: FakeTab, info: chrome.tabs.QueryInfo, currentWindowId: number): boolean {
+  if (info.windowType && (tab.windowType ?? 'normal') !== info.windowType) return false;
   if (info.currentWindow && tab.windowId !== currentWindowId) return false;
   if (info.windowId !== undefined && tab.windowId !== info.windowId) return false;
   if (info.active !== undefined && Boolean(tab.active) !== info.active) return false;
@@ -581,6 +584,12 @@ describe('background service worker', () => {
       await expect(send({ action: 'saveAllWindows' })).resolves.toEqual(report({ status: 'success', count: 2, collections: 2 }));
 
       expect(savedGroups().map((g) => g.tabs.map((t) => t.url)).sort()).toEqual([['https://w1.com'], ['https://w2.com']]);
+    });
+
+    it('saveAllWindows leaves pop-up and app windows alone', async () => {
+      env.tabs = [tab(101, 'https://w1.com'), tab(102, 'https://login.com', { windowId: 2, windowType: 'popup' }), tab(103, 'https://music.com', { windowId: 3, windowType: 'app' })];
+      await expect(send({ action: 'saveAllWindows' })).resolves.toMatchObject({ count: 1, collections: 1 });
+      expect(env.tabs.map((t) => t.id)).toEqual(expect.arrayContaining([102, 103]));
     });
 
     it('saveTabs answers no_tabs when every tab is protected', async () => {

@@ -130,7 +130,7 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 | `action` | Sent by | Behaviour | Response |
 |---|---|---|---|
 | `saveTabs` | Popup and dashboard "Save Window" | `saveCurrentWindowTabs()` | A `SaveReport` (`src/lib/saveReport.ts`): `status` `success` or `no_tabs`, the tabs saved, and how many stayed open and why. Or `{status:'error', message}` |
-| `saveAllWindows` | Popup and dashboard save menu | One group per window | same |
+| `saveAllWindows` | Popup and dashboard save menu | One group per browser window (`windowType: 'normal'`; pop-up and app windows are left alone) | same |
 | `saveActiveTab` | Popup "Save Tab" | `saveSpecificTabs([tab])` | same |
 | `restoreGroup` `{groupId}` | Popup "Restore" | `restoreSavedGroup()` → `restoreTabGroup`. Runs here because Chrome closes the popup when the new window takes focus, which would stop a restore part-way. A second request for the same collection answers `busy` | `{status:'success', result}` / `{status:'busy'}` / `{status:'error', message}` |
 | `startLinkHealthScan` | Link Health tool | Connectivity pre-flight, then a new `HealthScanController` over the unique checkable URLs of **active** groups | `{status:'started', total}` / `{status:'offline', message}` / `{status:'error', message}` |

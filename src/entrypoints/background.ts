@@ -687,7 +687,8 @@ export default defineBackground(() => {
    */
   async function saveAllWindowsTabs(): Promise<SaveReport> {
     const byWindow = new Map<number, chrome.tabs.Tab[]>();
-    for (const tab of await chrome.tabs.query({})) {
+    // Only browser windows: a site's pop-up or an installed app is not a set of tabs.
+    for (const tab of await chrome.tabs.query({ windowType: 'normal' })) {
       if (tab.windowId === undefined) continue;
       byWindow.set(tab.windowId, [...(byWindow.get(tab.windowId) ?? []), tab]);
     }
