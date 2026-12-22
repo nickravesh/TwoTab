@@ -664,7 +664,8 @@ export default defineBackground(() => {
       const result = await restoreTabGroup(group);
       const { text, type } = describeRestore(result);
       if (type === 'error' || result.skipped > 0) await leaveNotice(text, type);
-      return { status: 'success', result };
+      const { undo: _undo, ...summary } = result; // large, and the popup has no use for it
+      return { status: 'success', result: summary };
     } catch (e: any) {
       await leaveNotice(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
       throw e;

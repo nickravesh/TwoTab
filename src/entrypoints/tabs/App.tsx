@@ -66,6 +66,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ToastProvider, useToast } from '@/components/Toaster';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
+import { LARGE_RESTORE, RestoreConfirmDialog } from '@/components/RestoreConfirmDialog';
 import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
@@ -388,6 +389,11 @@ function tabCountLabel(shown: number, total: number): string {
   return shown < all ? `${shown} of ${all} ${noun}` : `${all} ${noun}`;
 }
 
+/** A searched card shows some tabs but restores the whole collection, so its button says so. */
+function restoreLabel(shown: number, total: number, normal = 'Restore'): string {
+  return shown < total ? `Restore all ${total}` : normal;
+}
+
 function MarqueeText({
   text,
   className = '',
@@ -690,7 +696,7 @@ function ListCardItem({
             className="btn-spring h-7 px-3 text-xs font-medium bg-primary/15 hover:bg-primary/25 text-primary border border-primary/20 rounded-lg shadow-xs flex items-center gap-1.5" 
             onClick={() => handleRestoreGroup(group)}
           >
-            <RotateCcw className="h-3 w-3 text-primary" /> Restore Collection
+            <RotateCcw className="h-3 w-3 text-primary" /> {restoreLabel(group.tabs.length, fullTabCount(group.id), 'Restore Collection')}
           </Button>
         </div>
       </div>
@@ -1005,7 +1011,7 @@ function GridCardItem({
             className="btn-spring h-7 px-3 text-xs font-medium bg-primary/15 hover:bg-primary/25 text-primary border border-primary/20 rounded-lg shadow-xs flex items-center gap-1.5" 
             onClick={() => handleRestoreGroup(group)}
           >
-            <RotateCcw className="h-3 w-3 text-primary" /> Restore
+            <RotateCcw className="h-3 w-3 text-primary" /> {restoreLabel(group.tabs.length, fullTabCount(group.id))}
           </Button>
         </div>
       </CardFooter>
@@ -1352,7 +1358,8 @@ function AppContent() {
   const [editingName, setEditingName] = useState('');
   const { show: showMessage } = useToast();
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
-  const [restoreAllConfirm, setRestoreAllConfirm] = useState(false);
+  /** Collections waiting for the user to confirm a large restore. */
+  const [restoreConfirm, setRestoreConfirm] = useState<{ groups: TabGroup[]; filtered: boolean } | null>(null);
   const [clearAllConfirm, setClearAllConfirm] = useState(false);
   const [clearHistoryConfirm, setClearHistoryConfirm] = useState(false);
   const [pendingReplaceImport, setPendingReplaceImport] = useState<
@@ -2123,30 +2130,26 @@ function AppContent() {
     loadData();
   };
 
-  const handleRestoreGroup = async (shownGroup: TabGroup) => {
-    // Restore the full stored group, even when the card shows search matches only.
-    const group = findStoredGroup(shownGroup.id) ?? shownGroup;
+  const restoreCollections = async (collections: TabGroup[]) => {
     try {
-      const result = await restoreTabGroup(group, userPreferences);
+      const result =
+        collections.length === 1
+          ? await restoreTabGroup(collections[0], userPreferences)
+          : await restoreAllTabGroups(collections, userPreferences);
       const { text, type } = describeRestore(result);
-      showMessage(text, type);
+      showMessage(text, type, undoRemovalOption(result.undo, loadData));
       if (result.removed) loadData();
     } catch (e) {
-      console.error('Error restoring group:', e);
-      showMessage('Failed to restore collection', 'error');
+      console.error('Error restoring:', e);
+      showMessage(collections.length === 1 ? 'Failed to restore collection' : 'Failed to restore collections', 'error');
     }
   };
 
-  const handleRestoreAllGroups = async () => {
-    try {
-      const result = await restoreAllTabGroups(groups, userPreferences);
-      const { text, type } = describeRestore(result);
-      showMessage(text, type);
-      if (result.removed) loadData();
-    } catch (e) {
-      console.error('Error restoring all groups:', e);
-      showMessage('Failed to restore collections', 'error');
-    }
+  const handleRestoreGroup = (shownGroup: TabGroup) => {
+    // Restore the full stored group, even when the card shows search matches only.
+    const group = findStoredGroup(shownGroup.id) ?? shownGroup;
+    if (group.tabs.length > LARGE_RESTORE) setRestoreConfirm({ groups: [group], filtered: false });
+    else void restoreCollections([group]);
   };
 
   const handleStartRename = (group: TabGroup) => {
@@ -2528,6 +2531,9 @@ function AppContent() {
     return filterAndSortTabGroups(currentTabGroups, selectedColorFilters, deferredSearch, sortOption, meaningScore);
   }, [currentTabGroups, selectedColorFilters, deferredSearch, sortOption, meaningScore]);
 
+  const isFiltered = deferredSearch.trim() !== '' || selectedColorFilters.size > 0;
+  const restoreAllLabel = isFiltered ? `Restore ${filteredAndSortedGroups.length.toLocaleString()} Shown` : 'Restore All';
+
   const filteredRecentlyClosed = useMemo(() => {
     if (!deferredSearch) return recentlyClosed;
     const lower = deferredSearch.toLowerCase();
@@ -2660,34 +2666,17 @@ function AppContent() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Restore All Confirmation Alert Dialog */}
-      <AlertDialog open={restoreAllConfirm} onOpenChange={setRestoreAllConfirm}>
-        <AlertDialogContent className="border-border bg-card shadow-apple-popover max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-foreground flex items-center gap-2 text-base font-semibold">
-              <RotateCcw className="w-4 h-4 text-primary" />
-              Restore All Saved Tabs?
-            </AlertDialogTitle>
-            <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
-              This will open <strong className="text-foreground font-semibold">{groups.reduce((acc, g) => acc + g.tabs.length, 0)} {groups.reduce((acc, g) => acc + g.tabs.length, 0) === 1 ? 'tab' : 'tabs'}</strong> across <strong className="text-foreground font-semibold">{groups.length} {groups.length === 1 ? 'collection' : 'collections'}</strong>. Do you want to proceed?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="gap-2 sm:gap-0 pt-4">
-            <AlertDialogCancel onClick={() => setRestoreAllConfirm(false)} className="btn-spring h-8 text-xs font-medium border-border text-foreground hover:bg-muted">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction 
-              onClick={() => {
-                setRestoreAllConfirm(false);
-                handleRestoreAllGroups();
-              }} 
-              className="btn-spring h-8 text-xs bg-primary hover:bg-primary/90 text-primary-foreground font-medium shadow-sm"
-            >
-              Restore All
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RestoreConfirmDialog
+        groups={restoreConfirm?.groups ?? null}
+        filtered={restoreConfirm?.filtered}
+        prefs={userPreferences}
+        onCancel={() => setRestoreConfirm(null)}
+        onConfirm={() => {
+          const { groups: chosen } = restoreConfirm!;
+          setRestoreConfirm(null);
+          void restoreCollections(chosen);
+        }}
+      />
 
       {/* Replace Import Confirmation */}
       <AlertDialog open={!!pendingReplaceImport} onOpenChange={(open) => !open && setPendingReplaceImport(null)}>
@@ -3311,18 +3300,23 @@ function AppContent() {
               </DropdownMenu>
             )}
 
-            {/* 4. Restore All Action */}
-            {activeTab === 'dashboard' && groups.length > 0 && (
+            {/* 4. Restore All, or only what the search and color filter show */}
+            {activeTab === 'dashboard' && filteredAndSortedGroups.length > 0 && (
               <Button 
                 variant="outline" 
                 size="sm" 
-                onClick={() => setRestoreAllConfirm(true)} 
-                title="Restore All"
-                aria-label="Restore All"
+                onClick={() =>
+                  setRestoreConfirm({
+                    groups: filteredAndSortedGroups.map((g) => findStoredGroup(g.id) ?? g),
+                    filtered: isFiltered,
+                  })
+                }
+                title={restoreAllLabel}
+                aria-label={restoreAllLabel}
                 className="btn-spring h-9 gap-1.5 text-xs text-muted-foreground hover:text-foreground border-border/80 bg-card hover:bg-muted/70 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.7),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.3)] rounded-lg font-medium transition-all"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                {!compactToolbar && <span>Restore All</span>}
+                {!compactToolbar && <span>{restoreAllLabel}</span>}
               </Button>
             )}
 

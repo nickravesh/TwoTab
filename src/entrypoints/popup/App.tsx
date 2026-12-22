@@ -44,6 +44,7 @@ import {
   Palette,
   X,
 } from 'lucide-react';
+import { LARGE_RESTORE, RestoreConfirmDialog } from '@/components/RestoreConfirmDialog';
 import { openDashboard } from '@/lib/dashboardTab';
 import { collectionName } from '@/lib/collectionName';
 import { takeNotice, type Notice } from '@/lib/notices';
@@ -122,6 +123,8 @@ function PopupContent() {
   const [isSaving, setIsSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  /** A large collection waiting for the user to confirm its restore. */
+  const [restoreConfirm, setRestoreConfirm] = useState<TabGroup | null>(null);
   /** The collection being restored, while the background opens its tabs. */
   const [restoringId, setRestoringId] = useState<number | null>(null);
   /** What happened while the popup was closed (the last save or restore). */
@@ -208,7 +211,12 @@ function PopupContent() {
    * The background restores: Chrome closes this popup as soon as the new window
    * takes focus, and a restore running here would stop part-way.
    */
-  const handleRestoreGroup = async (group: TabGroup) => {
+  const handleRestoreGroup = (group: TabGroup) => {
+    if (group.tabs.length > LARGE_RESTORE) setRestoreConfirm(group);
+    else void restore(group);
+  };
+
+  const restore = async (group: TabGroup) => {
     if (restoringId !== null) return;
     setRestoringId(group.id);
     try {
@@ -267,6 +275,18 @@ function PopupContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <RestoreConfirmDialog
+        groups={restoreConfirm ? [restoreConfirm] : null}
+        prefs={userPreferences}
+        onCancel={() => setRestoreConfirm(null)}
+        onConfirm={() => {
+          const group = restoreConfirm!;
+          setRestoreConfirm(null);
+          void restore(group);
+        }}
+        className="max-w-[320px] p-5"
+      />
 
       {/* 1. Header (Compact Top Bar) */}
       <header className="flex items-center justify-between px-4 py-2.5 border-b border-border/70 bg-card/90 dark:bg-card/80 backdrop-blur-xl shrink-0 relative z-20 shadow-[0_1px_2px_0_rgba(15,23,42,0.03)] dark:shadow-[0_2px_6px_0_rgba(0,0,0,0.3)]">

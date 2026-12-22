@@ -1517,7 +1517,7 @@ describe('Storage integrity guarantees', () => {
 
     it('restoreTabGroup with "remove" deletes an archived group', async () => {
       const res = await restoreTabGroup(archived(), { ...DEFAULT_USER_PREFERENCES, restoreBehavior: 'remove' });
-      expect(res).toEqual({ count: 2, skipped: 0, groupsCount: 1, removed: true });
+      expect(res).toMatchObject({ count: 2, skipped: 0, groupsCount: 1, removed: true });
       expect(db().archivedGroups).toEqual([]);
     });
 
@@ -1532,7 +1532,7 @@ describe('Storage integrity guarantees', () => {
       it('stay saved when the rest of the collection is restored and removed', async () => {
         mock.local.seed({ tabGroups: [mixed] });
         const res = await restoreTabGroup(mixed, removePrefs);
-        expect(res).toEqual({ count: 1, skipped: 1, groupsCount: 1, removed: true });
+        expect(res).toMatchObject({ count: 1, skipped: 1, groupsCount: 1, removed: true });
         expect(db().tabGroups).toEqual([{ ...mixed, tabs: [settings] }]);
         expect(describeRestore(res)).toEqual({
           type: 'success',
@@ -1551,7 +1551,7 @@ describe('Storage integrity guarantees', () => {
       it('stay saved when several collections are restored at once', async () => {
         mock.local.seed({ tabGroups: [mixed, internal, web] });
         const res = await restoreAllTabGroups([mixed, internal, web], removePrefs);
-        expect(res).toEqual({ count: 2, skipped: 2, groupsCount: 2, removed: true });
+        expect(res).toMatchObject({ count: 2, skipped: 2, groupsCount: 2, removed: true });
         expect(db().tabGroups).toEqual([{ ...mixed, tabs: [settings] }, internal]);
         expect(describeRestore(res).text).toBe("Restored 2 tabs from 2 collections. 2 browser pages can't be reopened and were kept");
       });

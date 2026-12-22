@@ -321,6 +321,19 @@ describe('<PopupApp />', () => {
     expect(button.disabled).toBe(false);
   });
 
+  it('asks before opening a very large collection', async () => {
+    const huge = { ...RESEARCH, tabs: Array.from({ length: 150 }, (_, i) => ({ title: `T${i}`, url: `https://site.com/${i}` })) };
+    setupChrome({ tabGroups: [huge] });
+    render(<App />);
+    fireEvent.click(within(await stashCard('Research Paper Tabs')).getByRole('button', { name: /Restore/i }));
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog.textContent).toContain('Open 150 tabs?');
+    expect(mock.chrome.runtime.sendMessage).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open 150 Tabs' }));
+    expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'restoreGroup', groupId: 101 }, expect.any(Function));
+  });
+
   it('reloads the list when the restore took the collection out', async () => {
     mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: unknown) => void) => {
       mock.local.seed({ tabGroups: [RESEARCH] });

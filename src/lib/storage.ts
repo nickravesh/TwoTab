@@ -881,7 +881,7 @@ export interface RemovedTabs {
  * are checked against storage (see removeTabsByRef), so a stale page can't
  * remove the wrong tab. Collections left empty are deleted.
  */
-export async function removeTabsWithUndo(refs: TabRef[]): Promise<RemovedTabs> {
+export async function removeTabsWithUndo(refs: TabRef[], options: { snapshot?: boolean } = {}): Promise<RemovedTabs> {
   const outcome = await updateLibrary<RemovedTabs>(({ tabGroups, archivedGroups }) => {
     const active = removeTabsByRef(tabGroups, refs);
     const archived = removeTabsByRef(archivedGroups, refs, 'archivedGroups');
@@ -897,7 +897,7 @@ export async function removeTabsWithUndo(refs: TabRef[]): Promise<RemovedTabs> {
         undo: { groups: [...active.undo.groups, ...archived.undo.groups] },
       },
     };
-  });
+  }, options);
   return outcome ?? { removedCount: 0, prunedGroupIds: [], undo: { groups: [] } };
 }
 
@@ -1193,24 +1193,8 @@ export interface RestoreResult {
   groupsCount: number;
   /** True when the opened tabs were taken out of the library ('remove'). */
   removed: boolean;
-}
-
-/**
- * Takes the tabs a restore opened out of the library, wherever their
- * collections live now. Tabs that could not be opened stay saved; a collection
- * is deleted only when nothing is left in it.
- */
-async function removeRestoredTabs(groups: TabGroup[]): Promise<void> {
-  const refs: TabRef[] = groups.flatMap((g) =>
-    (g.tabs || []).flatMap((t, tabIndex) => (t && isRestorableUrl(t.url) ? [{ groupId: g.id, tabIndex, url: t.url }] : []))
-  );
-  await updateLibrary(({ tabGroups, archivedGroups }) => ({
-    next: {
-      tabGroups: removeTabsByRef(tabGroups, refs).groups,
-      archivedGroups: removeTabsByRef(archivedGroups, refs).groups,
-    },
-    result: true,
-  }));
+  /** With 'remove': puts the tabs back in the library (restoreRemovedTabs). */
+  undo?: RemovedTabsUndo;
 }
 
 /**
@@ -1247,13 +1231,23 @@ async function restoreGroups(
   if (openable.length === 0) return { count: 0, skipped, groupsCount: 0, removed: false };
 
   await openTabsForRestore(openable, destination, prefs);
-  if (behavior === 'remove') await removeRestoredTabs(groups);
+
+  // Take out exactly the tabs that were opened, wherever their collections live
+  // now. What could not be opened stays saved.
+  let undo: RemovedTabsUndo | undefined;
+  if (behavior === 'remove') {
+    const refs: TabRef[] = groups.flatMap((g) =>
+      (g.tabs || []).flatMap((t, tabIndex) => (t && isRestorableUrl(t.url) ? [{ groupId: g.id, tabIndex, url: t.url }] : []))
+    );
+    undo = (await removeTabsWithUndo(refs, { snapshot: groups.length > 1 })).undo;
+  }
 
   return {
     count: openable.length,
     skipped,
     groupsCount: groups.filter((g) => filterRestorableTabs(g.tabs).length > 0).length,
     removed: behavior === 'remove',
+    ...(undo ? { undo } : {}),
   };
 }
 

@@ -130,7 +130,7 @@ To open the Inspector, click the title area, double-click the card, or press the
 
 ### During a search
 
-While you search, a card shows only the tabs that match, its count reads like "1 of 3 tabs", and the matching text is highlighted in tab titles and collection names. **Inspect, Restore and Copy still act on the whole collection.**
+While you search, a card shows only the tabs that match, its count reads like "1 of 3 tabs", and the matching text is highlighted in tab titles and collection names. **Inspect, Restore and Copy still act on the whole collection**; the button says so ("Restore all 90").
 
 ### Restoring
 
@@ -142,7 +142,9 @@ Restores follow **Settings → Tab Workflow & Restoration Rules**:
   - **Large Collections Only** (the default): restores with more than 10 tabs (configurable to 5, 10, 15 or 20) open as dormant placeholders, which load their page as soon as you switch to them, click them or type. Updating or reloading TwoTab closes placeholders; any that are not in a collection are put into a new one, "Unopened tabs from before the update".
   - **Always.**
   - **Never.**
-- **Restore All** in the header asks for confirmation first.
+- **Restore All** in the header says how many tabs it opens, how they load and whether the collections are removed, and asks first. While a search or color filter is on, it reads **Restore N Shown** and restores only the collections on screen, each with all of its tabs.
+- **Large collections:** restoring one with more than 100 tabs, from a card or the popup, asks first too.
+- When a restore removes collections, the message offers **Undo**, and a snapshot is saved first when there is more than one.
 
 ---
 

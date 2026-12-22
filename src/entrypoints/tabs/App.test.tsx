@@ -620,7 +620,8 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Restore All/ }));
       const dialog = await screen.findByRole('alertdialog');
-      expect(dialog.textContent).toContain('This will open 3 tabs across 2 collections');
+      expect(dialog.textContent).toContain('Open 3 tabs from 2 collections?');
+      expect(dialog.textContent).toContain('The collections stay in TwoTab');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -634,7 +635,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Restore All/ }));
       const dialog = await screen.findByRole('alertdialog');
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Restore All' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Open 3 Tabs' }));
 
       await screen.findByText('Restored 3 tabs from 2 collections');
       expect(mock.chrome.windows.create).toHaveBeenCalledWith({
@@ -642,6 +643,54 @@ describe('<App /> dashboard', () => {
         focused: true,
       });
       expect(ids(mock.local.tabGroups)).toEqual([1, 2]);
+    });
+
+    it('restores only the collections a filter shows, whole, and says so', async () => {
+      render(<App />);
+      const alpha = await groupCard('Alpha Research Group');
+      fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'Google' } });
+      await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
+      // The card shows one of its two tabs, but restores both.
+      within(alpha).getByRole('button', { name: 'Restore all 2' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Restore 1 Shown' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('Only the collections your search or color filter shows');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Open 2 Tabs' }));
+
+      await screen.findByText('Restored 2 tabs');
+      expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: ALPHA.tabs.map((t) => t.url), focused: true });
+    });
+
+    it('Restore All with Remove warns, snapshots first, and can be undone', async () => {
+      setupChrome({ prefs: { restoreBehavior: 'remove' } });
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      fireEvent.click(screen.getByRole('button', { name: 'Restore All' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('then remove them from TwoTab');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Open 3 Tabs' }));
+
+      await screen.findByText('Restored 3 tabs from 2 collections & removed them from TwoTab');
+      expect(mock.local.tabGroups).toEqual([]);
+      expect(mock.local.snapshots.at(-1)!.data.tabGroups).toEqual([ALPHA, BETA]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await screen.findByText('Restored 3 tabs');
+      expect(mock.local.tabGroups).toEqual([ALPHA, BETA]);
+    });
+
+    it('asks before opening a very large collection', async () => {
+      const huge = { ...ALPHA, tabs: Array.from({ length: 1200 }, (_, i) => ({ title: `T${i}`, url: `https://site.com/${i}` })) };
+      setupChrome({ tabGroups: [huge] });
+      render(<App />);
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByRole('button', { name: 'Restore' }));
+
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog.textContent).toContain('Open 1,200 tabs?');
+      expect(dialog.textContent).toContain('They open as placeholders');
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(mock.chrome.windows.create).not.toHaveBeenCalled();
     });
   });
 
