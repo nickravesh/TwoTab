@@ -24,7 +24,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools. It reopens 
 - **Feedback.**
   - Bulk actions use the shadcn `<Dialog>` confirmation.
   - Failures are reported with `role="alert"` messages; successes with `role="status"`.
-  - Every bulk action (clean, merge, consolidate, delete a site, Auto-Organize, archive, bundle, purge) offers **Undo** too. It reverses only what the action changed, so anything saved meanwhile stays; if one of those collections was edited since, nothing changes and the message points to the snapshot.
+  - Every bulk action (clean, merge, consolidate, delete a site, Auto-Organize, archive, bundle, delete links) offers **Undo** too. It reverses only what the action changed, so anything saved meanwhile stays; if one of those collections was edited since, nothing changes and the message points to the snapshot.
   - Single-item deletes run immediately and show a toast with **Undo** for 10 s (paused while the toast is hovered or focused). The toast belongs to the dashboard, so it stays when you switch tools; ⌘/Ctrl+Z also undoes the newest step. Undo (`restoreRemovedTabs`) puts the removed tabs back at their positions, recreates a collection that was pruned, follows a collection into the Archive if it moved there, and keeps every other change made meanwhile. They are also snapshot-backed.
 - **Recovery.** Settings → Backups keeps the 10 most recent unique snapshots.
 

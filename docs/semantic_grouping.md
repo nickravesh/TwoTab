@@ -357,7 +357,7 @@ The code comments describe this persistence accurately.
 - Turning on search by meaning shows the same dialog with its own title. Sorting new tabs is only offered once the model is on the device, so it never downloads it.
 
 **The dialog**
-- States: "~23 MB One-Time Download" from **huggingface.co**, "100% Local & Private", "Works Offline".
+- States: "~23 MB One-Time Download" from **huggingface.co**, "Runs on Your Device", "Works Offline". The model's technical name is under **Technical details**.
 - Explains that the model can be removed later.
 
 **Revoking**

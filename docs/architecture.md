@@ -86,9 +86,12 @@ src/
 ├── components/
 │   ├── ui/                        shadcn primitives
 │   ├── TabGroupInspectorModal.tsx Per-group workspace (accessible dialog, FLIP animation)
+│   ├── Toaster.tsx                The one message host: stacking, Undo, ⌘/Ctrl+Z
+│   ├── ProgressiveList.tsx        Draws long lists as they scroll
+│   ├── HighlightedText.tsx · ColorTagMenuItems.tsx · RestoreConfirmDialog.tsx   Shared by the dashboard, popup, Inspector and Review
 │   ├── help/                      Help Center view + content (helpData.ts)
 │   ├── semantic/                  Consent / Progress / Preview dialogs
-│   └── tools/                     ToolsView + Link Health, Duplicates, Domain Sorter, Stale Tabs
+│   └── tools/                     ToolsView + Link Health, Duplicates, Domain Sorter, Stale Tabs, and their shared LinkReviewDialog and SnapshotNote
 ├── entrypoints/                   background, popup, tabs (dashboard), dormant, __tests__
 ├── hooks/
 │   ├── useTheme.ts                Theme state, cross-context sync, circular ripple
@@ -98,12 +101,12 @@ src/
 │   ├── importParsers.ts           Pure parsers for HTML bookmarks, CSV, Markdown, OneTab/plain text
 │   ├── colors.ts                  The single group colour palette
 │   ├── theme.ts                   Theme registry and persistence
-│   ├── textSearch.ts                Word search and highlighting, shared by every search box
+│   ├── textSearch.ts              Word search and highlighting, shared by every search box
 │   ├── collectionName.ts · siteInfo.ts   Names for unnamed collections, and which website an address belongs to
 │   ├── saveReport.ts · notices.ts · placeholders.ts · dashboardTab.ts   Save results, popup notices, placeholder recovery, opening the dashboard
 │   ├── deduplication.ts · domainOrganizer.ts · linkHealth.ts · staleTabs.ts   Tool engines
 │   ├── semantic/                  Normalisation, provider, clustering, naming, scan cache, reorganiser
-│   ├── utils.ts · version.ts
+│   ├── utils.ts · version.ts · platform.ts   Helpers, the version, and ⌘ or Ctrl in shortcut labels
 └── workers/embedding.worker.ts
 
 tests/helpers/                     Shared test code: chrome mock, synthetic vectors, fixtures

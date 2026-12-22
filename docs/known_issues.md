@@ -37,6 +37,8 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 
 Items 1, 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issues fixed](#remaining-issues-fixed). Item 9, the smaller UI/UX review findings, is fixed; see [UI/UX review fixes](#uiux-review-fixes-v1181).
 
+A second, full [UI/UX analysis](uiux_analysis.md) followed on v1.18.2. Its [fix log](uiux_analysis.md#part-4--fix-log) lists every finding with its commit, and the two that wait for a product decision (M8, and part of M9).
+
 ### By design (documented, not bugs)
 
 - **Domain Sorter "Auto-Organize"** replaces all active collections. The dialog says so, the confirm button is styled as destructive, and a snapshot is taken first.

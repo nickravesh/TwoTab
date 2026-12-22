@@ -154,7 +154,7 @@ Bring your whole library across. Each OneTab group becomes a TwoTab collection, 
 | <kbd>⌘</kbd> <kbd>K</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> | Dashboard | Search |
 | <kbd>⌘</kbd> <kbd>B</kbd> or <kbd>⌘</kbd> <kbd>\\</kbd> | <kbd>Ctrl</kbd> <kbd>B</kbd> or <kbd>Ctrl</kbd> <kbd>\\</kbd> | Dashboard | Show or hide the sidebar |
 | <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>F</kbd> | Inspector | Filter the collection's tabs |
-| <kbd>⌘</kbd> <kbd>Z</kbd> | <kbd>Ctrl</kbd> <kbd>Z</kbd> | Inspector | Undo the last delete or extract (6 seconds) |
+| <kbd>⌘</kbd> <kbd>Z</kbd> | <kbd>Ctrl</kbd> <kbd>Z</kbd> | Dashboard, Tools, Inspector | Undo the last change while its message is shown (10 seconds) |
 | <kbd>⌥</kbd> <kbd>↑</kbd> / <kbd>↓</kbd> | <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>↓</kbd> | Inspector | Move the focused tab |
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>Delete</kbd> <kbd>Esc</kbd> | same | Inspector | Move focus, select, open, delete, close |
 
