@@ -229,7 +229,7 @@ It is deleted when:
 
 | Mode | Behaviour |
 |---|---|
-| **Merge (Safe)** (default) | Adds the imported groups to the library. Ids that collide are re-keyed |
+| **Merge (Safe)** (default) | Writes a snapshot, then adds the imported groups to the library. From a JSON backup, groups that are already there with the same content are skipped. Ids that collide are re-keyed |
 | **Replace All** | Asks for confirmation, writes a snapshot, then replaces **both** lists with the imported data |
 
 ### Entry points
@@ -243,19 +243,16 @@ It is deleted when:
 - **Accepted shapes:**
   - an object with at least one of `tabGroups` / `archivedGroups` as an array;
   - a bare `TabGroup[]` (legacy backup), imported as active groups.
-- **Rejected:**
-  - invalid JSON;
-  - objects with neither array;
-  - backups that contain no groups. This means Replace can never wipe the library by accident;
-  - any group without a numeric `id` or without `tabs[].url` strings.
-- **Sanitising:**
+- **Refused, changing nothing** (`JsonImportError`):
+  - text that is not JSON, or a backup that was cut off (`incomplete`);
+  - objects with neither array, and backups with no readable groups. This means Replace can never wipe the library by accident.
+- **Repaired or skipped, and counted in the result:**
   - only known fields are kept;
-  - a missing or invalid `date` becomes now;
-  - an unknown `color` is dropped;
-  - a missing tab title becomes the URL.
-- **Ids:**
-  - Replace rejects duplicate ids;
-  - Merge re-keys any id that collides, including ids repeated inside the payload.
+  - a missing or invalid `date` becomes now, a missing `id` gets a new one, an unknown `color` is dropped, a missing tab title becomes the URL;
+  - a tab without an address, and an entry that is not a group, are skipped. The rest of the backup is still imported.
+- **Ids** that repeat, in the payload or in the library, are re-keyed.
+
+Every import, JSON or text, returns the record that undoes it, and the message offers **Undo**. `describeJsonImport()` words the result.
 
 ### 7.2 `importOneTabOrPlainText(text, mode)`: everything else
 

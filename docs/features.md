@@ -256,7 +256,7 @@ Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, 
    - **Dormant Tab Restoration**
 3. **Import, Export & Backups**
    - **Export:** JSON, Markdown, OneTab TXT, HTML Bookmarks or CSV. Download a file, or copy to the clipboard.
-   - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library. **Replace All** asks for confirmation and takes a snapshot first. If a list holds lines with no address, the result says how many were not imported, and **Show** lists them. Suspended tabs are imported as the page they stand for.
+   - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library, and skips collections of a TwoTab backup you already have. A damaged entry in a backup is skipped, not the whole file. The message counts what was added and skipped, and offers **Undo**. **Replace All** asks for confirmation and takes a snapshot first. If a list holds lines with no address, the result says how many were not imported, and **Show** lists them. Suspended tabs are imported as the page they stand for.
    - **Backups:** a snapshot every 6 hours and before every bulk change; the 10 most recent are kept, each with the reason it was taken ("Before merging collections"). **Backup Now** takes one. **Restore** replaces your current library, says so and asks first, saves the current one as a snapshot, and can be undone.
 4. **On-device AI**
    - **AI model** status, with **Remove Model**.

@@ -1553,31 +1553,55 @@ const VALID_GROUP_COLORS: ReadonlySet<string> = new Set<string>(TAB_GROUP_COLORS
 export const MAX_JSON_IMPORT_BYTES = 50 * 1024 * 1024;
 export const MAX_TEXT_IMPORT_BYTES = 10 * 1024 * 1024;
 
-function isValidImportedGroup(g: unknown): g is TabGroup {
-  if (typeof g !== 'object' || g === null) return false;
-  const group = g as Record<string, unknown>;
-  return (
-    typeof group.id === 'number' &&
-    Number.isFinite(group.id) &&
-    Array.isArray(group.tabs) &&
-    group.tabs.every((t) => typeof t === 'object' && t !== null && typeof (t as Tab).url === 'string')
-  );
-}
+/**
+ * Reads one group of a backup, keeping only known fields and repairing optional
+ * ones (id, date, name, color, titles). Tabs without an address are left out and
+ * counted. Returns null for something that is not a group, or holds no tab.
+ */
+function readImportedGroup(raw: unknown): { group: TabGroup; skippedTabs: number } | null {
+  if (typeof raw !== 'object' || raw === null || !Array.isArray((raw as TabGroup).tabs)) return null;
+  const g = raw as TabGroup;
+  const tabs = g.tabs
+    .filter((t) => typeof t === 'object' && t !== null && typeof t.url === 'string' && t.url.trim() !== '')
+    .map((t) => ({ title: typeof t.title === 'string' && t.title ? t.title : t.url, url: t.url }));
+  if (tabs.length === 0 && g.tabs.length > 0) return null;
 
-/** Copies only known fields and repairs optional ones (date, name, color, titles). */
-function sanitiseImportedGroup(g: TabGroup): TabGroup {
-  const date = typeof g.date === 'string' && !Number.isNaN(new Date(g.date).getTime())
-    ? g.date
-    : new Date().toISOString();
   const group: TabGroup = {
-    id: g.id,
-    date,
-    tabs: g.tabs.map((t) => ({ title: typeof t.title === 'string' && t.title ? t.title : t.url, url: t.url })),
+    id: typeof g.id === 'number' && Number.isFinite(g.id) ? g.id : 0, // 0 is always replaced
+    date: typeof g.date === 'string' && !Number.isNaN(new Date(g.date).getTime()) ? g.date : new Date().toISOString(),
+    tabs,
   };
   if (typeof g.name === 'string' && g.name.trim()) group.name = g.name;
   if (typeof g.color === 'string' && VALID_GROUP_COLORS.has(g.color)) group.color = g.color;
-  return group;
+  return { group, skippedTabs: g.tabs.length - tabs.length };
 }
+
+export type JsonImportError =
+  | 'too-large'
+  | 'not-json'
+  /** Cut off or damaged: it starts like a TwoTab backup but doesn't end like one. */
+  | 'incomplete'
+  | 'not-a-backup'
+  | 'empty'
+  | 'write-failed';
+
+export interface JsonImportResult {
+  success: boolean;
+  error?: JsonImportError;
+  /** What was added (merge) or is now the library (replace). */
+  collections: number;
+  tabs: number;
+  /** Merge: collections that were already in the library, with the same content. */
+  alreadyHere: number;
+  /** Entries that could not be read as a collection, and tabs without an address. */
+  skippedCollections: number;
+  skippedTabs: number;
+  /** Takes the import back (undoLibraryChange). */
+  undo?: LibraryUndo;
+}
+
+/** What makes two groups the same collection, whatever their ids. */
+const contentKey = (g: TabGroup) => JSON.stringify([g.name ?? '', new Date(g.date).getTime(), g.tabs.map((t) => [t.url, t.title])]);
 
 /**
  * Imports a TwoTab JSON backup.
@@ -1587,102 +1611,107 @@ function sanitiseImportedGroup(g: TabGroup): TabGroup {
  *     with at least one of the two arrays present
  *   - a bare `TabGroup[]` (legacy backups), imported as active groups
  *
- * Payloads with nothing to import are rejected, so 'replace' can never wipe the
- * library by accident. 'replace' snapshots the current library first.
+ * One damaged entry doesn't cost the rest: what can be read is imported and the
+ * result counts what was left out. 'merge' skips collections that are already in
+ * the library, so importing your own backup doesn't double it. A backup with
+ * nothing to import is refused, so 'replace' can never wipe the library by
+ * accident. Both snapshot the library first and can be undone.
  */
-export async function importData(
-  jsonString: string,
-  mode: 'merge' | 'replace' = 'replace'
-): Promise<boolean> {
-  if (jsonString.length > MAX_JSON_IMPORT_BYTES) {
-    console.warn('[TwoTab] Import rejected: file exceeds 50 MB size limit');
-    return false;
-  }
+export async function importData(jsonString: string, mode: 'merge' | 'replace' = 'replace'): Promise<JsonImportResult> {
+  const refuse = (error: JsonImportError): JsonImportResult => {
+    console.warn(`[TwoTab] JSON import refused: ${error}`);
+    return { success: false, error, collections: 0, tabs: 0, alreadyHere: 0, skippedCollections: 0, skippedTabs: 0 };
+  };
+  if (jsonString.length > MAX_JSON_IMPORT_BYTES) return refuse('too-large');
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(jsonString);
-  } catch (e) {
-    console.warn('[TwoTab] Import rejected: invalid JSON', e);
-    return false;
+  } catch {
+    return refuse(/^\s*\{[\s\S]*"(?:tabGroups|archivedGroups|_metadata)"\s*:/.test(jsonString.slice(0, 5000)) ? 'incomplete' : 'not-json');
+  }
+  const lists = (Array.isArray(parsed) ? { tabGroups: parsed } : parsed) as { tabGroups?: unknown; archivedGroups?: unknown } | null;
+  if (typeof lists !== 'object' || lists === null || (!Array.isArray(lists.tabGroups) && !Array.isArray(lists.archivedGroups))) {
+    return refuse('not-a-backup');
   }
 
-  let rawActive: unknown[];
-  let rawArchived: unknown[];
-  if (Array.isArray(parsed)) {
-    rawActive = parsed;
-    rawArchived = [];
-  } else if (parsed && typeof parsed === 'object') {
-    const obj = parsed as Record<string, unknown>;
-    const hasActive = Array.isArray(obj.tabGroups);
-    const hasArchived = Array.isArray(obj.archivedGroups);
-    if (!hasActive && !hasArchived) {
-      console.warn('[TwoTab] Import rejected: no tabGroups or archivedGroups array found');
-      return false;
-    }
-    rawActive = hasActive ? (obj.tabGroups as unknown[]) : [];
-    rawArchived = hasArchived ? (obj.archivedGroups as unknown[]) : [];
-  } else {
-    return false;
+  let skippedCollections = 0;
+  let skippedTabs = 0;
+  const read = (raw: unknown): TabGroup[] =>
+    (Array.isArray(raw) ? raw : []).flatMap((entry) => {
+      const result = readImportedGroup(entry);
+      if (!result) {
+        skippedCollections++;
+        return [];
+      }
+      skippedTabs += result.skippedTabs;
+      return [result.group];
+    });
+  const imported: LibraryState = { tabGroups: read(lists.tabGroups), archivedGroups: read(lists.archivedGroups) };
+  if (imported.tabGroups.length + imported.archivedGroups.length === 0) {
+    return refuse(skippedCollections > 0 ? 'not-a-backup' : 'empty');
   }
-
-  if (!rawActive.every(isValidImportedGroup) || !rawArchived.every(isValidImportedGroup)) {
-    console.warn('[TwoTab] Import rejected: one or more groups are malformed');
-    return false;
-  }
-  if (rawActive.length + rawArchived.length === 0) {
-    console.warn('[TwoTab] Import rejected: backup contains no groups');
-    return false;
-  }
-
-  const importedTabGroups = (rawActive as TabGroup[]).map(sanitiseImportedGroup);
-  const importedArchivedGroups = (rawArchived as TabGroup[]).map(sanitiseImportedGroup);
 
   try {
-    if (mode === 'replace') {
-      const ids = new Set<number>();
-      for (const g of [...importedTabGroups, ...importedArchivedGroups]) {
-        if (ids.has(g.id)) {
-          console.warn(`[TwoTab] Import rejected: duplicate group id ${g.id}`);
-          return false;
-        }
-        ids.add(g.id);
-      }
-
-      return await storageQueue.enqueue(async () => {
-        await writeRollingSnapshotUnlocked({ force: true, reason: 'Before a Replace All import' });
-        await safeStorageSet({
-          tabGroups: importedTabGroups,
-          archivedGroups: importedArchivedGroups,
-        });
-        return true;
-      });
-    }
-
-    return await storageQueue.enqueue(async () => {
-      const currentTabGroups = await getGroups();
-      const currentArchivedGroups = await getArchivedGroups();
-      const taken = new Set<number>([
-        ...currentTabGroups.map(g => g.id),
-        ...currentArchivedGroups.map(g => g.id),
-      ]);
-
-      const rekey = (g: TabGroup): TabGroup => {
-        const id = taken.has(g.id) ? generateUniqueGroupId(taken) : g.id;
-        taken.add(id);
-        return id === g.id ? g : { ...g, id };
-      };
-
-      await safeStorageSet({
-        tabGroups: [...currentTabGroups, ...importedTabGroups.map(rekey)],
-        archivedGroups: [...currentArchivedGroups, ...importedArchivedGroups.map(rekey)],
-      });
-      return true;
-    });
+    let undo: LibraryUndo | undefined;
+    const result = await updateLibrary(
+      (state) => {
+        const current: LibraryState = mode === 'replace' ? { tabGroups: [], archivedGroups: [] } : state;
+        const existing = [...current.tabGroups, ...current.archivedGroups];
+        const known = new Set(existing.map(contentKey));
+        const taken = new Set([0, ...existing.map((g) => g.id)]);
+        let alreadyHere = 0;
+        const add = (group: TabGroup): TabGroup[] => {
+          if (known.has(contentKey(group))) {
+            alreadyHere++;
+            return [];
+          }
+          const id = taken.has(group.id) ? generateUniqueGroupId(taken) : group.id;
+          taken.add(id);
+          return [{ ...group, id }];
+        };
+        const active = imported.tabGroups.flatMap(add);
+        const archived = imported.archivedGroups.flatMap(add);
+        return {
+          next: { tabGroups: [...current.tabGroups, ...active], archivedGroups: [...current.archivedGroups, ...archived] },
+          result: {
+            collections: active.length + archived.length,
+            tabs: [...active, ...archived].reduce((n, g) => n + g.tabs.length, 0),
+            alreadyHere,
+          },
+        };
+      },
+      { snapshot: mode === 'replace' ? 'Before a Replace All import' : 'Before an import', onUndo: (record) => (undo = record) }
+    );
+    return { success: true, ...result!, skippedCollections, skippedTabs, undo };
   } catch (e) {
     console.error('[TwoTab] Import failed:', e);
-    return false;
+    return refuse('write-failed');
   }
+}
+
+const IMPORT_ERRORS: Record<JsonImportError, string> = {
+  'too-large': 'This file is larger than 50 MB.',
+  'not-json': 'This is not a TwoTab backup.',
+  incomplete: 'This backup is incomplete: the file ends too early. Export it again, or use another copy.',
+  'not-a-backup': 'This JSON is not a TwoTab backup: it holds no collections.',
+  empty: 'This backup holds no collections.',
+  'write-failed': 'The import could not be saved.',
+};
+
+/** What a JSON import did, in words. */
+export function describeJsonImport(result: JsonImportResult, mode: 'merge' | 'replace'): { text: string; type: 'success' | 'info' | 'error' } {
+  if (!result.success) return { text: `${IMPORT_ERRORS[result.error ?? 'not-a-backup']} Nothing was changed.`, type: 'error' };
+  const plural = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+  if (result.collections === 0) {
+    return { text: `Nothing new: ${result.alreadyHere === 1 ? 'that collection is' : `all ${plural(result.alreadyHere, 'collection')} are`} already in your library`, type: 'info' };
+  }
+  const what = `${plural(result.collections, 'collection')} (${plural(result.tabs, 'tab')})`;
+  const parts = [mode === 'replace' ? `Your library is now ${what}` : `Added ${what}`];
+  if (result.alreadyHere > 0 && mode === 'merge') parts.push(`${plural(result.alreadyHere, 'collection')} already here`);
+  if (result.skippedCollections > 0) parts.push(`${plural(result.skippedCollections, 'damaged collection')} skipped`);
+  if (result.skippedTabs > 0) parts.push(`${plural(result.skippedTabs, 'tab')} without an address skipped`);
+  return { text: parts.join('. '), type: 'success' };
 }
 
 export interface TextImportResult {
@@ -1692,6 +1721,8 @@ export interface TextImportResult {
   /** Entries that hold no usable address and were left out, as they were written. */
   skipped: string[];
   format?: TextImportFormat;
+  /** Takes the import back (undoLibraryChange). */
+  undo?: LibraryUndo;
 }
 
 /**
@@ -1721,45 +1752,42 @@ export async function importOneTabOrPlainText(
     const totalTabsCount = parsed.reduce((sum, g) => sum + g.tabs.length, 0);
     const baseTime = Date.now();
 
-    return await storageQueue.enqueue(async () => {
-      const currentTabGroups = mode === 'replace' ? [] : await getGroups();
-      const currentArchivedGroups = mode === 'replace' ? [] : await getArchivedGroups();
-      const taken = new Set<number>([...currentTabGroups, ...currentArchivedGroups].map((g) => g.id));
-
-      const active: TabGroup[] = [];
-      const archived: TabGroup[] = [];
-      parsed.forEach((g, i) => {
-        const id = generateUniqueGroupId(taken, baseTime + i);
-        taken.add(id);
-        const parsedDate = g.date && !Number.isNaN(new Date(g.date).getTime()) ? new Date(g.date).toISOString() : null;
-        const group: TabGroup = {
-          id,
-          // Preserve block order when sorted newest-first: earlier blocks are "newer".
-          date: parsedDate ?? new Date(baseTime - i * 60000).toISOString(),
-          tabs: g.tabs,
+    let undo: LibraryUndo | undefined;
+    await updateLibrary(
+      (state) => {
+        const current: LibraryState = mode === 'replace' ? { tabGroups: [], archivedGroups: [] } : state;
+        const taken = new Set<number>([...current.tabGroups, ...current.archivedGroups].map((g) => g.id));
+        const active: TabGroup[] = [];
+        const archived: TabGroup[] = [];
+        parsed.forEach((g, i) => {
+          const id = generateUniqueGroupId(taken, baseTime + i);
+          taken.add(id);
+          const parsedDate = g.date && !Number.isNaN(new Date(g.date).getTime()) ? new Date(g.date).toISOString() : null;
+          const group: TabGroup = {
+            id,
+            // Preserve block order when sorted newest-first: earlier blocks are "newer".
+            date: parsedDate ?? new Date(baseTime - i * 60000).toISOString(),
+            tabs: g.tabs,
+          };
+          if (g.name) group.name = g.name;
+          if (g.color) group.color = g.color;
+          (g.archived ? archived : active).push(group);
+        });
+        return {
+          next: { tabGroups: [...current.tabGroups, ...active], archivedGroups: [...current.archivedGroups, ...archived] },
+          result: true,
         };
-        if (g.name) group.name = g.name;
-        if (g.color) group.color = g.color;
-        (g.archived ? archived : active).push(group);
-      });
-
-      if (mode === 'replace') {
-        await writeRollingSnapshotUnlocked({ force: true, reason: 'Before a Replace All import' });
-        await safeStorageSet({ tabGroups: active, archivedGroups: archived });
-      } else {
-        const update: Record<string, TabGroup[]> = { tabGroups: [...currentTabGroups, ...active] };
-        if (archived.length > 0) update.archivedGroups = [...currentArchivedGroups, ...archived];
-        await safeStorageSet(update);
-      }
-
-      return {
-        success: true,
-        importedGroupsCount: parsed.length,
-        importedTabsCount: totalTabsCount,
-        skipped,
-        format,
-      };
-    });
+      },
+      { snapshot: mode === 'replace' ? 'Before a Replace All import' : 'Before an import', onUndo: (record) => (undo = record) }
+    );
+    return {
+      success: true,
+      importedGroupsCount: parsed.length,
+      importedTabsCount: totalTabsCount,
+      skipped,
+      format,
+      undo,
+    };
   } catch (e) {
     console.error('[TwoTab] Text import failed:', e);
     return failure;

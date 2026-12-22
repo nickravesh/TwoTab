@@ -745,13 +745,13 @@ describe('<App /> dashboard', () => {
     });
 
     it('asks before opening a very large collection', async () => {
-      const huge = { ...ALPHA, tabs: Array.from({ length: 1200 }, (_, i) => ({ title: `T${i}`, url: `https://site.com/${i}` })) };
+      const huge = { ...ALPHA, tabs: Array.from({ length: 150 }, (_, i) => ({ title: `T${i}`, url: `https://site.com/${i}` })) };
       setupChrome({ tabGroups: [huge] });
       render(<App />);
       fireEvent.click(within(await groupCard('Alpha Research Group')).getByRole('button', { name: 'Restore' }));
 
       const dialog = await screen.findByRole('alertdialog');
-      expect(dialog.textContent).toContain('Open 1,200 tabs?');
+      expect(dialog.textContent).toContain('Open 150 tabs?');
       expect(dialog.textContent).toContain('They open as placeholders');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       expect(mock.chrome.windows.create).not.toHaveBeenCalled();
@@ -1495,7 +1495,7 @@ describe('<App /> dashboard', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: /Parse & Import/i }));
 
-      await screen.findByText(/^Imported 2 tabs in 1 collection.*\(Merged\)!$/);
+      await screen.findByText(/^Imported 2 tabs in 1 collection.*\(Merged\)$/);
       expect(ids(mock.local.tabGroups)).toEqual(expect.arrayContaining([1, 2]));
       expect(newGroups()).toHaveLength(1);
       expect(newGroups()[0].tabs).toEqual([
@@ -1571,7 +1571,7 @@ describe('<App /> dashboard', () => {
       };
       chooseFile('backup.json', JSON.stringify(backup));
 
-      await screen.findByText('JSON backup imported (Merged)!');
+      await screen.findByText('Added 1 collection (1 tab)');
       expect(ids(mock.local.tabGroups)).toEqual(expect.arrayContaining([1, 2]));
       expect(newGroups().map((g) => [g.name, g.tabs])).toEqual([['Imported JSON Group', [{ title: 'Vitest', url: 'https://vitest.dev' }]]]);
       expect(fileInput().value).toBe('');
@@ -1583,7 +1583,7 @@ describe('<App /> dashboard', () => {
 
       chooseFile('list.txt', 'https://vitest.dev | Vitest\nhttps://wxt.dev | WXT');
 
-      await screen.findByText(/^Imported 2 tabs in 1 collection.*\(Merged\)!$/);
+      await screen.findByText(/^Imported 2 tabs in 1 collection.*\(Merged\)$/);
       expect(newGroups()[0].tabs).toEqual([
         { title: 'Vitest', url: 'https://vitest.dev' },
         { title: 'WXT', url: 'https://wxt.dev' },
@@ -1616,7 +1616,7 @@ describe('<App /> dashboard', () => {
       dialog = await screen.findByRole('alertdialog');
       fireEvent.click(within(dialog).getByRole('button', { name: /Replace Library/i }));
 
-      await screen.findByText(/^Imported 1 tab in 1 collection.*\(Replaced\)!$/);
+      await screen.findByText(/^Imported 1 tab in 1 collection.*\(Replaced\)$/);
       expect(mock.local.tabGroups.flatMap((g) => g.tabs)).toEqual([{ title: 'Only', url: 'https://only.example.com' }]);
       expect(mock.local.archivedGroups).toEqual([]);
     });

@@ -18,6 +18,8 @@ import {
   exportAsHtmlBookmarks,
   exportAsCsv,
   importData,
+  describeJsonImport,
+  type JsonImportResult,
   importOneTabOrPlainText,
   clearAllData,
   getSafeDomain,
@@ -2333,39 +2335,33 @@ function AppContent() {
 
   /** Runs an import. JSON is tried first for .json files and pasted JSON. */
   const runImport = async (content: string, isJson: boolean, mode: 'merge' | 'replace'): Promise<boolean> => {
-    const verb = mode === 'merge' ? 'Merged' : 'Replaced';
+    let jsonResult: JsonImportResult | undefined;
     if (isJson) {
-      const success = await importData(content, mode);
-      if (success) {
-        showMessage(`JSON backup imported (${verb})!`);
+      jsonResult = await importData(content, mode);
+      // Text can start with "[" too (a Markdown list), so only "not JSON" goes on to the text formats.
+      if (jsonResult.success || jsonResult.error !== 'not-json') {
+        const { text, type } = describeJsonImport(jsonResult, mode);
+        setSkippedImport([]);
+        showMessage(text, type, undoOption(jsonResult.undo, 'Import undone', loadData));
         loadData();
-        return true;
+        return jsonResult.success;
       }
     }
     const res = await importOneTabOrPlainText(content, mode);
-    if (res.success) {
-      const groupsLabel = `${res.importedGroupsCount} ${res.importedGroupsCount === 1 ? 'collection' : 'collections'}`;
-      const tabsLabel = `${res.importedTabsCount} ${res.importedTabsCount === 1 ? 'tab' : 'tabs'}`;
-      const fmt = res.format ? ` from ${IMPORT_FORMAT_LABELS[res.format] ?? 'text'}` : '';
-      const summary = `Imported ${tabsLabel} in ${groupsLabel}${fmt} (${verb})`;
-      setSkippedImport(res.skipped);
-      if (res.skipped.length > 0) {
-        showMessage(`${summary}. ${skippedLinesLabel(res.skipped.length)} not imported.`, 'success', {
-          action: { label: 'Show', onClick: () => setSkippedImportOpen(true) },
-        });
-      } else {
-        showMessage(`${summary}!`);
-      }
-      loadData();
-      return true;
+    if (!res.success) {
+      showMessage(jsonResult ? describeJsonImport(jsonResult, mode).text : 'No valid URLs found to import. Nothing was changed.', 'error');
+      return false;
     }
-    showMessage(
-      isJson
-        ? 'This JSON is not a TwoTab backup (no tabGroups or archivedGroups found). Nothing was changed.'
-        : 'No valid URLs found to import. Nothing was changed.',
-      'error'
-    );
-    return false;
+    const verb = mode === 'merge' ? 'Merged' : 'Replaced';
+    const fmt = res.format ? ` from ${IMPORT_FORMAT_LABELS[res.format] ?? 'text'}` : '';
+    const summary = `Imported ${countLabel(res.importedTabsCount, 'tab')} in ${countLabel(res.importedGroupsCount, 'collection')}${fmt} (${verb})`;
+    setSkippedImport(res.skipped);
+    showMessage(res.skipped.length > 0 ? `${summary}. ${skippedLinesLabel(res.skipped.length)} not imported.` : summary, 'success', {
+      ...undoOption(res.undo, 'Import undone', loadData),
+      ...(res.skipped.length > 0 ? { action: { label: 'Show', onClick: () => setSkippedImportOpen(true) } } : {}),
+    });
+    loadData();
+    return true;
   };
 
   /** Replace imports wipe the library, so they always ask first. */

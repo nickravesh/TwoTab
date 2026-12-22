@@ -59,6 +59,7 @@ import {
   type LibraryState,
   type LibraryUndo,
   exportAsJson,
+  describeJsonImport,
   MAX_JSON_IMPORT_BYTES,
   MAX_TEXT_IMPORT_BYTES,
   type TabGroup,
@@ -67,6 +68,7 @@ import { installChromeMock, type ChromeMock } from '../../tests/helpers/chromeMo
 import { storeEmbeddings, countStoredEmbeddings } from './semantic/embeddingStore';
 
 let mock: ChromeMock;
+const importOk = async (...args: Parameters<typeof importData>) => (await importData(...args)).success;
 /** The chrome global for this test, including the tabs/windows/tabGroups stubs. */
 let mockChrome: any;
 
@@ -156,13 +158,13 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
     seed({ tabGroups: [{ id: 1, date: '2026-08-11T00:00:00Z', tabs: [] }] });
     const hugePayload = 'a'.repeat(MAX_JSON_IMPORT_BYTES + 1);
 
-    const result = await importData(hugePayload);
+    const result = await importOk(hugePayload);
     expect(result).toBe(false);
     expect(mock.local.writeCount).toBe(0);
     expect(mock.local.tabGroups.map((g) => g.id)).toEqual([1]);
   });
 
-  it('Import Hardening: replace mode (the default) rejects files containing duplicate group IDs', async () => {
+  it('Import Hardening: replace mode (the default) gives repeated group ids a new one', async () => {
     const duplicateIdImport = JSON.stringify({
       tabGroups: [
         { id: 401, date: '2026-08-11T00:00:00Z', name: 'Group A', tabs: [{ title: 'T1', url: 'https://a.com' }] },
@@ -170,8 +172,9 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
       ]
     });
 
-    const result = await importData(duplicateIdImport);
-    expect(result).toBe(false);
+    expect(await importOk(duplicateIdImport)).toBe(true);
+    expect(db().tabGroups.map((g: TabGroup) => g.name)).toEqual(['Group A', 'Group B (Duplicate ID)']);
+    expect(new Set(db().tabGroups.map((g: TabGroup) => g.id)).size).toBe(2);
   });
 
   it('Import Hardening: imports valid payload correctly', async () => {
@@ -184,7 +187,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
       ]
     });
 
-    const result = await importData(validImport);
+    const result = await importOk(validImport);
     expect(result).toBe(true);
     expect(db().tabGroups).toHaveLength(1);
     expect(db().archivedGroups).toHaveLength(1);
@@ -467,7 +470,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
       ],
     });
 
-    const success = await importData(importPayload, 'merge');
+    const success = await importOk(importPayload, 'merge');
     expect(success).toBe(true);
     expect(db().tabGroups.length).toBe(2);
     // IDs should be unique
@@ -776,7 +779,7 @@ https://site3.com | Site Three
       archivedGroups: [],
     });
 
-    const success = await importData(payload, 'replace');
+    const success = await importOk(payload, 'replace');
     expect(success).toBe(true);
     expect(db().tabGroups.length).toBe(1);
     expect(db().tabGroups[0].id).toBe(1);
@@ -1660,31 +1663,31 @@ describe('Storage integrity guarantees', () => {
 
   describe('JSON import validation', () => {
     it('rejects objects without tabGroups/archivedGroups instead of wiping data', async () => {
-      expect(await importData('{}', 'replace')).toBe(false);
-      expect(await importData('{"foo": []}', 'replace')).toBe(false);
+      expect(await importOk('{}', 'replace')).toBe(false);
+      expect(await importOk('{"foo": []}', 'replace')).toBe(false);
       expect(db().tabGroups).toHaveLength(1);
       expect(db().archivedGroups).toHaveLength(1);
     });
 
     it('rejects backups that contain no groups', async () => {
-      expect(await importData('{"tabGroups": [], "archivedGroups": []}', 'replace')).toBe(false);
-      expect(await importData('[]', 'merge')).toBe(false);
+      expect(await importOk('{"tabGroups": [], "archivedGroups": []}', 'replace')).toBe(false);
+      expect(await importOk('[]', 'merge')).toBe(false);
       expect(db().tabGroups).toHaveLength(1);
     });
 
     it('rejects invalid JSON', async () => {
-      expect(await importData('{not json', 'merge')).toBe(false);
+      expect(await importOk('{not json', 'merge')).toBe(false);
     });
 
     it('imports a legacy bare array of groups as active groups', async () => {
-      const ok = await importData(JSON.stringify([{ id: 50, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://x.com' }] }]), 'merge');
+      const ok = await importOk(JSON.stringify([{ id: 50, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://x.com' }] }]), 'merge');
       expect(ok).toBe(true);
       expect(db().tabGroups.map((g: any) => g.id)).toEqual([1, 50]);
       expect(db().tabGroups[1].tabs[0]).toEqual({ title: 'https://x.com', url: 'https://x.com' });
     });
 
     it('sanitises imported groups (unknown fields, invalid colors, missing dates)', async () => {
-      const ok = await importData(JSON.stringify({
+      const ok = await importOk(JSON.stringify({
         tabGroups: [{ id: 60, tabs: [{ url: 'https://y.com', title: 'Y', extra: 1 }], color: 'magenta', locked: true }],
       }), 'merge');
       expect(ok).toBe(true);
@@ -1696,7 +1699,7 @@ describe('Storage integrity guarantees', () => {
     });
 
     it('replace snapshots the previous library first', async () => {
-      const ok = await importData(JSON.stringify({ tabGroups: [{ id: 70, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://z.com' }] }] }), 'replace');
+      const ok = await importOk(JSON.stringify({ tabGroups: [{ id: 70, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://z.com' }] }] }), 'replace');
       expect(ok).toBe(true);
       expect(db().tabGroups.map((g: any) => g.id)).toEqual([70]);
       expect(db().archivedGroups).toEqual([]);
@@ -1705,7 +1708,7 @@ describe('Storage integrity guarantees', () => {
     });
 
     it('merge re-keys ids that collide within the payload itself', async () => {
-      const ok = await importData(JSON.stringify({
+      const ok = await importOk(JSON.stringify({
         tabGroups: [
           { id: 80, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://p.com' }] },
           { id: 80, date: '2026-01-01T00:00:00Z', tabs: [{ url: 'https://q.com' }] },
@@ -1812,7 +1815,7 @@ describe('Storage round trips, limits and failure paths', () => {
       expect(meta).toMatchObject({ version: CURRENT_SCHEMA_VERSION, totalGroups: 3, totalTabs: 4 });
 
       seed(other());
-      expect(await importData(json, 'replace')).toBe(true);
+      expect(await importOk(json, 'replace')).toBe(true);
 
       expect(mock.local.tabGroups).toEqual(library().tabGroups);
       expect(mock.local.archivedGroups).toEqual(library().archivedGroups);
@@ -1857,7 +1860,7 @@ describe('Storage round trips, limits and failure paths', () => {
       seed(library());
       mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
 
-      expect(await importData(payload, mode)).toBe(false);
+      expect(await importOk(payload, mode)).toBe(false);
       expect(mock.local.tabGroups).toEqual(library().tabGroups);
       expect(mock.local.archivedGroups).toEqual(library().archivedGroups);
       expect(mock.local.snapshots).toEqual([]);
@@ -1884,8 +1887,8 @@ describe('Storage round trips, limits and failure paths', () => {
 
     it('rejects empty JSON input without writing', async () => {
       seed(library());
-      expect(await importData('', 'replace')).toBe(false);
-      expect(await importData('   ', 'merge')).toBe(false);
+      expect(await importOk('', 'replace')).toBe(false);
+      expect(await importOk('   ', 'merge')).toBe(false);
       expect(mock.local.writeCount).toBe(0);
       expect(mock.local.tabGroups).toEqual(library().tabGroups);
     });
@@ -1905,10 +1908,10 @@ describe('Storage round trips, limits and failure paths', () => {
       const atLimit = base + ' '.repeat(MAX_JSON_IMPORT_BYTES - base.length);
       expect(atLimit.length).toBe(MAX_JSON_IMPORT_BYTES);
 
-      expect(await importData(atLimit + ' ', 'replace')).toBe(false);
+      expect(await importOk(atLimit + ' ', 'replace')).toBe(false);
       expect(mock.local.tabGroups).toEqual(other().tabGroups);
 
-      expect(await importData(atLimit, 'replace')).toBe(true);
+      expect(await importOk(atLimit, 'replace')).toBe(true);
       expect(mock.local.tabGroups.map((g) => g.id)).toEqual([50]);
     });
 
@@ -2106,5 +2109,52 @@ describe('undoLibraryChange', () => {
 
     await undoLibraryChange(undo);
     expect(db().tabGroups).toEqual(active);
+  });
+});
+
+describe('importData: what it keeps, skips and says', () => {
+  const g = (id: number, name: string, urls: string[]) => ({ id, date: '2026-01-01T00:00:00.000Z', name, tabs: urls.map((u) => ({ title: u, url: `https://${u}` })) });
+  const mine = [g(1, 'Kyoto', ['a.com', 'b.com']), g(2, 'Rust', ['c.com'])];
+
+  beforeEach(() => seed({ tabGroups: mine, archivedGroups: [g(3, 'Old', ['z.com'])] }));
+
+  it('merging your own backup adds nothing', async () => {
+    const result = await importData(await exportAsJson(), 'merge');
+    expect(result).toMatchObject({ success: true, collections: 0, alreadyHere: 3 });
+    expect(db().tabGroups).toEqual(mine);
+    expect(describeJsonImport(result, 'merge')).toEqual({ type: 'info', text: 'Nothing new: all 3 collections are already in your library' });
+  });
+
+  it('merging an older backup adds only what is missing, snapshots first and can be undone', async () => {
+    const backup = JSON.stringify({ tabGroups: [mine[0], g(2, 'Rust', ['c.com', 'gone.com'])] });
+    const result = await importData(backup, 'merge');
+    expect(db().tabGroups.map((x: TabGroup) => [x.name, x.tabs.length])).toEqual([['Kyoto', 2], ['Rust', 1], ['Rust', 2]]);
+    expect(describeJsonImport(result, 'merge').text).toBe('Added 1 collection (2 tabs). 1 collection already here');
+    expect((await getRollingBackupSnapshots())[0]).toMatchObject({ reason: 'Before an import', data: { tabGroups: mine } });
+
+    await undoLibraryChange(result.undo!);
+    expect(db().tabGroups).toEqual(mine);
+  });
+
+  it('one damaged entry does not cost the rest', async () => {
+    const backup = JSON.stringify({
+      tabGroups: [g(10, 'Good', ['x.com']), { id: 11, tabs: [{ title: 'No address' }, { title: 'Fine', url: 'https://y.com' }] }, { id: 12 }, null],
+    });
+    const result = await importData(backup, 'replace');
+    expect(result).toMatchObject({ success: true, collections: 2, tabs: 2, skippedCollections: 2, skippedTabs: 1 });
+    expect(describeJsonImport(result, 'replace').text).toBe(
+      'Your library is now 2 collections (2 tabs). 2 damaged collections skipped. 1 tab without an address skipped'
+    );
+  });
+
+  it('tells a cut-off backup from a file that is something else', async () => {
+    const whole = await exportAsJson();
+    const cut = await importData(whole.slice(0, whole.length / 2), 'replace');
+    expect(cut.error).toBe('incomplete');
+    expect(describeJsonImport(cut, 'replace').text).toMatch(/incomplete.*Nothing was changed/);
+    expect((await importData('{"name": "package"}', 'replace')).error).toBe('not-a-backup');
+    expect((await importData('hello', 'replace')).error).toBe('not-json');
+    expect((await importData('{"tabGroups": [{"id": 1}]}', 'replace')).error).toBe('not-a-backup'); // nothing readable: never wipe
+    expect(db().tabGroups).toEqual(mine);
   });
 });
