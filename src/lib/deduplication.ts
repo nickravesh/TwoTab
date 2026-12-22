@@ -47,7 +47,6 @@ export const TRACKING_PARAM_PATTERNS = new Set([
   'ref',
   'ref_src',
   'ref_url',
-  'source',
   'sharing',
   'recipient',
 
@@ -63,7 +62,6 @@ export const TRACKING_PARAM_PATTERNS = new Set([
   'yclid',
 
   // Generic Session / Click IDs & Ads
-  'session_id',
   'tracking_code',
   'tracking_id',
   'click_id',
@@ -121,7 +119,6 @@ export type DuplicateMatchType = 'exact' | 'canonical' | 'fuzzy_title';
 
 export interface NormalizationOptions {
   stripTracking?: boolean;
-  stripHash?: boolean;
   normalizeMirrors?: boolean;
   stripTrailingSlash?: boolean;
   clusterFuzzyTitles?: boolean;
@@ -191,29 +188,21 @@ const MOBILE_MIRROR_HOSTS: Record<string, string> = {
 };
 
 /**
- * True for fragments that identify app state rather than an in-page anchor,
- * e.g. Gmail "#inbox/FMfc...", hash routers "#/settings" or "#!/page".
- * Those must be kept, or different pages collapse into one "duplicate".
- */
-export function isRoutingFragment(hash: string): boolean {
-  if (!hash || hash === '#') return false;
-  const body = hash.startsWith('#') ? hash.slice(1) : hash;
-  return body.startsWith('/') || body.startsWith('!') || body.includes('/');
-}
-
-/**
  * Normalizes a URL for duplicate detection:
  * 1. Protocol normalization (http -> https; default ports are dropped by URL)
  * 2. Hostname canonicalization (lowercase, strip `www.`, known mobile mirrors,
  *    `*.m.wikipedia.org`)
  * 3. Domain mirror resolution (youtu.be -> youtube.com/watch?v=ID, Amazon /dp/ASIN)
  * 4. Tracking parameter sanitization (utm_* and the TRACKING_PARAM_PATTERNS list)
- * 5. Fragment removal (unless it is an app route) and trailing-slash removal
+ * 5. Trailing-slash removal
+ *
+ * A place INSIDE a page is kept: two timestamps of one lecture, or two sections
+ * of one document, were saved separately on purpose. They can still turn up under
+ * Similar Titles, which Clean All leaves alone.
  */
 export function normalizeUrl(rawUrl: string, options: NormalizationOptions = {}): string {
   const {
     stripTracking = true,
-    stripHash = true,
     normalizeMirrors = true,
     stripTrailingSlash = true,
   } = options;
@@ -288,9 +277,11 @@ export function normalizeUrl(rawUrl: string, options: NormalizationOptions = {})
         parsed.searchParams.delete(k);
       }
 
-      // Special YouTube cleanup: remove video playback time timestamp 't' if standalone
+      // YouTube: "t=45s" and "t=45" are the same moment, and the start is no moment.
       if (host === 'youtube.com' && parsed.pathname === '/watch') {
-        parsed.searchParams.delete('t');
+        const moment = (parsed.searchParams.get('t') ?? '').replace(/s$/i, '');
+        if (moment === '' || moment === '0') parsed.searchParams.delete('t');
+        else parsed.searchParams.set('t', moment);
         parsed.searchParams.delete('feature');
         parsed.searchParams.delete('si');
       }
@@ -299,10 +290,8 @@ export function normalizeUrl(rawUrl: string, options: NormalizationOptions = {})
     // Sort remaining query params for deterministic string comparison
     parsed.searchParams.sort();
 
-    // Strip in-page anchors, but keep app-route fragments (#inbox/..., #/...)
-    if (stripHash && !isRoutingFragment(parsed.hash)) {
-      parsed.hash = '';
-    }
+    // "#:~:text=…" only highlights words from a search result; it is no place in the page.
+    parsed.hash = parsed.hash.replace(/:~:text=.*$/, '').replace(/^#$/, '');
 
     // Strip trailing slashes from the PATH (the root path "/" is kept), so
     // "/a/?q=1" and "/a?q=1" normalize identically.
@@ -519,7 +508,7 @@ export function findDuplicateClusters(
 
       duplicateClusters.push({
         id: `title_cluster_${hashString(key)}`,
-        canonicalUrl: `https://${host}/* [Title Mirror]`,
+        canonicalUrl: `${host}: same title, different addresses`,
         representativeTitle,
         matchType: 'fuzzy_title',
         instances,

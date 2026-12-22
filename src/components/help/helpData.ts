@@ -338,7 +338,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     badge: 'Power Tool',
     summary: 'Finds tabs you saved more than once, including copies that differ only by tracking parameters, and collections that overlap.',
     whatItDoes: 'Removes redundant copies while keeping the one you prefer.',
-    howItWorks: 'Matches exact URLs, then "cleaned" URLs (tracking parameters such as utm_source or fbclid, in-page anchors and trailing slashes removed), then pages with the same title on the same site. "Similar Collections" lists collections that share 70% or more of their pages.',
+    howItWorks: 'Matches exact URLs, then "cleaned" URLs (tracking parameters such as utm_source or fbclid, and trailing slashes, removed), then pages with the same title on the same site. "Similar Collections" lists collections that share 70% or more of their pages.',
     whatToExpect: 'Each duplicated page shows its copies marked KEEP or WILL REMOVE according to the rule you choose.',
     steps: [
       'Open Tools → Duplicates.',
@@ -347,7 +347,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Click "Clean" to remove the shown copies, or act on single copies (each single removal can be undone from the message that appears). Same-title matches are only cleaned when "Similar Titles" is selected.',
       'In "Similar Collections", merge overlapping collections (you can swap the direction).',
     ],
-    proTip: 'App routes such as Gmail threads ("#inbox/...") are kept apart, so different pages are not treated as duplicates.',
+    proTip: 'Different timestamps of a video and different sections of a page are kept apart. They may appear under "Similar Titles", which "Clean" leaves alone.',
     actionLabel: 'Launch Duplicate Cleaner',
     actionTarget: 'tools',
     keywords: ['duplicates', 'duplicate cleaner', 'mirror', 'tracking parameters', 'utm', 'clean urls', 'deduplication', 'merge'],

@@ -104,9 +104,9 @@ Each row shows the tab's title, its address, what went wrong in plain words, and
    - Amazon `/dp/<ASIN>`.
 
    There is no generic `m.` rule, because it could merge unrelated services.
-5. Tracking parameters are removed: `utm_*` plus 50 named keys. On YouTube `/watch`, `t`, `feature` and `si` are also removed.
+5. Tracking parameters are removed: `utm_*` plus about 50 named keys. On YouTube `/watch`, `feature` and `si` are also removed, and `t=45s` is written `t=45`.
 6. The remaining parameters are sorted.
-7. The fragment is removed **unless it is an app route** (`isRoutingFragment`: `#/…`, `#!…` or anything containing `/`, such as Gmail's `#inbox/…`).
+7. **A place inside a page is kept:** a video timestamp (`t`) or a `#section`. Two timestamps of one lecture were saved separately on purpose, so they are not duplicates; they can still appear under **Similar Titles**, which Clean leaves alone. Only text highlights (`#:~:text=…`) are removed.
 8. Trailing slashes are removed from the **path**, so `/a/?q=1` equals `/a?q=1`.
 
 ### Detection

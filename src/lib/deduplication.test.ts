@@ -52,9 +52,9 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
     it('canonicalizes YouTube URLs and shorteners', () => {
       const shortUrl = 'https://youtu.be/dQw4w9WgXcQ?si=abcdef123&t=45s';
       const clean = normalizeUrl(shortUrl);
-      expect(clean).toBe('https://youtube.com/watch?v=dQw4w9WgXcQ');
+      expect(clean).toBe('https://youtube.com/watch?t=45&v=dQw4w9WgXcQ');
 
-      const fullUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share&t=10s';
+      const fullUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&feature=share&t=0s';
       const cleanFull = normalizeUrl(fullUrl);
       expect(cleanFull).toBe('https://youtube.com/watch?v=dQw4w9WgXcQ');
     });
@@ -69,10 +69,30 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
       expect(cleanTwitter).toBe('https://x.com/shadcn/status/12345');
     });
 
-    it('strips fragments/hashes and normalizes trailing slashes and default ports', () => {
-      const raw = 'http://example.com:80/docs/#section-1';
-      const clean = normalizeUrl(raw);
-      expect(clean).toBe('https://example.com/docs');
+    it('normalizes trailing slashes and default ports, and keeps the section', () => {
+      expect(normalizeUrl('http://example.com:80/docs/')).toBe('https://example.com/docs');
+      expect(normalizeUrl('http://example.com:80/docs/#section-1')).toBe('https://example.com/docs#section-1');
+      // A highlight from a search result is not a place in the page.
+      expect(normalizeUrl('https://example.com/docs#:~:text=hello')).toBe('https://example.com/docs');
+      expect(normalizeUrl('https://example.com/docs#')).toBe('https://example.com/docs');
+    });
+
+    it('two timestamps of one video, or two sections of one page, are not duplicates; at most they share a title', () => {
+      const library: TabGroup[] = [
+        { id: 1, name: 'Lectures', date: '2026-01-01', tabs: [
+          { title: 'Linear Algebra, Lecture 7 - YouTube', url: 'https://www.youtube.com/watch?v=abc&t=600s' },
+          { title: 'Linear Algebra, Lecture 7 - YouTube', url: 'https://www.youtube.com/watch?v=abc&t=2400s' },
+          { title: 'Linear Algebra, Lecture 7 - YouTube', url: 'https://youtu.be/abc?t=600' },
+        ] },
+      ];
+      const clusters = findDuplicateClusters(library);
+      const sameMoment = clusters.filter((c) => c.matchType !== 'fuzzy_title');
+      expect(sameMoment.map((c) => c.instances.map((i) => i.originalUrl))).toEqual([
+        ['https://www.youtube.com/watch?v=abc&t=600s', 'https://youtu.be/abc?t=600'],
+      ]);
+
+      const twoMoments = [{ ...library[0], tabs: library[0].tabs.slice(0, 2) }];
+      expect(findDuplicateClusters(twoMoments).map((c) => c.matchType)).toEqual(['fuzzy_title']);
     });
   });
 
@@ -104,7 +124,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
         color: 'purple',
         tabs: [
           { title: 'TwoTab Extension', url: 'https://github.com/nickravesh/TwoTab?utm_source=newsletter' },
-          { title: 'Google Docs Reference', url: 'https://docs.google.com/document/d/123#heading-1' },
+          { title: 'Google Docs Reference', url: 'https://docs.google.com/document/d/123?utm_source=mail' },
           { title: 'YouTube Tutorial', url: 'https://youtu.be/dQw4w9WgXcQ' },
         ],
       },
@@ -402,7 +422,7 @@ describe('Deduplication Engine Unit & Invariant Tests', () => {
           tabs: [
             { title: 'Doc 1', url: 'https://example.com/doc' },
             { title: 'Doc 1 Copy', url: 'https://example.com/doc?utm_source=twitter' },
-            { title: 'Doc 1 Another Copy', url: 'https://example.com/doc#section' },
+            { title: 'Doc 1 Another Copy', url: 'https://example.com/doc/?fbclid=1' },
             { title: 'Unique Tab', url: 'https://example.com/unique' },
           ],
         },
@@ -465,7 +485,7 @@ describe('Deduplication audit remediation', () => {
     expect(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/AAA')).not.toBe(normalizeUrl('https://mail.google.com/mail/u/0/#inbox/BBB'));
     expect(normalizeUrl('https://app.com/#/settings')).toBe('https://app.com/#/settings');
     expect(normalizeUrl('https://app.com/#!/page')).toBe('https://app.com/#!/page');
-    expect(normalizeUrl('https://docs.com/guide#install')).toBe('https://docs.com/guide');
+    expect(normalizeUrl('https://docs.com/guide#install')).toBe('https://docs.com/guide#install');
   });
 
   it('strips trailing slashes from the path even when a query follows', () => {

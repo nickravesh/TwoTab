@@ -81,7 +81,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
     render(<DuplicateCleanerTool tabGroups={singleGroup} />);
 
     expect(screen.getByText('Zero Duplicate Tabs Found')).toBeTruthy();
-    expect(screen.getByText(/Your library of 1 tab is completely clean/i)).toBeTruthy();
+    expect(screen.getByText(/Your library of 1 tab has no tab saved more than once/i)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Clean All/i })).toBeNull();
   });
 

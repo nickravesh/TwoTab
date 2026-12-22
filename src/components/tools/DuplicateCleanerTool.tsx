@@ -459,7 +459,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
             <div className="space-y-1">
               <h4 className="text-base font-bold text-foreground">Zero Duplicate Tabs Found</h4>
               <p className="text-xs text-muted-foreground max-w-sm">
-                Your library of {summary.totalTabsScanned} {summary.totalTabsScanned === 1 ? 'tab' : 'tabs'} is completely clean with no duplicate or mirror links detected.
+                Your library of {summary.totalTabsScanned} {summary.totalTabsScanned === 1 ? 'tab' : 'tabs'} has no tab saved more than once.
               </p>
             </div>
           </div>
@@ -637,7 +637,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                       </Badge>
                     </div>
                     <div className="flex items-center gap-1.5 text-2xs text-muted-foreground truncate">
-                      <span className="font-mono truncate max-w-xs">{cluster.canonicalUrl}</span>
+                      <span className="font-mono truncate max-w-xs" title={cluster.canonicalUrl}>{cluster.canonicalUrl}</span>
                       <span className="text-muted-foreground hidden sm:inline">•</span>
                       <span className="truncate hidden sm:inline">Saved in {cluster.instances.length} {cluster.instances.length === 1 ? 'collection' : 'collections'}</span>
                     </div>
@@ -732,8 +732,8 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                               </div>
 
                               {instance.originalUrl !== cluster.canonicalUrl && (
-                                <span className="text-2xs text-muted-foreground font-mono truncate block max-w-sm sm:max-w-md">
-                                  Full URL: {instance.originalUrl}
+                                <span title={instance.originalUrl} className="text-2xs text-muted-foreground font-mono break-all line-clamp-2 block">
+                                  {instance.originalUrl}
                                 </span>
                               )}
                             </div>
