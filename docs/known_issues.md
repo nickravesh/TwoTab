@@ -208,7 +208,7 @@ The smaller findings of the same review (open item 9) were fixed next:
 | Technical wording ("4-tier URL normalizer", "Mirror Cleaner", "1-click batch destination optimizer", "Web Worker", "embedding") | Tools are titled with their names (Link Health, Duplicates, Domain Sorter) and described in plain words. The AI progress and consent dialogs and the Help Center no longer use model or runtime jargon (the consent dialog still did until finding O22 of the [UI/UX analysis](uiux_analysis.md)) |
 | Link Health showed three scan buttons before any scan | **Scan Library** is the only one until there are results; then **Re-scan All** appears |
 | Theme and export-format descriptions were cut off with no way to read them | They wrap instead of being truncated, as do the display-option descriptions |
-| "Est. RAM Saved" assumed 95 MB per tab | It assumes 35 MB, the figure Duplicates already used, is shown as approximate ("~1.3 GB"), and a tooltip explains it |
+| "Est. RAM Saved" assumed 95 MB per tab | It assumes 35 MB, the figure Duplicates already used, is shown as approximate ("~1.3 GB"), and a tooltip explains it. Later replaced by **Saved This Week**, a plain count (finding M1 of the [UI/UX analysis](uiux_analysis.md)) |
 
 ### 🟡 Accessibility, polish, maintenance
 

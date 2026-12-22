@@ -127,6 +127,7 @@ import {
   Sliders,
   ExternalLink,
   Zap,
+  CalendarDays,
   Folder,
   Database,
   FileText,
@@ -366,15 +367,15 @@ interface VirtualizedCardGridProps {
 }
 
 // Smooth Horizontal Auto-Scroll Marquee Component for Long Titles
-/** Memory one open tab is assumed to use, for the rough "RAM saved" figure. */
-const ESTIMATED_MB_PER_TAB = 35;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** An error from loading the AI model, in words the user can act on. */
 function modelLoadError(err: unknown, downloading: boolean): Error {
   if (!downloading) return err instanceof Error ? err : new Error(String(err));
   return new Error(`Couldn't download the AI model (${MODEL_DOWNLOAD_SIZE_LABEL}). Check your connection and try again. Nothing was changed.`);
 }
 
-const RAM_ESTIMATE_NOTE = `A rough estimate: about ${ESTIMATED_MB_PER_TAB} MB for each saved tab you no longer keep open. Real savings depend on the sites.`;
+const SAVED_THIS_WEEK_NOTE = 'Tabs in the collections on your dashboard that were saved in the last 7 days.';
 
 /** "1 line was" / "3 lines were", for what a text import left out. */
 function skippedLinesLabel(count: number): string {
@@ -2679,14 +2680,14 @@ function AppContent() {
     return allDashboardGroups.reduce((acc, g) => acc + (g.tabs?.length || 0), 0);
   }, [allDashboardGroups]);
 
-  // A rough, conservative figure: an open tab often uses 35 MB or more, so
-  // each saved tab is counted at 35 MB (the same figure Duplicates uses).
-  const estRamSaved = useMemo(() => {
-    if (totalSavedTabs === 0) return '0 MB';
-    const mb = totalSavedTabs * ESTIMATED_MB_PER_TAB;
-    if (mb < 1000) return `~${mb} MB`;
-    return `~${(mb / 1024).toFixed(1)} GB`;
-  }, [totalSavedTabs]);
+  // A fact rather than a guess: memory saved can't be known for tabs that would
+  // have been closed long ago anyway.
+  const savedThisWeek = useMemo(() => {
+    const since = Date.now() - WEEK_MS;
+    return allDashboardGroups
+      .filter((g) => Date.parse(g.date) >= since)
+      .reduce((n, g) => n + g.tabs.length, 0);
+  }, [allDashboardGroups]);
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -3113,7 +3114,7 @@ function AppContent() {
               {/* Collapsed Mini Workspace Stats Badge */}
               <div 
                 className="w-10 h-10 rounded-lg border border-border/70 bg-muted/30 dark:bg-muted/20 flex flex-col items-center justify-center cursor-default text-muted-foreground shadow-2xs hover:border-primary/40 transition-colors"
-                title={`Workspace Stats: ${totalSavedTabs} saved tabs, ${estRamSaved} RAM saved (rough estimate), ${allDashboardGroups.length} collections, ${archivedGroups.length} archived`}
+                title={`Workspace Stats: ${totalSavedTabs} saved tabs, ${savedThisWeek} saved this week, ${allDashboardGroups.length} collections, ${archivedGroups.length} archived`}
                 aria-label={`Workspace Stats: ${totalSavedTabs} saved tabs`}
               >
                 <span className="text-2xs font-bold text-foreground leading-none">{totalSavedTabs}</span>
@@ -3155,13 +3156,13 @@ function AppContent() {
                     <span className="text-2xs text-muted-foreground font-medium mt-0.5">Saved Tabs</span>
                   </div>
 
-                  {/* Stat 2: RAM Saved */}
-                  <div title={RAM_ESTIMATE_NOTE} className="bg-card/90 dark:bg-card/60 border border-border/70 rounded-lg p-2 flex flex-col shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
+                  {/* Stat 2: Saved This Week */}
+                  <div title={SAVED_THIS_WEEK_NOTE} className="bg-card/90 dark:bg-card/60 border border-border/70 rounded-lg p-2 flex flex-col shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-foreground">{estRamSaved}</span>
-                      <Zap className="w-3 h-3 text-warning dark:text-warning" />
+                      <span className="text-xs font-bold text-foreground">{savedThisWeek}</span>
+                      <CalendarDays className="w-3 h-3 text-primary/80" />
                     </div>
-                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">Est. RAM Saved</span>
+                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">Saved This Week</span>
                   </div>
 
                   {/* Stat 3: Active Groups */}

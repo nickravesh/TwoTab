@@ -212,6 +212,7 @@ describe('<App /> dashboard', () => {
 
   describe('layout and navigation', () => {
     it('renders the sidebar navigation, workspace stats and the saved groups', async () => {
+      setupChrome({ tabGroups: [ALPHA, { ...BETA, date: new Date(now - 30 * 86_400_000).toISOString() }] });
       render(<App />);
 
       const navigation = screen.getByRole('navigation');
@@ -226,10 +227,11 @@ describe('<App /> dashboard', () => {
       expect(within(stats).getByText('Saved Tabs').previousElementSibling?.textContent).toBe('3');
       expect(within(stats).getByText('Collections').previousElementSibling?.textContent).toBe('2');
       expect(within(stats).getByText('Archived').previousElementSibling?.textContent).toBe('1');
-      // RAM saved is a rough, conservative estimate (35 MB a tab), explained in a tooltip.
-      const ram = within(stats).getByText('Est. RAM Saved');
-      expect(ram.previousElementSibling?.textContent).toBe('~105 MB');
-      expect(ram.parentElement?.getAttribute('title')).toMatch(/rough estimate/i);
+      // A count, not a guess about memory: collections older than a week are left out.
+      const week = within(stats).getByText('Saved This Week');
+      expect(week.previousElementSibling?.textContent).toBe('2');
+      expect(week.parentElement?.getAttribute('title')).toMatch(/last 7 days/);
+      expect(stats.textContent).not.toContain('RAM');
     });
 
     it('titles each page with the same name as its sidebar item', async () => {

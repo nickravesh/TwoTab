@@ -83,7 +83,7 @@ The sidebar has two sections:
 
 It has two states:
 
-- **Expanded:** shows Workspace Stats (saved tabs, a rough RAM-saved estimate at 35 MB per tab, explained in its tooltip, collections on the dashboard and in the Archive) and a GitHub card with the version.
+- **Expanded:** shows Workspace Stats (saved tabs, tabs saved in the last 7 days, collections on the dashboard and in the Archive) and a GitHub card with the version.
 - **Collapsed:** an icon rail.
 
 Toggle it with **⌘/Ctrl+B** or **⌘/Ctrl+\\**.
