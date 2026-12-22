@@ -1438,7 +1438,7 @@ export async function exportAsMarkdown(): Promise<string> {
   let md = `# TwoTab Saved Collections\n\n*Exported on ${new Date().toLocaleString()}*\n\n`;
 
   if (tabGroups.length > 0) {
-    md += `## 📂 Active Tab Groups (${tabGroups.length})\n\n`;
+    md += `## 📂 Active Collections (${tabGroups.length})\n\n`;
     for (const g of tabGroups) {
       const title = collectionName(g);
       const date = g.date ? new Date(g.date).toLocaleString() : 'Unknown date';
@@ -1452,7 +1452,7 @@ export async function exportAsMarkdown(): Promise<string> {
   }
 
   if (archivedGroups.length > 0) {
-    md += `## 📦 Archived Groups (${archivedGroups.length})\n\n`;
+    md += `## 📦 Archived Collections (${archivedGroups.length})\n\n`;
     for (const g of archivedGroups) {
       const title = collectionName(g);
       const date = g.date ? new Date(g.date).toLocaleString() : 'Unknown date';
@@ -1548,7 +1548,7 @@ export async function exportAsCsv(): Promise<string> {
   const tabGroups: TabGroup[] = (data.tabGroups as TabGroup[]) || [];
   const archivedGroups: TabGroup[] = (data.archivedGroups as TabGroup[]) || [];
 
-  const rows: string[] = ['"Section","Group Name","Tab Title","URL","Saved Date"'];
+  const rows: string[] = ['"Section","Collection","Tab Title","URL","Saved Date"'];
 
   const addGroup = (section: string, g: TabGroup) => {
     const gName = (collectionName(g)).replace(/"/g, '""');

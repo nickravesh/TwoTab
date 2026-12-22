@@ -196,3 +196,18 @@ describe('skipped entries', () => {
     expect(parseTextImport('## Reading\n*Created: today*\n\n- [A](https://a.com)\n- just a note').skipped).toEqual(['- just a note']);
   });
 });
+
+describe('exports made by earlier versions', () => {
+  it.each(['Active Tab Groups|Archived Groups', 'Active Collections|Archived Collections'])('reads the Markdown headings "%s"', (headings) => {
+    const [active, archived] = headings.split('|');
+    const groups = parseMarkdownImport(
+      `# TwoTab Saved Collections\n\n## 📂 ${active} (1)\n\n### Work\n\n- [A](https://a.com)\n\n## 📦 ${archived} (1)\n\n### Old\n\n- [B](https://b.com)\n`
+    );
+    expect(groups.map((g) => [g.name, !!g.archived, g.tabs.length])).toEqual([['Work', false, 1], ['Old', true, 1]]);
+  });
+
+  it.each(['Group Name', 'Collection'])('reads the CSV column "%s"', (column) => {
+    const groups = parseCsvImport(`"Section","${column}","Tab Title","URL","Saved Date"\n"Archived","Old","B","https://b.com",""`);
+    expect(groups.map((g) => [g.name, g.archived])).toEqual([['Old', true]]);
+  });
+});

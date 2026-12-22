@@ -1410,7 +1410,7 @@ describe('<App /> dashboard', () => {
       fireEvent.click(screen.getByRole('button', { name: /Clear All Saved Data/i }));
       const dialog = await screen.findByRole('alertdialog');
       within(dialog).getByText('Clear all saved data?');
-      expect(dialog.textContent).toContain('all 2 active and 1 archived groups');
+      expect(dialog.textContent).toContain('all 2 active and 1 archived collections');
       expect(dialog.textContent).toMatch(/Preferences and themes are kept/i);
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 

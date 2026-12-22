@@ -207,7 +207,7 @@ export function parseCsvImport(text: string, skipped: string[] = []): ParsedImpo
   const urlCol = col('url', 'link', 'href');
   if (urlCol === -1) return [];
   const titleCol = col('tab title', 'title', 'name');
-  const groupCol = col('group name', 'group', 'collection', 'folder');
+  const groupCol = col('collection', 'group name', 'group', 'folder');
   const sectionCol = col('section');
   const dateCol = col('saved date', 'date');
 
@@ -271,12 +271,13 @@ export function parseMarkdownImport(text: string, skipped: string[] = []): Parse
     const heading = /^(#{1,6})\s+(.*)$/.exec(line.trim());
     if (heading) {
       const title = heading[2].trim();
-      if (/^📂\s*Active Tab Groups/i.test(title)) {
+      // "Groups": exports made before collections had one name everywhere.
+      if (/^📂\s*Active (?:Collections|Tab Groups)/i.test(title)) {
         archivedSection = false;
         current = null;
         continue;
       }
-      if (/^📦\s*Archived Groups/i.test(title)) {
+      if (/^📦\s*Archived (?:Collections|Groups)/i.test(title)) {
         archivedSection = true;
         current = null;
         continue;

@@ -1032,7 +1032,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               </p>
               <p>
                 • All tabs from the {impactSummary.scatteredSmallGroupsCount} small collections will be
-                preserved in the new group.
+                preserved in the new collection.
                 <br />
                 • The scattered empty source cards will be cleanly removed.
                 <br />• A safety backup snapshot will be recorded first.

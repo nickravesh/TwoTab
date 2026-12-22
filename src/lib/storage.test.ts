@@ -449,7 +449,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
     expect(html).toContain('<A HREF="https://figma.com"');
 
     const csv = await exportAsCsv();
-    expect(csv).toContain('"Section","Group Name","Tab Title","URL","Saved Date"');
+    expect(csv).toContain('"Section","Collection","Tab Title","URL","Saved Date"');
     expect(csv).toContain('"Active","Dev & Design","Figma","https://figma.com"');
   });
 

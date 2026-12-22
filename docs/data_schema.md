@@ -210,10 +210,10 @@ It is deleted when:
 | Format | Function | Shape |
 |---|---|---|
 | JSON (`.json`) | `exportAsJson()` | `{ _metadata: { version: 1, exportedAt, totalGroups, totalTabs }, tabGroups, archivedGroups }`. Preferences, theme, Recently Closed and snapshots are not included |
-| Markdown (`.md`) | `exportAsMarkdown()` | `# TwoTab Saved Collections`, then `## 📂 Active Tab Groups (n)` / `## 📦 Archived Groups (n)`, then `### <name> — *<date>* (N tabs)`, then `- [title](url)` lines |
+| Markdown (`.md`) | `exportAsMarkdown()` | `# TwoTab Saved Collections`, then `## 📂 Active Collections (n)` / `## 📦 Archived Collections (n)`, then `### <name> — *<date>* (N tabs)`, then `- [title](url)` lines |
 | OneTab text (`.txt`) | `exportAsPlainText()` | `url \| title` lines, with a blank line between groups |
 | HTML bookmarks (`.html`) | `exportAsHtmlBookmarks()` | A Netscape bookmark file: a `TwoTab Collections` folder with one folder per group, and an `Archive` sub-folder for archived groups |
-| CSV (`.csv`) | `exportAsCsv()` | Columns `"Section","Group Name","Tab Title","URL","Saved Date"`, every field quoted |
+| CSV (`.csv`) | `exportAsCsv()` | Columns `"Section","Collection","Tab Title","URL","Saved Date"`, every field quoted |
 
 **Inspector export** (clipboard only):
 
@@ -262,8 +262,8 @@ The 10 MB limit applies (`MAX_TEXT_IMPORT_BYTES`). `parseTextImport()` detects t
 | Detected format | Rule | Parser |
 |---|---|---|
 | HTML bookmarks | `<!DOCTYPE NETSCAPE-Bookmark-file…>` or `<DT><A HREF=` | `parseHtmlBookmarks`: each folder occurrence becomes a group, even when names repeat. TwoTab's `Archive` folder goes back to the archive |
-| CSV | First line contains a `url` column | `parseCsvImport`: RFC 4180 parsing. Rows are grouped by Section, Group Name and Saved Date. `Archived` rows go to the archive |
-| Markdown | At least one `[t](https://…)` link line (a heading alone does not count) | `parseMarkdownImport`: headings become group names. Link lines, bare URLs, bullets and `url \| title` lines are all accepted. TwoTab's "Archived Groups" section goes to the archive |
+| CSV | First line contains a `url` column | `parseCsvImport`: RFC 4180 parsing. Rows are grouped by Section, Collection (`Group Name` in older exports) and Saved Date. `Archived` rows go to the archive |
+| Markdown | At least one `[t](https://…)` link line (a heading alone does not count) | `parseMarkdownImport`: headings become collection names. The section headings of older exports (`Active Tab Groups`, `Archived Groups`) are also understood. Link lines, bare URLs, bullets and `url \| title` lines are all accepted. TwoTab's "Archived Groups" section goes to the archive |
 | OneTab / plain | Anything else | `parsePlainTextImport`: blank lines separate groups. Lines may be `url \| title`, `url\|title`, a Markdown link or a bare URL |
 
 A line counts as a URL only if it is one of:

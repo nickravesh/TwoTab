@@ -4961,7 +4961,7 @@ function AppContent() {
                           Clear all saved data?
                         </AlertDialogTitle>
                         <AlertDialogDescription className="text-muted-foreground pt-2">
-                          This deletes <strong className="text-destructive font-semibold">all {allDashboardGroups.length} active and {archivedGroups.length} archived groups</strong>, your Recently Closed history and cached Link Health and Intelligent Grouping results.
+                          This deletes <strong className="text-destructive font-semibold">all {allDashboardGroups.length} active and {archivedGroups.length} archived collections</strong>, your Recently Closed history and cached Link Health and Intelligent Grouping results.
                           Preferences and themes are kept. A snapshot of your collections is saved first, so you can restore them from Backups.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
