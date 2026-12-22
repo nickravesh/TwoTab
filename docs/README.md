@@ -14,7 +14,7 @@ These documents were rebuilt from a full read of the source at **v1.17.0**, then
 | [development.md](development.md) | Set up, build, test, run the real-world evaluation, understand CI, and cut a release |
 | [ci_improvements.md](ci_improvements.md) | See the planned improvements to the CI pipeline and why each one matters |
 | [known_issues.md](known_issues.md) | See open issues, the items that need verification in a browser, and the audit's remediation log |
-| [uiux_analysis.md](uiux_analysis.md) | Read the v1.18.2 UI/UX analysis: every finding ranked by severity, with steps to reproduce, fixes and a suggested order of work |
+| [uiux_analysis.md](uiux_analysis.md) | Read the v1.18.2 UI/UX analysis: every finding ranked by severity, with steps to reproduce, and the log of what was fixed in which commit |
 
 ## Keeping these docs accurate
 

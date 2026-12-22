@@ -187,11 +187,11 @@ One pill per website, with a count. Click a pill to filter; click it again to sh
 
 ### Footer
 
-- **Delete Group:** asks for confirmation inside the dialog.
+- **Delete Collection:** asks for confirmation inside the dialog.
 - **Export:** *Copy as Markdown* or *Copy as Text (URL | Title)*.
 - **Archive** / **Unarchive.**
 - **Restore** split button:
-  - **Restore** (current window)
+  - **Restore**, or **Restore in Current Window** in its menu
   - **Restore in New Window**
   - **Restore as Chrome Tab Group**
 
@@ -244,21 +244,21 @@ The list is capped by **Recently Closed Retention Limit** (default 50). Choosing
 
 ## 9. Settings
 
-Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, Film Grain, Search by meaning, Offer to sort new tabs) is the same switch, announced to screen readers as on or off.
+Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED Pure Black Mode, Tactile Matte Film Grain, Search by meaning, Offer to sort new tabs) is the same switch, announced to screen readers as on or off.
 
 1. **Appearance**
    - System, plus 9 palettes.
-   - **Advanced Display:** Card Density, Ambient Glow, Favicon Style, UI Scale, OLED True Black, Film Grain.
+   - **Advanced Display & Interface Settings:** Card View Density & Layout, Ambient Studio Lighting, Website Favicon Style, UI Typography Scale, OLED Pure Black Mode, Tactile Matte Film Grain.
 2. **Saving & Restoring**
    - Protect Pinned Tabs
    - Keyboard Shortcuts (off by default)
    - Restore Destination
-   - After-Restore Behavior
+   - After Restoring Collection (**Keep in TwoTab** or **Remove from TwoTab**)
    - Recently Closed Retention Limit
    - **Dormant Tab Restoration**
 3. **Import, Export & Backups**
    - **Export:** JSON, Markdown, OneTab TXT, HTML Bookmarks or CSV. Download a file, or copy to the clipboard.
-   - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library, and skips collections of a TwoTab backup you already have. A damaged entry in a backup is skipped, not the whole file. The message counts what was added and skipped, and offers **Undo**. **Replace All** asks for confirmation and takes a snapshot first. If a list holds lines with no address, the result says how many were not imported, and **Show** lists them. Suspended tabs are imported as the page they stand for.
+   - **Import:** from a file or pasted text. **Merge (Safe)** takes a snapshot, adds to your library, and skips collections of a TwoTab backup you already have. A damaged entry in a backup is skipped, not the whole file. The message counts what was added and skipped, and offers **Undo**. **Replace All** asks for confirmation and takes a snapshot first. If a list holds lines with no address, the result says how many were not imported, and **Show** lists them. Suspended tabs are imported as the page they stand for.
    - **Backups:** a snapshot every 6 hours and before every bulk change; the 10 most recent are kept, each with the reason it was taken ("Before merging collections"). **Backup Now** takes one. **Restore** replaces your current library, says so and asks first, saves the current one as a snapshot, and can be undone.
 4. **On-device AI**
    - **AI model** status, with **Remove Model**.
@@ -270,7 +270,7 @@ Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, 
 6. **Danger Zone**
    - **Clear All Saved Data** removes all collections (dashboard and Archive), Recently Closed, and the cached Link Health and AI results.
    - Preferences and theme are kept.
-   - A snapshot is saved first, so you can restore it from Rolling Backups.
+   - A snapshot is saved first, so you can restore it from Backups.
 
 ---
 
@@ -347,9 +347,9 @@ The sparkles button in the search box (dashboard and Archive) also finds tabs **
 The **Help** view is a searchable knowledge base with:
 
 - 7 categories
-- 16 guides
+- 18 guides
 - the keyboard shortcuts
 - the context menus
-- 13 FAQs
+- 14 FAQs
 
 The content lives in `src/components/help/helpData.ts`. Keep it in sync with behaviour changes. The Core Workflows card shows your live save shortcut.

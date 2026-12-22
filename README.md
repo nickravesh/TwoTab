@@ -37,7 +37,7 @@ When you have more tabs open than you will ever read, click **Save Window**. Two
 </picture>
 </p>
 
-Every collection opens into a full view of its tabs. Filter them by site or title, drag them into a new order, or select a few to open, copy or move. Removed one by mistake? Undo stays on screen for six seconds. When you are ready, restore the collection in a window or as a Chrome tab group.
+Every collection opens into a full view of its tabs. Filter them by site or title, drag them into a new order, or select a few to open, copy or move. Removed one by mistake? Undo stays on screen for ten seconds. When you are ready, restore the collection in a window or as a Chrome tab group.
 
 ## Let it sort itself
 
@@ -165,7 +165,7 @@ The save shortcuts close tabs, so they are off until you turn them on in **Setti
 
 ## Build from source
 
-You need Node.js 18 or later (20 recommended).
+You need Node.js 22.12 or later.
 
 ```bash
 git clone https://github.com/nickravesh/TwoTab.git

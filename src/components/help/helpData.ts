@@ -470,7 +470,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     badge: 'Data Protection',
     summary: 'Snapshots every 6 hours and before every bulk change let you roll your library back.',
     whatItDoes: 'Protects your collections from mistakes, crashes and unwanted bulk changes.',
-    howItWorks: 'A background alarm saves a snapshot of active and archived collections every 6 hours. A snapshot is also saved before imports in Replace mode, Clear All, every Tools action and Intelligent Grouping. The 10 most recent are kept, each with the reason it was taken. Restoring one replaces your current library, which is saved first, and can be undone.',
+    howItWorks: 'A background alarm saves a snapshot of active and archived collections every 6 hours. A snapshot is also saved before every import, Clear All, every Tools action and Intelligent Grouping. The 10 most recent are kept, each with the reason it was taken. Restoring one replaces your current library, which is saved first, and can be undone.',
     whatToExpect: 'Silent protection. If something goes wrong, restore an earlier state in one click (the current state is snapshotted first, so a restore can itself be undone).',
     steps: [
       'Go to Settings → Import, Export & Backups → Backups.',
@@ -610,12 +610,12 @@ export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
     description: 'Deletes the selected tabs (or the focused tab). Undo is available for 10 seconds.',
   },
   {
-    id: 'inspector-undo',
-    category: 'Inspector & Modals',
-    action: 'Undo Delete / Extract',
+    id: 'undo',
+    category: 'Navigation',
+    action: 'Undo the Last Change',
     macKey: '⌘Z',
     winKey: 'Ctrl+Z',
-    description: 'Reverts the last delete or extract in the Inspector.',
+    description: 'Works on the dashboard, in the Tools and in the Inspector while the message with "Undo" is shown (10 seconds).',
   },
   {
     id: 'commit-rename',
@@ -810,7 +810,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     id: 'faq-accidental-deletion-recovery',
     category: 'privacy-backups',
     question: 'What happens if I accidentally delete a collection or clear my data?',
-    answer: 'Click "Undo" in the message, or press ⌘Z / Ctrl+Z, within 10 seconds. It is offered after removing tabs, deleting or archiving a collection, and after every Tools action and Intelligent Grouping. Later than that, use a snapshot: bulk changes (imports in Replace mode, Clear All, Tools actions, Intelligent Grouping) save a snapshot before they run, and snapshots are also saved every 6 hours. Restore one from Settings.',
+    answer: 'Click "Undo" in the message, or press ⌘Z / Ctrl+Z, within 10 seconds. It is offered after removing tabs, deleting or archiving a collection, and after every Tools action and Intelligent Grouping. Later than that, use a snapshot: bulk changes (imports, Clear All, Tools actions, Intelligent Grouping) save a snapshot before they run, and snapshots are also saved every 6 hours. Restore one from Settings.',
     steps: [
       'Go to Settings → Import, Export & Backups → Backups.',
       'Find a snapshot from before the change.',

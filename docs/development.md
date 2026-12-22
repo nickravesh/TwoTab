@@ -1,6 +1,6 @@
 # Development, Testing & Release
 
-> Describes v1.18.2. On 2026-12-17, `npm test` passed with 48 test files and 1147 tests, line coverage was about 91%, `npm run test:e2e` passed 10 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
+> Describes v1.18.2. On 2026-12-22, `npm test` passed with 54 test files and 1,323 tests, line coverage was about 92%, `npm run test:e2e` passed 11 browser tests, `tsc --noEmit` (with `noUnusedLocals`) reported 0 errors, and `npm run build` succeeded.
 
 ---
 
@@ -14,7 +14,7 @@
 | Tailwind CSS | 3.4.19 via PostCSS (the unused `@tailwindcss/postcss` v4 package was removed) |
 | Vitest | ^4.1, with `happy-dom` and `@testing-library/react` |
 | Transformers.js | `@huggingface/transformers` ^4.3.0 |
-| Node | CI uses **Node 24**. Use a current LTS (20+) locally |
+| Node | CI uses **Node 24**. Use 22.12 or later locally (WXT and Vite need it) |
 
 **Path aliases.** `@/` and `~/` both point to `src/`. They are configured in `.wxt/tsconfig.json`, which `tsconfig.json` extends, and in `vitest.config.ts`.
 

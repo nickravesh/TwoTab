@@ -17,7 +17,7 @@ It checks less than a local `npm test` plus `npm run test:e2e` does, and a few t
 
 ## 1. Browser tests do not run in CI
 
-**Problem.** The Playwright tests in `tests/e2e/` (10 at v1.18.1) only run on a developer's machine. They cover what unit tests cannot: that a fresh install binds no shortcut keys, that the Web Lock is shared across contexts, that the AI runtime (`ort/`) loads under the extension's CSP, that the theme is set before first paint, and that favicons load. CI can pass a build that `npm run test:e2e` would fail.
+**Problem.** The Playwright tests in `tests/e2e/` (10 at v1.18.1) only run on a developer's machine. They cover what unit tests cannot: that a fresh install binds no shortcut keys, that the Web Lock is shared across contexts, that the AI runtime loads under the extension's CSP, that the theme is set before first paint, and that favicons load. CI can pass a build that `npm run test:e2e` would fail.
 
 **Change.**
 

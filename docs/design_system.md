@@ -244,11 +244,11 @@ Composite components built on these:
 
 - **`helpData.ts`** holds all content:
   - 7 categories
-  - 16 guides, each with what / how / expect, plus optional steps, a pro tip and a CTA
-  - 14 shortcut rows (capture defaults, dashboard, Inspector)
+  - 18 guides, each with what / how / expect, plus optional steps, a pro tip and a CTA
+  - 14 shortcut rows (saving, dashboard, Inspector)
   - 5 context-menu cards
-  - 13 FAQs
-- **`searchHelpContent()`** does case-insensitive substring matching over titles, summaries, the three guide sections, steps, pro tips and keywords. There is no ranking.
+  - 14 FAQs
+- **`searchHelpContent()`** uses the same word search as the rest of TwoTab (`createMatcher()` in `src/lib/textSearch.ts`) over titles, summaries, the three guide sections, steps, pro tips and keywords. Every word has to appear somewhere in an entry; filler words such as "how do I" are ignored. There is no ranking.
 - **`HelpCenterView.tsx`** renders:
   - a hero with the version;
   - search;
@@ -259,6 +259,6 @@ Composite components built on these:
   - context-menu cards;
   - an FAQ accordion.
 
-  CTAs call `onNavigate(view)` to jump to Dashboard, Archive, Recently Closed, Tools or Settings.
+  CTAs call `onNavigate(view)` to jump to Dashboard, Archive, Recently Closed, Tools or Settings. A Tools guide opens the tool it describes (`actionTool`).
 
 The Help Center content was rewritten to match the product during the audit remediation. Update it in the same change whenever behaviour changes; the product guidelines treat help content as part of the feature. The Core Workflows card reads the live save shortcut with `useCommandShortcuts()`.

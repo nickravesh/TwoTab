@@ -213,7 +213,7 @@ The header badge reads "Snapshot before every change". Tab hostnames come from `
 
 - the shared guarantees: fresh reads, stale-reference safety, snapshots;
 - the classification rules, the cache TTLs and the controller's pause, offline, resume and cancel paths;
-- duplicate normalisation (including routing fragments and trailing slashes);
+- duplicate normalisation (including page sections, video timestamps and trailing slashes);
 - the hosting-platform domains;
 - the Auto-Organize planner;
 - the Markdown escaping.

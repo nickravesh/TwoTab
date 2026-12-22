@@ -296,7 +296,7 @@ On the labelled sample, names that fit their topic rose from 68% to 92%. On a la
 
 ## 7. Applying (`reorganizer.ts`)
 
-`applyReorganization({ originalGroups, proposedGroups })` runs as **one storage-queue operation**, through `updateLibrary(…, { snapshot: true })`:
+`applyReorganization({ originalGroups, proposedGroups })` runs as **one storage-queue operation**, through `updateLibrary(…, { snapshot: 'Before Intelligent Grouping' })`:
 
 1. **Conflict check.** Every scanned group must still exist with the same tabs (same URLs and titles, in the same order). If anything changed since the scan, nothing is written and the function returns `{ success: false, conflict: true }`. The dashboard then offers **Re-scan**, which starts again from the scope step.
 2. **Plan** (`planReorganization`, pure). Each tab of a proposed group claims one occurrence in the scanned collections: same URL and title, first unclaimed occurrence in library order, so duplicates move one copy at a time.

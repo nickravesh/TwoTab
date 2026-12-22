@@ -42,11 +42,11 @@ This page lists every piece of persisted state TwoTab creates, and every file fo
 | `chrome.storage.session` (falls back to `local`) | `tab_<tabId>` | Background | `{ title, url }` for each open tab |
 | `chrome.storage.session` | `twotab_notice` | Background | `{ text, type, at }`: the result of the last save or restore, shown once by the popup within 10 minutes (`src/lib/notices.ts`) |
 | `localStorage` (extension origin) | `twotab_theme_mode` | `theme.ts` | Theme mirror. Read first, and read by `public/theme-init.js` |
-| IndexedDB `twotab-embeddings` | store `vectors`, key = semantic prompt | `embeddingStore.ts` | `Float32Array(384)` per analysed tab. Emptied by Clear All Data and Remove Model |
-| IndexedDB `twotab-embeddings` | store `meta`, key `format` | `embeddingStore.ts` | `model id \| dtype \| 384`. A different value drops all stored vectors |
 | | `twotab_ui_scale` | Dashboard and popup | `compact` / `standard` / `large` (read by `theme-init.js`) |
 | | `twotab_oled` | Dashboard and popup | `'true'` / `'false'` (read by `theme-init.js`) |
 | | `twotab_sidebar_collapsed` | Dashboard | `'true'` / `'false'`. Mirrors `UserPreferences.sidebarCollapsed` |
+| IndexedDB `twotab-embeddings` | store `vectors`, key = semantic prompt | `embeddingStore.ts` | `Float32Array(384)` per analysed tab. Emptied by Clear All Data and Remove Model |
+| IndexedDB `twotab-embeddings` | store `meta`, key `format` | `embeddingStore.ts` | `model id \| dtype \| 384`. A different value drops all stored vectors |
 | `CacheStorage` | `transformers-cache` | Transformers.js in the worker | The model files, downloaded from huggingface.co. Removable in Settings |
 
 `unlimitedStorage` is granted, so `chrome.storage.local` has no 10 MB quota.
@@ -83,6 +83,7 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 | Save Window / All Windows: the other tabs | No name | active |
 | Save Active Tab, or a context-menu save | No name | active |
 | Inspector Extract | `<source> (Extract)` | same list as the source |
+| Placeholders closed by an update | `Unopened tabs from before the update (<Mon D>)` | active |
 | Text import without names | No name | active or archive (TwoTab exports keep their sections) |
 | Domain consolidate (new collection) | `<Display> (<root domain>)` (as suggested in the dialog) | active |
 | Domain Auto-Organize | `<Display> (<root>)` and `Miscellaneous & Single Links` | active (replaces the list) |
@@ -113,6 +114,9 @@ A collection with no name is shown by its tabs (`collectionName()` in `src/lib/c
 | `oledBlack` | `false` | Advanced Display | Pure-black background in dark themes |
 | `enableFilmGrain` | `true` | Advanced Display | Noise overlay |
 | `sidebarCollapsed` | `false` | Sidebar toggle | Dashboard sidebar state |
+| `keyboardShortcutsEnabled` | `false` | Saving & Restoring | Whether the save shortcuts do anything. Keys are chosen in Chrome |
+| `offerToSortNewTabs` | `true` | On-device AI | Whether the dashboard offers to sort the tabs of newly saved windows |
+| `searchByMeaning` | `false` | On-device AI, and the sparkles button in the search box | Whether search also finds related tabs |
 | `linkHealthOnlineConfirmed` | `false` | Asked before the first Link Health scan | Whether the user agreed that a scan contacts the saved websites |
 
 ---
@@ -142,8 +146,9 @@ All snapshot writes go through one internal function, called inside the storage 
 - every 360 minutes (`autoBackup` alarm), and on `runtime.onInstalled`;
 - from Settings → "Backup Now";
 - before every Tools mutation (through `changeLibrary(reason, …)` or `updateLibrary(…, { snapshot: reason })`);
-- before Intelligent Grouping is applied;
-- before **Replace** imports;
+- before Intelligent Grouping is applied, and before new tabs are sorted;
+- before every import, **Merge** or **Replace**;
+- before **Restore All** takes more than one collection out of the library;
 - before **Clear All Data**;
 - before **restoring a snapshot**, so a restore can be undone.
 
@@ -158,6 +163,7 @@ All snapshot writes go through one internal function, called inside the storage 
    - `tabGroups`, `archivedGroups`, `recentlyClosed`;
    - the derived caches (`DERIVED_DATA_KEYS`: the Link Health cache and scan state, and the semantic scan cache);
    - the legacy `_emergencyBackup` key.
+3. Empties the stored AI analysis (IndexedDB `twotab-embeddings`).
 
 It keeps preferences, the theme and the snapshots themselves, so the library can be restored afterwards.
 
@@ -264,7 +270,7 @@ The 10 MB limit applies (`MAX_TEXT_IMPORT_BYTES`). `parseTextImport()` detects t
 |---|---|---|
 | HTML bookmarks | `<!DOCTYPE NETSCAPE-Bookmark-file…>` or `<DT><A HREF=` | `parseHtmlBookmarks`: each folder occurrence becomes a group, even when names repeat. TwoTab's `Archive` folder goes back to the archive |
 | CSV | First line contains a `url` column | `parseCsvImport`: RFC 4180 parsing. Rows are grouped by Section, Collection (`Group Name` in older exports) and Saved Date. `Archived` rows go to the archive |
-| Markdown | At least one `[t](https://…)` link line (a heading alone does not count) | `parseMarkdownImport`: headings become collection names. The section headings of older exports (`Active Tab Groups`, `Archived Groups`) are also understood. Link lines, bare URLs, bullets and `url \| title` lines are all accepted. TwoTab's "Archived Groups" section goes to the archive |
+| Markdown | At least one `[t](https://…)` link line (a heading alone does not count) | `parseMarkdownImport`: headings become collection names. The section headings of older exports (`Active Tab Groups`, `Archived Groups`) are also understood. Link lines, bare URLs, bullets and `url \| title` lines are all accepted. TwoTab's "Archived Collections" section goes to the archive |
 | OneTab / plain | Anything else | `parsePlainTextImport`: blank lines separate groups. Lines may be `url \| title`, `url\|title`, a Markdown link or a bare URL |
 
 A line counts as a URL only if it is one of:
