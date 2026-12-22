@@ -31,13 +31,13 @@ export default defineConfig({
     // chrome.commands.getAll().
     commands: {
       'save-window': {
-        description: 'Save and close the tabs in the current window',
+        description: 'Save and close the tabs in the current window (turn on in TwoTab Settings first)',
       },
       'save-all-windows': {
-        description: 'Save and close the tabs in every window',
+        description: 'Save and close the tabs in every window (turn on in TwoTab Settings first)',
       },
       'save-active-tab': {
-        description: 'Save and close the active tab',
+        description: 'Save and close the active tab (turn on in TwoTab Settings first)',
       },
     },
     action: {

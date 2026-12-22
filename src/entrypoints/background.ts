@@ -311,7 +311,12 @@ export default defineBackground(() => {
       // them on in Settings. Chrome still delivers the key press to us; we just
       // ignore it.
       const prefs = await getUserPreferences();
-      if (!prefs.keyboardShortcutsEnabled) return;
+      if (!prefs.keyboardShortcutsEnabled) {
+        // The user chose this key in Chrome, so say why nothing happened.
+        showActionBadge('off', '#f59e0b');
+        await leaveNotice('Keyboard shortcuts are off in TwoTab, so nothing was saved. Turn them on in Settings.', 'error');
+        return;
+      }
 
       if (command === SAVE_COMMANDS.saveWindow) await announceSave(saveCurrentWindowTabs);
       else if (command === SAVE_COMMANDS.saveAllWindows) await announceSave(saveAllWindowsTabs);

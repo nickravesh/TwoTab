@@ -53,7 +53,7 @@ Once they are on:
 - the save menu offers **Customize keyboard shortcuts…**;
 - the hints in the menus and the Help Center cheatsheet show your current bindings, and update when you come back from Chrome's shortcut page.
 
-While they are off, no key hints are shown and key presses are ignored. If you had chosen keys, Chrome still reserves them for TwoTab (an extension can't unbind keys), so Settings lists them with a **Clear keys in Chrome…** link to free them.
+While they are off, no key hints are shown and a key press saves nothing: the toolbar icon shows "off" and the popup says where to turn them on. If you had chosen keys, Chrome still reserves them for TwoTab (an extension can't unbind keys), so Settings lists them with a **Clear keys in Chrome…** link to free them.
 
 ---
 

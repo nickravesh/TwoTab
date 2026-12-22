@@ -147,7 +147,7 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 
 The commands have no default keys, so on a fresh install Chrome reserves no key for TwoTab and websites, Chrome and other extensions keep every key. Keys exist only after the user chooses them at `chrome://extensions/shortcuts`.
 
-`background.ts` first reads the user preferences. While `keyboardShortcutsEnabled` is off (the default), it ignores the command: nothing is saved or closed and no badge is shown. A key the user has bound is still reserved by Chrome while the setting is off (an extension cannot unbind keys), so Settings lists such keys with a **Clear keys in Chrome…** link. `useCommandShortcuts` re-reads the bindings when the page regains focus, so this stays current after the user changes keys.
+`background.ts` first reads the user preferences. While `keyboardShortcutsEnabled` is off (the default), nothing is saved or closed. Because the user has chosen the key, the toolbar icon shows "off" and the popup says where to turn shortcuts on; the command descriptions on Chrome's shortcuts page say so too. A key the user has bound is still reserved by Chrome while the setting is off (an extension cannot unbind keys), so Settings lists such keys with a **Clear keys in Chrome…** link. `useCommandShortcuts` re-reads the bindings when the page regains focus, so this stays current after the user changes keys.
 
 When it is on, `background.ts` maps each command to the same functions the messages use:
 

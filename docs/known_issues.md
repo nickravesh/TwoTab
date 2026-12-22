@@ -17,7 +17,7 @@ All fixes below are covered by unit and DOM tests. Some, however, depend on Chro
 
 1. **Keyboard commands.**
    - The save commands have no default keys. On a fresh install, `chrome://extensions/shortcuts` should show them as "Not set", and Alt+Shift+W/E/S should reach pages and other extensions.
-   - With Settings → Keyboard Shortcuts on and keys chosen, they save; with it off, they do nothing and Settings warns that the keys are still reserved.
+   - With Settings → Keyboard Shortcuts on and keys chosen, they save; with it off, they save nothing, the toolbar icon shows "off", and Settings warns that the keys are still reserved.
    - On an **update** from a version that suggested Alt+Shift+W/E/S, Chrome may keep the old bindings. Settings then shows the reserved-keys warning with a link to clear them.
    - *Automated:* a fresh install binds no keys.
    - **Manual:** choosing keys, the setting on and off, and the update case (Playwright cannot bind keys or simulate an update).

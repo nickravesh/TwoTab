@@ -788,7 +788,7 @@ describe('background service worker', () => {
   // ===========================================================================
   describe('keyboard commands', () => {
     it.each(['save-window', 'save-all-windows', 'save-active-tab'])(
-      '%s does nothing while keyboard shortcuts are off (the default)',
+      '%s saves nothing while keyboard shortcuts are off (the default), and says why',
       async (command) => {
         env.tabs = [tab(1, 'https://a.com', { active: true }), tab(2, 'https://b.com')];
         env.chrome.tabs.query.mockClear();
@@ -798,7 +798,8 @@ describe('background service worker', () => {
         expect(savedGroups()).toEqual([]);
         expect(env.chrome.tabs.query).not.toHaveBeenCalled();
         expect(env.chrome.tabs.remove).not.toHaveBeenCalled();
-        expect(env.chrome.action.setBadgeText).not.toHaveBeenCalled();
+        expect(env.badge.text).toBe('off');
+        expect(notice()?.text).toContain('Turn them on in Settings');
       }
     );
 
