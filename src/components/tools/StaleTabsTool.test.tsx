@@ -177,7 +177,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
     expect(archiveSpy).toHaveBeenCalledWith([102, 101]);
-    expect((await screen.findByRole('status')).textContent).toContain('Moved 2 collections (3 tabs) to Archive');
+    expect((await screen.findByRole('status')).textContent).toContain('Moved 2 collections (3 tabs) to the Archive');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -193,7 +193,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     fireEvent.click(screen.getByRole('button', { name: /Confirm & Move to Archive/i }));
 
     await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith([102]));
-    expect((await screen.findByRole('status')).textContent).toContain('Moved 1 collection (2 tabs) to Archive');
+    expect((await screen.findByRole('status')).textContent).toContain('Moved 1 collection (2 tabs) to the Archive');
   });
 
   it('closes the dialog and announces an error when archiving fails', async () => {
@@ -300,7 +300,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     await waitFor(() => expect(onDataMutated).toHaveBeenCalledTimes(1));
     expect(deleteSpy).toHaveBeenCalledWith([102]);
     expect((await screen.findByRole('status')).textContent).toContain(
-      'Deleted 1 collection (2 tabs). Safety backup snapshot saved.'
+      'Deleted 1 collection (2 tabs)'
     );
   });
 
@@ -359,7 +359,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
 
     fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
 
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored the tab'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored 1 tab'));
     expect(mock.local.tabGroups).toEqual(mockTabGroups);
     expect(onDataMutated).toHaveBeenCalledTimes(2);
   });
@@ -377,7 +377,7 @@ describe('<StaleTabsTool /> Power Tool Component Suite', () => {
     expect(mock.local.tabGroups.map((g) => g.id)).toEqual([102, 103]);
 
     fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored the tab and its collection'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored 1 tab'));
     expect(mock.local.tabGroups).toEqual(mockTabGroups);
   });
 

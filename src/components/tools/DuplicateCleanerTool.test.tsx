@@ -329,7 +329,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
 
   it('switches to Similar Groups mode and merges in the chosen direction', async () => {
     const onDataMutated = vi.fn();
-    const mergeSpy = vi.spyOn(deduplicationLib, 'mergeGroups').mockResolvedValue({ mergedCount: 1 });
+    const mergeSpy = vi.spyOn(deduplicationLib, 'mergeGroups').mockResolvedValue({ mergedCount: 1, undo: { changes: [] } });
 
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} onDataMutated={onDataMutated} />);
 
@@ -354,7 +354,7 @@ describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
   });
 
   it('Swap direction merges the other group into the first', async () => {
-    const mergeSpy = vi.spyOn(deduplicationLib, 'mergeGroups').mockResolvedValue({ mergedCount: 2 });
+    const mergeSpy = vi.spyOn(deduplicationLib, 'mergeGroups').mockResolvedValue({ mergedCount: 2, undo: { changes: [] } });
 
     render(<DuplicateCleanerTool tabGroups={mockTabGroups} />);
 

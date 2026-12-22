@@ -1299,7 +1299,7 @@ export function TabGroupInspectorModal({
                   Delete Collection?
                 </h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Are you sure you want to delete <strong className="text-foreground font-medium">"{group.name || 'Saved Collection'}"</strong>? All {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} in this collection will be permanently deleted.
+                  Are you sure you want to delete <strong className="text-foreground font-medium">"{group.name || 'Saved Collection'}"</strong>? All {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'} in this collection will be deleted. You can undo this for a few seconds.
                 </p>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">

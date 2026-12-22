@@ -6,7 +6,7 @@
  * with automatic rolling backup protection.
  */
 
-import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo } from './storage';
+import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo, changeLibrary, type LibraryUndo } from './storage';
 
 // =============================================================================
 // 1. Tracking Parameters & Mirror Normalization Constants
@@ -674,7 +674,7 @@ export function pickInstanceToKeep(
 export async function cleanAllDuplicates(
   strategy: DeduplicationStrategy,
   clusters: DuplicateCluster[]
-): Promise<{ removedCount: number; cleanedGroupsCount: number }> {
+): Promise<{ removedCount: number; cleanedGroupsCount: number; undo?: RemovedTabsUndo }> {
   const empty = { removedCount: 0, cleanedGroupsCount: 0 };
   if (!clusters || clusters.length === 0) return empty;
 
@@ -692,7 +692,7 @@ export async function cleanAllDuplicates(
     if (result.removedCount === 0) return null;
     return {
       next: { tabGroups: result.groups },
-      result: { removedCount: result.removedCount, cleanedGroupsCount: result.prunedGroupIds.length },
+      result: { removedCount: result.removedCount, cleanedGroupsCount: result.prunedGroupIds.length, undo: result.undo },
     };
   }, { snapshot: true });
 
@@ -724,10 +724,10 @@ export async function removeSpecificInstances(
 export async function mergeGroups(
   sourceGroupId: number,
   targetGroupId: number
-): Promise<{ mergedCount: number } | null> {
+): Promise<{ mergedCount: number; undo: LibraryUndo } | null> {
   if (sourceGroupId === targetGroupId) return null;
 
-  return updateLibrary(({ tabGroups }) => {
+  return changeLibrary(({ tabGroups }) => {
     const sourceGroup = tabGroups.find((g) => g.id === sourceGroupId);
     const targetGroup = tabGroups.find((g) => g.id === targetGroupId);
     if (!sourceGroup || !targetGroup) return null;
@@ -748,5 +748,5 @@ export async function mergeGroups(
       .filter((g) => g.id !== sourceGroupId)
       .map((g) => (g.id === targetGroupId ? { ...g, tabs: mergedTabs } : g));
     return { next: { tabGroups: next }, result: { mergedCount } };
-  }, { snapshot: true });
+  });
 }

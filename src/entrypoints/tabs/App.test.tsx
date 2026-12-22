@@ -473,6 +473,23 @@ describe('<App /> dashboard', () => {
       await screen.findByText('Collection deleted');
       await waitFor(() => expect(screen.queryByText('Beta Secondary Group')).toBeNull());
       expect(ids(mock.local.tabGroups)).toEqual([1]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await screen.findByText('Collection restored');
+      await groupCard('Beta Secondary Group');
+      expect(mock.local.tabGroups).toEqual([ALPHA, BETA]);
+    });
+
+    it('Undo after archiving brings the collection back to the dashboard', async () => {
+      render(<App />);
+      fireEvent.click(within(await groupCard('Alpha Research Group')).getByTitle('Archive collection'));
+      await screen.findByText('Collection archived');
+      expect(ids(mock.local.archivedGroups).sort()).toEqual([1, 3]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await groupCard('Alpha Research Group');
+      expect(mock.local.tabGroups).toEqual([ALPHA, BETA]);
+      expect(ids(mock.local.archivedGroups)).toEqual([3]);
     });
 
     it('keeps the group when deletion is cancelled', async () => {
@@ -498,7 +515,7 @@ describe('<App /> dashboard', () => {
       await waitFor(() => expect(screen.queryByText('Google Search')).toBeNull());
 
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-      await screen.findByText('Tab restored');
+      await screen.findByText('Restored 1 tab');
       expect(mock.local.tabGroups.find((g) => g.id === 1)?.tabs).toEqual(ALPHA.tabs);
     });
 
@@ -511,7 +528,7 @@ describe('<App /> dashboard', () => {
       expect(ids(mock.local.tabGroups)).toEqual([1, 3]);
 
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-      await screen.findByText('Tab restored');
+      await screen.findByText('Restored 1 tab');
       expect(ids(mock.local.tabGroups)).toEqual([1, 2, 3]);
       expect(mock.local.tabGroups[1]).toEqual(BETA);
       await groupCard('Beta Secondary Group');

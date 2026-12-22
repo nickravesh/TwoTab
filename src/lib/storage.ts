@@ -652,6 +652,18 @@ export async function updateLibrary<R>(
   });
 }
 
+/**
+ * A bulk change the user can take back: snapshots first, and returns the
+ * result together with the record that reverses it (see undoLibraryChange).
+ */
+export async function changeLibrary<R extends object>(
+  transform: (state: LibraryState) => LibraryUpdate<R> | null
+): Promise<(R & { undo: LibraryUndo }) | null> {
+  let undo: LibraryUndo = { changes: [] };
+  const result = await updateLibrary(transform, { snapshot: true, onUndo: (record) => (undo = record) });
+  return result && { ...result, undo };
+}
+
 interface PlacedGroup {
   list: GroupListKey;
   position: number;
@@ -884,31 +896,33 @@ export async function removeTabsWithUndo(refs: TabRef[]): Promise<RemovedTabs> {
   return outcome ?? { removedCount: 0, prunedGroupIds: [], undo: { groups: [] } };
 }
 
-/** Removes a group from the active list only. */
-export async function deleteGroup(id: number): Promise<void> {
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const updated = groups.filter(g => g.id !== id);
-    if (groups.length !== updated.length) {
-      await safeStorageSet({ tabGroups: updated });
-    }
-  });
+/**
+ * Removes a group from whichever list (active or archive) contains it.
+ * Returns the record that brings it back, or null when it no longer exists.
+ */
+export async function deleteGroupFromAnyList(id: number): Promise<LibraryUndo | null> {
+  return moveOrDeleteGroup(id, null);
 }
 
-/** Removes a group from whichever list (active or archive) contains it. */
-export async function deleteGroupFromAnyList(id: number): Promise<boolean> {
-  return storageQueue.enqueue(async () => {
-    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
-    for (const key of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
-      const list = normaliseGroupList(data[key]);
-      const next = list.filter((g) => g.id !== id);
-      if (next.length !== list.length) {
-        await safeStorageSet({ [key]: next });
-        return true;
-      }
-    }
-    return false;
-  });
+/**
+ * Takes a group out of the list it is in and puts it at the end of `target`,
+ * or deletes it when `target` is null. Both lists are written in one `set`, so
+ * a crash can't lose the group between two writes.
+ */
+async function moveOrDeleteGroup(id: number, target: GroupListKey | null): Promise<LibraryUndo | null> {
+  let undo: LibraryUndo | null = null;
+  await updateLibrary(
+    (state) => {
+      const from = (['tabGroups', 'archivedGroups'] as GroupListKey[]).find((k) => state[k].some((g) => g.id === id));
+      if (!from || from === target) return null;
+      const group = state[from].find((g) => g.id === id)!;
+      const next: Partial<LibraryState> = { [from]: state[from].filter((g) => g.id !== id) };
+      if (target) next[target] = [...state[target], group];
+      return { next, result: true };
+    },
+    { onUndo: (record) => (undo = record) }
+  );
+  return undo;
 }
 
 export async function renameGroup(id: number, newName: string): Promise<void> {
@@ -1276,55 +1290,14 @@ export async function saveArchivedGroups(groups: TabGroup[]): Promise<void> {
   });
 }
 
-export async function deleteArchivedGroup(id: number): Promise<void> {
-  return storageQueue.enqueue(async () => {
-    const archived = await getArchivedGroups();
-    const updated = archived.filter(g => g.id !== id);
-    await safeStorageSet({ archivedGroups: updated });
-  });
+/** Moves a group to the Archive. Returns the record that moves it back. */
+export async function archiveGroup(id: number): Promise<LibraryUndo | null> {
+  return moveOrDeleteGroup(id, 'archivedGroups');
 }
 
-// =============================================================================
-// Archive / Unarchive — ATOMIC Multi-Key Writes
-// =============================================================================
-// These operations move a group between tabGroups and archivedGroups.
-// Both keys are written in a SINGLE chrome.storage.local.set() call to prevent
-// data loss if Chrome crashes between two separate writes.
-
-export async function archiveGroup(id: number): Promise<void> {
-  return storageQueue.enqueue(async () => {
-    const groups = await getGroups();
-    const target = groups.find(g => g.id === id);
-    if (!target) return;
-
-    const updatedGroups = groups.filter(g => g.id !== id);
-    const archived = await getArchivedGroups();
-    archived.push(target);
-
-    // Single atomic write for both keys
-    await safeStorageSet({
-      tabGroups: updatedGroups,
-      archivedGroups: archived,
-    });
-  });
-}
-
-export async function unarchiveGroup(id: number): Promise<void> {
-  return storageQueue.enqueue(async () => {
-    const archived = await getArchivedGroups();
-    const target = archived.find(g => g.id === id);
-    if (!target) return;
-
-    const updatedArchived = archived.filter(g => g.id !== id);
-    const groups = await getGroups();
-    groups.push(target);
-
-    // Single atomic write for both keys
-    await safeStorageSet({
-      archivedGroups: updatedArchived,
-      tabGroups: groups,
-    });
-  });
+/** Moves a group from the Archive to the active list. Returns the record that moves it back. */
+export async function unarchiveGroup(id: number): Promise<LibraryUndo | null> {
+  return moveOrDeleteGroup(id, 'tabGroups');
 }
 
 // =============================================================================

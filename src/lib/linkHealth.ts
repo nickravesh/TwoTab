@@ -1,6 +1,10 @@
 import {
   safeStorageSet,
   updateLibrary,
+  changeLibrary,
+  removeTabsByRef,
+  type LibraryUndo,
+  type RemovedTabsUndo,
   generateUniqueGroupId,
   type TabGroup,
   type Tab,
@@ -1107,12 +1111,12 @@ export async function applyBatchRedirects(
 export async function quarantineBrokenLinks(
   brokenUrls: string[],
   quarantineTitle?: string
-): Promise<{ quarantinedCount: number; newGroupId: number | null }> {
+): Promise<{ quarantinedCount: number; newGroupId: number | null; undo?: LibraryUndo }> {
   const empty = { quarantinedCount: 0, newGroupId: null };
   if (!brokenUrls || brokenUrls.length === 0) return empty;
   const brokenSet = new Set(brokenUrls);
 
-  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
     const quarantinedTabs: Tab[] = [];
     const remainingGroups: TabGroup[] = [];
     for (const g of tabGroups) {
@@ -1142,7 +1146,7 @@ export async function quarantineBrokenLinks(
       next: { tabGroups: remainingGroups, archivedGroups: [quarantineGroup, ...archivedGroups] },
       result: { quarantinedCount: quarantinedTabs.length, newGroupId },
     };
-  }, { snapshot: true });
+  });
 
   return outcome ?? empty;
 }
@@ -1152,26 +1156,21 @@ export async function quarantineBrokenLinks(
  */
 export async function purgeBrokenLinks(
   brokenUrls: string[]
-): Promise<{ purgedCount: number; affectedGroupsCount: number }> {
+): Promise<{ purgedCount: number; affectedGroupsCount: number; undo?: RemovedTabsUndo }> {
   const empty = { purgedCount: 0, affectedGroupsCount: 0 };
   if (!brokenUrls || brokenUrls.length === 0) return empty;
   const brokenSet = new Set(brokenUrls);
 
   const outcome = await updateLibrary(({ tabGroups }) => {
-    let purgedCount = 0;
-    let affectedGroupsCount = 0;
-    const next: TabGroup[] = [];
-    for (const g of tabGroups) {
-      const remainingTabs = g.tabs.filter((t) => !(t.url && brokenSet.has(t.url)));
-      const removed = g.tabs.length - remainingTabs.length;
-      if (removed > 0) {
-        purgedCount += removed;
-        affectedGroupsCount++;
-      }
-      if (remainingTabs.length > 0) next.push(removed > 0 ? { ...g, tabs: remainingTabs } : g);
-    }
-    if (purgedCount === 0) return null;
-    return { next: { tabGroups: next }, result: { purgedCount, affectedGroupsCount } };
+    const refs = tabGroups.flatMap((g) =>
+      g.tabs.flatMap((t, tabIndex) => (brokenSet.has(t.url) ? [{ groupId: g.id, tabIndex, url: t.url }] : []))
+    );
+    const removed = removeTabsByRef(tabGroups, refs);
+    if (removed.removedCount === 0) return null;
+    return {
+      next: { tabGroups: removed.groups },
+      result: { purgedCount: removed.removedCount, affectedGroupsCount: removed.undo.groups.length, undo: removed.undo },
+    };
   }, { snapshot: true });
 
   return outcome ?? empty;

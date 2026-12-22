@@ -369,7 +369,7 @@ describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
     expect(mock.local.tabGroups[0].tabs.map((t) => t.title)).toEqual(['GitHub TwoTab Repo', 'Google Search']);
 
     fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored "GitHub PRs"'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Restored 1 tab'));
     expect(mock.local.tabGroups).toEqual(mockTabGroups);
     expect(onDataMutated).toHaveBeenCalledTimes(2);
   });

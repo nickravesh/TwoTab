@@ -517,7 +517,7 @@ describe('Deduplication audit remediation', () => {
       { id: 1, date: '2026-01-01T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com' }, { title: 'B', url: 'https://b.com' }] },
       { id: 2, date: '2026-01-02T00:00:00Z', tabs: [{ title: 'A', url: 'https://a.com/' }] },
     ] });
-    expect(await mergeGroups(1, 2)).toEqual({ mergedCount: 1 });
+    expect(await mergeGroups(1, 2)).toMatchObject({ mergedCount: 1 });
     expect(db().tabGroups).toHaveLength(1);
     expect(await mergeGroups(1, 2)).toBeNull();
   });
@@ -588,7 +588,7 @@ describe('Deduplication summary, edge cases and safety', () => {
 
       const result = await cleanAllDuplicates('keep_largest', findDuplicateClusters(groups));
 
-      expect(result).toEqual({ removedCount: 1, cleanedGroupsCount: 0 });
+      expect(result).toMatchObject({ removedCount: 1, cleanedGroupsCount: 0 });
       const stored = mock.local.tabGroups;
       expect(stored.find((g) => g.id === 1)!.tabs.map((t) => t.url)).toEqual(['https://dup.com', 'https://o.com']);
       expect(stored.find((g) => g.id === 2)!.tabs.map((t) => t.url)).toEqual(['https://n.com']);
@@ -659,7 +659,7 @@ describe('Deduplication summary, edge cases and safety', () => {
 
     it('snapshots the library as it was before the merge', async () => {
       mock.local.seed({ tabGroups: groups() });
-      expect(await mergeGroups(1, 2)).toEqual({ mergedCount: 1 });
+      expect(await mergeGroups(1, 2)).toMatchObject({ mergedCount: 1 });
 
       expect(mock.local.tabGroups).toEqual([
         { ...groups()[1], tabs: [{ title: 'Shared', url: 'https://shared.com/' }, { title: 'S', url: 'https://s.com' }] },

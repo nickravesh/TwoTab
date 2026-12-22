@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   getGroups,
-  deleteGroup,
+  deleteGroupFromAnyList,
   getRelativeTime,
   type TabGroup,
   getSafeDomain,
@@ -210,7 +210,7 @@ function PopupContent() {
   const handleConfirmDelete = async () => {
     if (!deleteConfirm) return;
     try {
-      await deleteGroup(deleteConfirm.id);
+      await deleteGroupFromAnyList(deleteConfirm.id);
       setDeleteConfirm(null);
       await loadData();
     } catch (e: any) {

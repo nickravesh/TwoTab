@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
-import { type TabGroup, type TabGroupColor, copyToClipboardSafe, restoreRemovedTabs } from '@/lib/storage';
+import { type TabGroup, type TabGroupColor, copyToClipboardSafe } from '@/lib/storage';
+import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { useToast } from '@/components/Toaster';
 import {
   getLibraryDomainClusters,
@@ -209,17 +210,8 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     setIsPerformingAction(true);
     try {
       const res = await deleteSingleTabInstance(instance.groupId, instance.tabIndex, instance.url);
-      const undo = res.undo;
       if (res.success) {
-        flashStatus(`Removed "${instance.title}"`, 'success', {
-          undo: undo
-            ? async () => {
-                await restoreRemovedTabs(undo);
-                if (onDataMutated) onDataMutated();
-                return `Restored "${instance.title}"`;
-              }
-            : undefined,
-        });
+        flashStatus(`Removed "${instance.title}"`, 'success', undoRemovalOption(res.undo, onDataMutated));
       } else {
         flashStatus('That tab no longer exists.', 'info');
       }
@@ -263,7 +255,9 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
             result.prunedGroupsCount > 0
               ? ` (removed ${result.prunedGroupsCount} empty ${result.prunedGroupsCount === 1 ? 'collection' : 'collections'})`
               : ''
-          }`
+          }`,
+          'success',
+          undoOption(result.undo, 'The tabs are back in their collections', onDataMutated)
         );
       }
 
@@ -287,7 +281,9 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
       flashStatus(
         `Organized ${result.organizedTabsCount} ${result.organizedTabsCount === 1 ? 'tab' : 'tabs'} into ${result.createdGroupsCount} ${
           result.createdGroupsCount === 1 ? 'collection' : 'collections'
-        }${result.duplicatesRemoved > 0 ? ` and merged ${result.duplicatesRemoved} duplicate ${result.duplicatesRemoved === 1 ? 'link' : 'links'}` : ''}`
+        }${result.duplicatesRemoved > 0 ? ` and merged ${result.duplicatesRemoved} duplicate ${result.duplicatesRemoved === 1 ? 'link' : 'links'}` : ''}`,
+        'success',
+        undoOption(result.undo, 'Your previous collections are back', onDataMutated)
       );
 
       if (onDataMutated) onDataMutated();
@@ -307,7 +303,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
     try {
       const result = await deleteDomainTabs(cluster.instances);
-      flashStatus(`Removed ${result.deletedCount} ${result.deletedCount === 1 ? 'tab' : 'tabs'} from "${cluster.displayName}"`);
+      flashStatus(`Removed ${result.deletedCount} ${result.deletedCount === 1 ? 'tab' : 'tabs'} from "${cluster.displayName}"`, 'success', undoRemovalOption(result.undo, onDataMutated));
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
       console.error('Failed to delete domain tabs:', err);

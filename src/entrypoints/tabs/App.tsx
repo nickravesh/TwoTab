@@ -4,8 +4,6 @@ import {
   getGroups, 
   deleteGroupFromAnyList, 
   removeTabsWithUndo,
-  restoreRemovedTabs,
-  undoLibraryChange,
   type LibraryUndo,
   getRelativeTime, 
   type Tab,
@@ -66,7 +64,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { ToastProvider, useToast, type ToastOptions } from '@/components/Toaster';
+import { ToastProvider, useToast } from '@/components/Toaster';
+import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
@@ -1606,22 +1605,6 @@ function AppContent() {
     newTabCount > 0 &&
     sortTargets.length > 0;
 
-  /**
-   * The Undo of a bulk change. It reverses only what that change touched, so
-   * anything saved meanwhile stays, and it refuses when those collections were
-   * edited since.
-   */
-  const undoOption = (undo: LibraryUndo | undefined, doneText: string): ToastOptions =>
-    undo && undo.changes.length > 0
-      ? {
-          undo: async () => {
-            await undoLibraryChange(undo);
-            await loadData();
-            return doneText;
-          },
-        }
-      : {};
-
   /** Every collection saved so far now counts as sorted. */
   const markAllSorted = async () => {
     const now = Date.now();
@@ -1692,7 +1675,7 @@ function AppContent() {
       showMessage(
         `Moved ${result.moved} ${result.moved === 1 ? 'tab' : 'tabs'} into ${destinations} ${destinations === 1 ? 'collection' : 'collections'}.${skipped}`,
         'success',
-        undoOption(undo, 'Tabs are back where they were.')
+        undoOption(undo, 'Tabs are back where they were.', loadData)
       );
       return true;
     } catch (err: any) {
@@ -1729,7 +1712,7 @@ function AppContent() {
       showMessage(
         'Intelligent grouping applied.',
         'success',
-        undoOption(result.undo, 'Grouping undone. Your previous collections are back.')
+        undoOption(result.undo, 'Grouping undone. Your previous collections are back.', loadData)
       );
       return true;
     }
@@ -2133,11 +2116,7 @@ function AppContent() {
         return;
       }
       showMessage(removed.prunedGroupIds.length > 0 ? 'Tab removed, and its empty collection with it' : 'Tab removed', 'success', {
-        undo: async () => {
-          await restoreRemovedTabs(removed.undo);
-          await loadData();
-          return 'Tab restored';
-        },
+        ...undoRemovalOption(removed.undo, loadData),
         merge: {
           key: 'remove-tabs',
           text: (n) => `${n} tabs removed`,
@@ -2150,19 +2129,24 @@ function AppContent() {
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (!deleteConfirm) return;
-
+  /** Deletes a collection from either list; the message offers Undo. */
+  const deleteCollection = async (id: number) => {
     try {
-      await deleteGroupFromAnyList(deleteConfirm.id);
-      showMessage('Collection deleted');
+      const undo = await deleteGroupFromAnyList(id);
+      if (undo) showMessage('Collection deleted', 'success', undoOption(undo, 'Collection restored', loadData));
+      else showMessage('That collection was already deleted.', 'error');
     } catch (e: any) {
       console.error('Error deleting:', e);
       showMessage(`Could not delete: ${e?.message || 'unknown error'}`, 'error');
     }
-
-    setDeleteConfirm(null);
     loadData();
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm) return;
+    const { id } = deleteConfirm;
+    setDeleteConfirm(null);
+    await deleteCollection(id);
   };
 
   const handleConfirmClearAll = async () => {
@@ -2179,8 +2163,8 @@ function AppContent() {
 
   const handleArchiveGroup = async (id: number) => {
     try {
-      await archiveGroup(id);
-      showMessage('Collection archived');
+      const undo = await archiveGroup(id);
+      showMessage('Collection archived', 'success', undoOption(undo, 'Collection moved back to the dashboard', loadData));
     } catch (e: any) {
       console.error('Error archiving group:', e);
       showMessage(`Could not archive: ${e?.message || 'unknown error'}`, 'error');
@@ -2190,8 +2174,8 @@ function AppContent() {
 
   const handleUnarchiveGroup = async (id: number) => {
     try {
-      await unarchiveGroup(id);
-      showMessage('Collection moved back to the dashboard');
+      const undo = await unarchiveGroup(id);
+      showMessage('Collection moved back to the dashboard', 'success', undoOption(undo, 'Collection moved back to the Archive', loadData));
     } catch (e: any) {
       console.error('Error unarchiving group:', e);
       showMessage(`Could not unarchive: ${e?.message || 'unknown error'}`, 'error');
@@ -2720,7 +2704,7 @@ function AppContent() {
             </AlertDialogTitle>
             <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
               {deleteConfirm && (
-                <>Are you sure you want to delete <strong className="text-foreground font-medium">"{deleteConfirm.title}"</strong>? This action cannot be undone.</>
+                <>Delete <strong className="text-foreground font-medium">"{deleteConfirm.title}"</strong> and its {tabCountLabel(fullTabCount(deleteConfirm.id), fullTabCount(deleteConfirm.id))}? You can undo this for a few seconds.</>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2924,16 +2908,7 @@ function AppContent() {
         group={inspectedGroup}
         sourceRect={sourceRect}
         onGroupUpdated={loadData}
-        onDeleteGroup={async (id) => {
-          try {
-            await deleteGroupFromAnyList(id);
-            showMessage('Collection deleted');
-          } catch (e: any) {
-            console.error('Error deleting group:', e);
-            showMessage(`Could not delete: ${e?.message || 'unknown error'}`, 'error');
-          }
-          loadData();
-        }}
+        onDeleteGroup={deleteCollection}
         onArchiveGroup={inspectedGroupIsArchived ? undefined : handleArchiveGroup}
         onUnarchiveGroup={inspectedGroupIsArchived ? handleUnarchiveGroup : undefined}
         isArchived={inspectedGroupIsArchived}

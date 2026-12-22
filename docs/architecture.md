@@ -255,7 +255,8 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | `extractTabsToNewGroup(id, refs)` / `undoExtract(extracted)` | Moves tabs into a new group and back. The undo refuses, changing nothing, if the extracted tabs are no longer all in the new group |
 | `updateGroups(transform)` | Atomic read-modify-write of the active list |
 | `appendTabGroup` / `generateUniqueGroupId` | Collision-free group ids |
-| `deleteGroupFromAnyList(id)` | Deletes a group from whichever list holds it |
+| `changeLibrary(transform)` | `updateLibrary` for actions the user can take back: snapshots first, and adds the `undo` record to the result |
+| `deleteGroupFromAnyList(id)`, `archiveGroup(id)`, `unarchiveGroup(id)` | Delete or move a group, wherever it is, and return the `undo` record |
 
 `extractTabsToNewGroup` places the new group in the **same list** as its source.
 
@@ -264,7 +265,7 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | Writer | Mechanism |
 |---|---|
 | Background saves | `appendTabGroup` (under the lock) |
-| Popup | Saves through the background; deletes with `deleteGroup` |
+| Popup | Saves through the background; deletes with `deleteGroupFromAnyList` |
 | Dashboard CRUD | The group helpers above, `archiveGroup`/`unarchiveGroup` (both lists in one `set`), `deleteGroupFromAnyList` |
 | Inspector | `reorderTabsInGroup`, `addTabToGroup`, `removeTabsWithUndo`, `extractTabsToNewGroup`, with `restoreRemovedTabs` and `undoExtract` for undo |
 | Tools | `updateLibrary(…, { snapshot: true })` (see [tools.md](tools.md)) |

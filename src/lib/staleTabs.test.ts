@@ -385,7 +385,7 @@ describe('Stale Tabs & Aging Purifier Engine', () => {
 
       it('a mixed selection only acts on the active groups', async () => {
         const res = await deleteStaleGroups([101, 201]);
-        expect(res).toEqual({ count: 1, tabsDeleted: 1 });
+        expect(res).toMatchObject({ count: 1, tabsDeleted: 1 });
         expect(mock.local.archivedGroups).toEqual([archivedGroup]);
         expect(mock.local.tabGroups.map((g) => g.id)).toEqual([102, 103]);
       });

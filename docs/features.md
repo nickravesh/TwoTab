@@ -118,9 +118,9 @@ When the header is narrower than 900 px, Color, Sort, **Restore All** and **Grou
 
 ### Card actions
 
-- **Delete** (with confirmation)
+- **Delete** (with confirmation), then **Undo** for 10 seconds
 - **Copy URLs**
-- **Archive** / **Unarchive** (Unarchive has its own icon, so it is not mistaken for Restore)
+- **Archive** / **Unarchive**, with **Undo** (Unarchive has its own icon, so it is not mistaken for Restore)
 - **Inspect**
 - **Restore**
 
@@ -262,7 +262,7 @@ Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, 
 
 ## 10. Tools hub
 
-Every mutating action reads fresh data and takes a snapshot first. Removing a single tab in a tool shows a message with **Undo** for 10 seconds, which stays when you switch tools. Details are in [tools.md](tools.md).
+Every mutating action reads fresh data and takes a snapshot first. Every action, on one tab or many, shows a message with **Undo** for 10 seconds, which stays when you switch tools. Details are in [tools.md](tools.md).
 
 | Tool | Summary |
 |---|---|

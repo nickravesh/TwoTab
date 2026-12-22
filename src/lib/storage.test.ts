@@ -1,13 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   saveGroups,
-  deleteGroup,
   removeTabsWithUndo,
   restoreRemovedTabs,
   renameGroup,
   archiveGroup,
   unarchiveGroup,
-  deleteArchivedGroup,
   migrateIfNeeded,
   importData,
   importOneTabOrPlainText,
@@ -498,7 +496,7 @@ https://site3.com | Site Three
   // ---------------------------------------------------------------------------
   // 12. Tab Group Operations & Mutations
   // ---------------------------------------------------------------------------
-  it('Group Operations: deleteGroup removes matching group from storage', async () => {
+  it('Group Operations: deleteGroupFromAnyList removes matching group from storage', async () => {
     seed({
       tabGroups: [
         { id: 1, date: '2026-08-11', name: 'Group 1', tabs: [{ title: 'A', url: 'https://a.com' }] },
@@ -506,7 +504,7 @@ https://site3.com | Site Three
       ],
     });
 
-    await deleteGroup(1);
+    await deleteGroupFromAnyList(1);
     expect(db().tabGroups.length).toBe(1);
     expect(db().tabGroups[0].id).toBe(2);
   });
@@ -579,7 +577,7 @@ https://site3.com | Site Three
     expect(db().tabGroups[0].id).toBe(502);
   });
 
-  it('Archiving Engine: deleteArchivedGroup permanently removes group from archive', async () => {
+  it('Archiving Engine: deleteGroupFromAnyList removes group from archive', async () => {
     seed({
       archivedGroups: [
         { id: 503, date: '2026-08-11', name: 'Archive 1', tabs: [{ title: 'A', url: 'https://a.com' }] },
@@ -587,7 +585,7 @@ https://site3.com | Site Three
       ],
     });
 
-    await deleteArchivedGroup(503);
+    await deleteGroupFromAnyList(503);
     expect(db().archivedGroups.length).toBe(1);
     expect(db().archivedGroups[0].id).toBe(504);
   });
@@ -1509,9 +1507,12 @@ describe('Storage integrity guarantees', () => {
 
   describe('group removal and ids', () => {
     it('deleteGroupFromAnyList removes archived groups', async () => {
-      expect(await deleteGroupFromAnyList(2)).toBe(true);
+      const undo = await deleteGroupFromAnyList(2);
       expect(db().archivedGroups).toEqual([]);
-      expect(await deleteGroupFromAnyList(42)).toBe(false);
+      expect(await deleteGroupFromAnyList(42)).toBeNull();
+
+      await undoLibraryChange(undo!);
+      expect(db().archivedGroups).toEqual([archived()]);
     });
 
     it('restoreTabGroup with "remove" deletes an archived group', async () => {

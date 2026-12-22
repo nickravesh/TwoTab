@@ -800,7 +800,7 @@ export const FAQ_ITEMS: FaqItem[] = [
     id: 'faq-accidental-deletion-recovery',
     category: 'privacy-backups',
     question: 'What happens if I accidentally delete a collection or clear my data?',
-    answer: 'Deleting a collection asks for confirmation first. Removing a single tab from a card, in the Inspector or in the Tools offers "Undo" for a few seconds. Bulk changes (imports in Replace mode, Clear All, Tools actions, Intelligent Grouping) save a snapshot before they run, and snapshots are also saved every 6 hours. Restore one from Settings.',
+    answer: 'Click "Undo" in the message, or press ⌘Z / Ctrl+Z, within 10 seconds. It is offered after removing tabs, deleting or archiving a collection, and after every Tools action and Intelligent Grouping. Later than that, use a snapshot: bulk changes (imports in Replace mode, Clear All, Tools actions, Intelligent Grouping) save a snapshot before they run, and snapshots are also saved every 6 hours. Restore one from Settings.',
     steps: [
       'Go to Settings → Multi-Format Data Hub & Backup → Automated Rolling Backups.',
       'Find a snapshot from before the change.',

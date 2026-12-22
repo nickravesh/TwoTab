@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
-import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain, restoreRemovedTabs } from '@/lib/storage';
+import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain } from '@/lib/storage';
+import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { useToast } from '@/components/Toaster';
 import {
   calculateAgeInDays,
@@ -233,7 +234,9 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       showFeedback(
         `Moved ${res.count} ${res.count === 1 ? 'collection' : 'collections'} (${res.tabsArchived} ${
           res.tabsArchived === 1 ? 'tab' : 'tabs'
-        }) to Archive. Unarchive them anytime from the Archive view.`
+        }) to the Archive`,
+        'success',
+        undoOption(res.undo, 'The collections are back on the dashboard', onDataMutated)
       );
       if (onDataMutated) onDataMutated();
     } catch (err) {
@@ -262,7 +265,9 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       showFeedback(
         `Bundled ${res.prunedGroupsCount} small ${res.prunedGroupsCount === 1 ? 'collection' : 'collections'} (${res.consolidatedTabsCount} ${
           res.consolidatedTabsCount === 1 ? 'tab' : 'tabs'
-        }) into one collection in your Archive. A backup snapshot was saved first.`
+        }) into one collection in your Archive`,
+        'success',
+        undoOption(res.undo, 'The collections are separate again', onDataMutated)
       );
       if (onDataMutated) onDataMutated();
     } catch (err) {
@@ -287,7 +292,9 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       showFeedback(
         `Deleted ${res.count} ${res.count === 1 ? 'collection' : 'collections'} (${res.tabsDeleted} ${
           res.tabsDeleted === 1 ? 'tab' : 'tabs'
-        }). Safety backup snapshot saved.`
+        })`,
+        'success',
+        undoOption(res.undo, 'The collections are back', onDataMutated)
       );
       if (onDataMutated) onDataMutated();
     } catch (err) {
@@ -304,20 +311,12 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
     setIsPerformingAction(true);
     try {
       const res = await deleteSingleStaleTab(groupId, tabIndex, url);
-      const undo = res.undo;
-      const undoAction = undo
-        ? async () => {
-            await restoreRemovedTabs(undo);
-            if (onDataMutated) onDataMutated();
-            return res.groupPruned ? 'Restored the tab and its collection' : 'Restored the tab';
-          }
-        : undefined;
       if (!res.removed) {
         showFeedback('That tab no longer exists.', 'info');
       } else if (res.groupPruned) {
-        showFeedback('Tab removed and the empty collection deleted.', 'success', { undo: undoAction });
+        showFeedback('Tab removed and the empty collection deleted.', 'success', undoRemovalOption(res.undo, onDataMutated));
       } else {
-        showFeedback('Tab removed from collection.', 'success', { undo: undoAction });
+        showFeedback('Tab removed from collection.', 'success', undoRemovalOption(res.undo, onDataMutated));
       }
       if (onDataMutated) onDataMutated();
     } catch (err) {

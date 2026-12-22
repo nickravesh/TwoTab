@@ -15,6 +15,8 @@ import {
   type Tab,
   type TabGroupColor,
   updateLibrary,
+  changeLibrary,
+  type LibraryUndo,
   removeTabsByRef,
   type RemovedTabsUndo,
   generateUniqueGroupId,
@@ -315,12 +317,12 @@ export function analyzeStaleLibrary(
  */
 export async function archiveStaleGroups(
   groupIds: number[]
-): Promise<{ count: number; tabsArchived: number }> {
+): Promise<{ count: number; tabsArchived: number; undo?: LibraryUndo }> {
   const empty = { count: 0, tabsArchived: 0 };
   if (!groupIds || groupIds.length === 0) return empty;
   const idSet = new Set(groupIds);
 
-  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
     const targets = tabGroups.filter((g) => idSet.has(g.id));
     if (targets.length === 0) return null;
     return {
@@ -330,7 +332,7 @@ export async function archiveStaleGroups(
       },
       result: { count: targets.length, tabsArchived: targets.reduce((sum, g) => sum + g.tabs.length, 0) },
     };
-  }, { snapshot: true });
+  });
 
   return outcome ?? empty;
 }
@@ -352,12 +354,12 @@ function bundleKey(url: string): string {
 export async function consolidateStaleFragments(
   groupIds: number[],
   options?: { groupName?: string; groupColor?: TabGroupColor }
-): Promise<{ newGroupId: number; consolidatedTabsCount: number; prunedGroupsCount: number }> {
+): Promise<{ newGroupId: number; consolidatedTabsCount: number; prunedGroupsCount: number; undo?: LibraryUndo }> {
   const empty = { newGroupId: 0, consolidatedTabsCount: 0, prunedGroupsCount: 0 };
   if (!groupIds || groupIds.length === 0) return empty;
   const idSet = new Set(groupIds);
 
-  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
     const targetGroups = tabGroups.filter((g) => idSet.has(g.id));
     if (targetGroups.length === 0) return null;
 
@@ -393,7 +395,7 @@ export async function consolidateStaleFragments(
       },
       result: { newGroupId, consolidatedTabsCount: consolidatedTabs.length, prunedGroupsCount: targetGroups.length },
     };
-  }, { snapshot: true });
+  });
 
   return outcome ?? empty;
 }
@@ -403,19 +405,19 @@ export async function consolidateStaleFragments(
  */
 export async function deleteStaleGroups(
   groupIds: number[]
-): Promise<{ count: number; tabsDeleted: number }> {
+): Promise<{ count: number; tabsDeleted: number; undo?: LibraryUndo }> {
   const empty = { count: 0, tabsDeleted: 0 };
   if (!groupIds || groupIds.length === 0) return empty;
   const idSet = new Set(groupIds);
 
-  const outcome = await updateLibrary(({ tabGroups }) => {
+  const outcome = await changeLibrary(({ tabGroups }) => {
     const targets = tabGroups.filter((g) => idSet.has(g.id));
     if (targets.length === 0) return null;
     return {
       next: { tabGroups: tabGroups.filter((g) => !idSet.has(g.id)) },
       result: { count: targets.length, tabsDeleted: targets.reduce((sum, g) => sum + g.tabs.length, 0) },
     };
-  }, { snapshot: true });
+  });
 
   return outcome ?? empty;
 }

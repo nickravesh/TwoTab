@@ -15,6 +15,8 @@ import {
   type Tab,
   type TabGroupColor,
   updateLibrary,
+  changeLibrary,
+  type LibraryUndo,
   removeTabsByRef,
   type RemovedTabsUndo,
   generateUniqueGroupId,
@@ -482,6 +484,7 @@ export async function consolidateDomain(
   affectedGroupsCount: number;
   consolidatedCount: number;
   prunedGroupsCount: number;
+  undo?: LibraryUndo;
 }> {
   const empty = { newGroupId: 0, affectedGroupsCount: 0, consolidatedCount: 0, prunedGroupsCount: 0 };
   if (!instances || instances.length === 0) return empty;
@@ -500,7 +503,7 @@ export async function consolidateDomain(
   const domainInfo = extractDomainInfo(instances[0].url);
   const fallbackName = domainInfo?.displayName || domain;
 
-  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
     const existingTarget = targetGroupId ? tabGroups.find((g) => g.id === targetGroupId) : undefined;
     if (targetGroupId && !existingTarget) return null; // target vanished: do nothing
 
@@ -537,7 +540,7 @@ export async function consolidateDomain(
       next: { tabGroups: [newGroup, ...working] },
       result: { newGroupId, affectedGroupsCount, consolidatedCount: consolidatedTabs.length, prunedGroupsCount },
     };
-  }, { snapshot: true });
+  });
 
   return outcome ?? empty;
 }
@@ -674,10 +677,11 @@ export async function autoOrganizeLibraryByDomain(
   createdGroupsCount: number;
   organizedTabsCount: number;
   duplicatesRemoved: number;
+  undo?: LibraryUndo;
 }> {
   const empty = { createdGroupsCount: 0, organizedTabsCount: 0, duplicatesRemoved: 0 };
 
-  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
     if (tabGroups.length === 0) return null;
     const plan = planAutoOrganize(tabGroups, options);
     if (plan.groups.length === 0) return null;
@@ -697,7 +701,7 @@ export async function autoOrganizeLibraryByDomain(
         duplicatesRemoved: plan.duplicatesRemoved,
       },
     };
-  }, { snapshot: true });
+  });
 
   return outcome ?? empty;
 }
@@ -711,6 +715,7 @@ export async function deleteDomainTabs(
 ): Promise<{
   deletedCount: number;
   cleanedGroupsCount: number;
+  undo?: RemovedTabsUndo;
 }> {
   const empty = { deletedCount: 0, cleanedGroupsCount: 0 };
   if (!instances || instances.length === 0) return empty;
@@ -720,7 +725,7 @@ export async function deleteDomainTabs(
     if (result.removedCount === 0) return null;
     return {
       next: { tabGroups: result.groups },
-      result: { deletedCount: result.removedCount, cleanedGroupsCount: result.prunedGroupIds.length },
+      result: { deletedCount: result.removedCount, cleanedGroupsCount: result.prunedGroupIds.length, undo: result.undo },
     };
   }, { snapshot: true });
 

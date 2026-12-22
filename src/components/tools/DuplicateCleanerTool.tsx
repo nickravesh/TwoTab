@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLOR_HSL } from '@/lib/colors';
-import { type TabGroup, restoreRemovedTabs, type RemovedTabsUndo } from '@/lib/storage';
+import { type TabGroup } from '@/lib/storage';
+import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { useToast } from '@/components/Toaster';
 import {
   findDuplicateClusters,
@@ -181,7 +182,9 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
           result.cleanedGroupsCount > 0
             ? ` (removed ${result.cleanedGroupsCount} empty ${result.cleanedGroupsCount === 1 ? 'collection' : 'collections'})`
             : ''
-        }`
+        }`,
+        'success',
+        undoRemovalOption(result.undo, onDataMutated)
       );
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
@@ -190,13 +193,6 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
     } finally {
       setIsCleaning(false);
     }
-  };
-
-  /** Builds the toast's Undo action: put the removed copies back, then refresh. */
-  const undoWith = (undo: RemovedTabsUndo) => async () => {
-    const { restoredCount } = await restoreRemovedTabs(undo);
-    if (onDataMutated) onDataMutated();
-    return `Restored ${restoredCount} ${restoredCount === 1 ? 'tab' : 'tabs'}`;
   };
 
   const handleKeepInstanceOnly = async (cluster: DuplicateCluster, instanceToKeep: any) => {
@@ -209,7 +205,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
       flashStatus(
         `Kept 1 copy in "${instanceToKeep.groupName}", removed ${removedCount} ${removedCount === 1 ? 'other' : 'others'}`,
         'success',
-        { undo: undo ? undoWith(undo) : undefined }
+        undoRemovalOption(undo, onDataMutated)
       );
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
@@ -226,7 +222,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
       if (removedCount === 0) {
         flashStatus('That copy no longer exists.', 'info');
       } else {
-        flashStatus(`Removed 1 copy from "${instance.groupName}"`, 'success', { undo: undo ? undoWith(undo) : undefined });
+        flashStatus(`Removed 1 copy from "${instance.groupName}"`, 'success', undoRemovalOption(undo, onDataMutated));
       }
       if (onDataMutated) onDataMutated();
     } catch (err: any) {
@@ -246,7 +242,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
       if (!res) {
         flashStatus('One of these collections no longer exists. Nothing was merged.', 'error');
       } else {
-        flashStatus(`Merged "${source.name}" into "${target.name}" (${res.mergedCount} new ${res.mergedCount === 1 ? 'tab' : 'tabs'})`);
+        flashStatus(`Merged "${source.name}" into "${target.name}" (${res.mergedCount} new ${res.mergedCount === 1 ? 'tab' : 'tabs'})`, 'success', undoOption(res.undo, 'The collections are separate again', onDataMutated));
       }
       if (onDataMutated) onDataMutated();
     } catch (err: any) {

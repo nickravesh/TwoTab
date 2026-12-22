@@ -477,7 +477,7 @@ describe('Domain Sorter audit remediation', () => {
       ] },
     ] });
     const result = await autoOrganizeLibraryByDomain({ minTabsThreshold: 3 });
-    expect(result).toEqual({ createdGroupsCount: 1, organizedTabsCount: 3, duplicatesRemoved: 0 });
+    expect(result).toMatchObject({ createdGroupsCount: 1, organizedTabsCount: 3, duplicatesRemoved: 0 });
     expect(db().tabGroups[0]).toMatchObject({ name: 'GitHub (github.com)', date: '2026-01-01T00:00:00.000Z' });
     expect(db()._backupSnapshots).toHaveLength(1);
   });
@@ -534,7 +534,7 @@ describe('Domain Sorter invariants and safety', () => {
 
       const stored = mock.local.tabGroups;
       const total = library().reduce((n, g) => n + g.tabs.length, 0);
-      expect(result).toEqual({ createdGroupsCount: 2, organizedTabsCount: total, duplicatesRemoved: 0 });
+      expect(result).toMatchObject({ createdGroupsCount: 2, organizedTabsCount: total, duplicatesRemoved: 0 });
       expect(stored.reduce((n, g) => n + g.tabs.length, 0)).toBe(total);
       expect(urlsOf(stored)).toEqual(urlsOf(library()));
       expect(stored.find((g) => g.name === 'Other')!.tabs.map((t) => t.title).sort()).toEqual(
