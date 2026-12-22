@@ -36,6 +36,20 @@ if (targetTitle) {
 }
 
 const statusEl = document.getElementById('statusText');
+
+/** Replaces the status with what went wrong and one way forward. */
+function showProblem(title: string, detail: string, href: string, linkText: string) {
+  const box = document.createElement('div');
+  box.className = 'problem';
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  const link = document.createElement('a');
+  link.href = href;
+  link.textContent = linkText;
+  box.append(heading, detail, link);
+  statusEl?.replaceChildren(box);
+}
+
 const spinnerEl = document.querySelector('.spinner');
 
 if (!safeTargetUrl) {
@@ -44,13 +58,7 @@ if (!safeTargetUrl) {
     spinnerEl.style.display = 'none';
   }
   if (statusEl) {
-    statusEl.innerHTML = `
-      <div style="display:flex; flex-direction:column; align-items:center; gap:10px;">
-        <span style="color:#ef4444; font-weight:600; font-size:15px;">Unable to wake tab</span>
-        <span style="font-size:13px; color:#94a3b8; max-width:280px; line-height:1.4;">The target address is missing or invalid.</span>
-        <a href="/tabs.html" style="margin-top:6px; padding:6px 14px; background:#6366f1; color:#fff; border-radius:6px; text-decoration:none; font-size:13px; font-weight:500;">Open TwoTab Dashboard</a>
-      </div>
-    `;
+    showProblem('This tab could not be opened', 'Its address is missing or not valid.', '/tabs.html', 'Open TwoTab Dashboard');
   }
 } else {
   if (targetTitle && statusEl) {
@@ -85,12 +93,7 @@ if (!safeTargetUrl) {
         spinnerEl.style.display = 'none';
       }
       if (statusEl) {
-        statusEl.innerHTML = `
-          <div style="display:flex; flex-direction:column; align-items:center; gap:10px;">
-            <span style="color:#ef4444; font-weight:600; font-size:15px;">Navigation failed</span>
-            <a href="${safeTargetUrl}" style="margin-top:6px; padding:6px 14px; background:#6366f1; color:#fff; border-radius:6px; text-decoration:none; font-size:13px; font-weight:500;">Click to open directly</a>
-          </div>
-        `;
+        showProblem('This page did not open', '', safeTargetUrl, 'Open It Directly');
       }
     }
   };

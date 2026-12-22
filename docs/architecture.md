@@ -310,7 +310,7 @@ Shared rules:
 - sets the favicon from Chrome's `_favicon` endpoint. There is no third-party fallback;
 - navigates with `location.replace` when the tab becomes visible, gets focus, or receives a click, touch or key press.
 
-The page follows the system light/dark preference and announces its status with `role="status"`.
+The page uses TwoTab's theme and announces its status with `role="status"`.
 
 ---
 

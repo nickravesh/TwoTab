@@ -91,7 +91,7 @@ The dashboard **and** the popup mirror `uiScale` and `oledBlack` to localStorage
 - `src/lib/theme.test.ts` checks this, and also checks that neither page reintroduces an inline script.
 
 **Dormant page**
-- The placeholder page follows `prefers-color-scheme`, with a light and a dark variant.
+- The placeholder page loads the same script and has its own small copy of the theme colours, because a restore can open hundreds of them. `dormant.test.ts` checks that the copy matches `tailwind.css`.
 
 ---
 

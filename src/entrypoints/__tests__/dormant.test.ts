@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 
 /**
@@ -61,12 +62,30 @@ describe('Dormant Tab Engine (dormant/main.ts)', () => {
     window.history.replaceState({}, '', '/');
   });
 
+  it('has the colours of every theme, and picks the theme before the first paint', () => {
+    const html = readFileSync('src/entrypoints/dormant/index.html', 'utf8');
+    expect(html).toContain('<script src="/theme-init.js"></script>');
+    const blocks = (css: string) =>
+      [...css.matchAll(/\[data-theme=["'](\w+)["']\] \{([^}]*)\}/g)].map(
+        ([, name, body]) => [name, Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([\d.]+ [\d.]+% [\d.]+%)/g)].map((m) => [m[1], m[2]]))] as const
+      );
+    const themes = blocks(readFileSync('src/assets/tailwind.css', 'utf8')).filter(([, v]) => v.primary);
+    expect(Object.fromEntries(blocks(html))).toEqual(
+      Object.fromEntries(
+        themes.map(([name, v]) => [
+          name,
+          { bg: v.background, fg: v.foreground, muted: v['muted-foreground'], accent: v.primary, 'accent-fg': v['primary-foreground'], danger: v['destructive-text'] },
+        ])
+      )
+    );
+  });
+
   it('renders graceful error UI when url param is missing', async () => {
     openDormant({});
     await boot();
 
-    expect(statusText()).toContain('Unable to wake tab');
-    expect(statusText()).toContain('The target address is missing or invalid.');
+    expect(statusText()).toContain('This tab could not be opened');
+    expect(statusText()).toContain('Its address is missing or not valid.');
     expect(spinner().style.display).toBe('none');
     expect(document.querySelector('#statusText a')?.getAttribute('href')).toBe('/tabs.html');
     expect(replaceSpy).not.toHaveBeenCalled();
@@ -83,7 +102,7 @@ describe('Dormant Tab Engine (dormant/main.ts)', () => {
     openDormant({ url, title: 'Dangerous' });
     await boot();
 
-    expect(statusText()).toContain('Unable to wake tab');
+    expect(statusText()).toContain('This tab could not be opened');
     expect(spinner().style.display).toBe('none');
     expect(document.querySelector('link[rel="icon"]')).toBeNull();
 
@@ -177,7 +196,7 @@ describe('Dormant Tab Engine (dormant/main.ts)', () => {
     expect(replaceSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('shows "Navigation failed" with a direct link when replace throws, and allows a retry', async () => {
+  it('says the page did not open, with a direct link when replace throws, and allows a retry', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     replaceSpy.mockImplementationOnce(() => {
       throw new Error('blocked');
@@ -188,9 +207,9 @@ describe('Dormant Tab Engine (dormant/main.ts)', () => {
 
     window.dispatchEvent(new Event('click'));
 
-    expect(statusText()).toContain('Navigation failed');
+    expect(statusText()).toContain('This page did not open');
     const link = document.querySelector('#statusText a') as HTMLAnchorElement;
-    expect(link.textContent).toBe('Click to open directly');
+    expect(link.textContent).toBe('Open It Directly');
     expect(link.getAttribute('href')).toBe('https://example.com/fail');
     expect(spinner().style.display).toBe('none');
     expect(consoleError).toHaveBeenCalledWith('[TwoTab] Navigation failed:', expect.any(Error));
