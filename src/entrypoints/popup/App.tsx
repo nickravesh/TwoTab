@@ -494,7 +494,7 @@ function PopupContent() {
 
       {/* 3. Recent Stashes Deck */}
       <section className="flex-1 flex flex-col min-h-0 px-3.5 pb-3">
-        <div className="flex items-center justify-between py-1.5 px-0.5">
+        <div className="shrink-0 flex items-center justify-between py-1.5 px-0.5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 flex items-center gap-1.5">
             <Clock className="w-3 h-3 text-primary" /> Recent Collections
           </span>
@@ -516,7 +516,7 @@ function PopupContent() {
             </p>
           </div>
         ) : (
-          <div className="space-y-2 pb-1">
+          <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-2 pb-1 -mr-2.5 pr-2.5">
             {groups.slice(0, 3).map((group, idx) => (
               <div
                 key={group.id}
@@ -604,7 +604,7 @@ function PopupContent() {
       </section>
 
       {/* 4. Footer & Navigation Link */}
-      <footer className="p-3 border-t border-border/70 bg-card/85 dark:bg-card/70 backdrop-blur-xl shrink-0 relative z-20">
+      <footer className="p-3 border-t border-border/70 bg-card shrink-0 relative z-20">
         <Button
           variant="outline"
           onClick={handleOpenDashboard}
