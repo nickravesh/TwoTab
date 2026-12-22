@@ -18,7 +18,7 @@ The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
 
 ## Shared guarantees
 
-- **Fresh data, one lock.** Every mutation uses `updateLibrary(transform, { snapshot: true })`. It reads the current active and archived lists inside the cross-context storage lock, writes a rolling snapshot, and writes the result atomically. The UI's copy of the library is used only for display and analysis, never as the basis of a write.
+- **Fresh data, one lock.** Every mutation uses `updateLibrary(transform, { snapshot: reason })`. It reads the current active and archived lists inside the cross-context storage lock, writes a rolling snapshot, and writes the result atomically. The UI's copy of the library is used only for display and analysis, never as the basis of a write.
 - **Verified removals.** Tabs are removed through `removeTabsByRef()`. A reference carries `groupId`, `tabIndex` and `url`; the index is honoured only if it still holds that URL. Otherwise the first matching tab is used, and references that match nothing are skipped. A stale view therefore cannot delete a different tab.
 - **Empty groups** are pruned after removals.
 - **Feedback.**

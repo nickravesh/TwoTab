@@ -1104,7 +1104,7 @@ export async function applyBatchRedirects(
   }
   if (redirectMap.size === 0) return empty;
 
-  const outcome = await changeLibrary(({ tabGroups }) => {
+  const outcome = await changeLibrary('Before updating redirects', ({ tabGroups }) => {
     let updatedCount = 0;
     let affectedGroupsCount = 0;
 
@@ -1164,7 +1164,7 @@ export async function quarantineBrokenLinks(
   if (!brokenUrls || brokenUrls.length === 0) return empty;
   const brokenSet = new Set(brokenUrls);
 
-  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary('Before archiving broken links', ({ tabGroups, archivedGroups }) => {
     const quarantinedTabs: Tab[] = [];
     const remainingGroups: TabGroup[] = [];
     for (const g of tabGroups) {
@@ -1219,7 +1219,7 @@ export async function purgeBrokenLinks(
       next: { tabGroups: removed.groups },
       result: { purgedCount: removed.removedCount, affectedGroupsCount: removed.undo.groups.length, undo: removed.undo },
     };
-  }, { snapshot: true });
+  }, { snapshot: 'Before removing links' });
 
   return outcome ?? empty;
 }

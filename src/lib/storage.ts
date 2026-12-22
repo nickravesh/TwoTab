@@ -654,7 +654,8 @@ export interface LibraryUpdate<R> {
 export async function updateLibrary<R>(
   transform: (state: LibraryState) => LibraryUpdate<R> | null,
   options: {
-    snapshot?: boolean;
+    /** Snapshots the library first, and says why in the list of backups. */
+    snapshot?: string;
     /** Receives the record that reverses this change, once it is written. */
     onUndo?: (undo: LibraryUndo) => void;
   } = {}
@@ -668,7 +669,7 @@ export async function updateLibrary<R>(
     const update = transform(state);
     if (update === null) return null;
 
-    if (options.snapshot) await writeRollingSnapshotUnlocked({ force: true });
+    if (options.snapshot) await writeRollingSnapshotUnlocked({ force: true, reason: options.snapshot });
     const write: Record<string, TabGroup[]> = {};
     if (update.next.tabGroups) write.tabGroups = update.next.tabGroups;
     if (update.next.archivedGroups) write.archivedGroups = update.next.archivedGroups;
@@ -683,10 +684,12 @@ export async function updateLibrary<R>(
  * result together with the record that reverses it (see undoLibraryChange).
  */
 export async function changeLibrary<R extends object>(
+  /** Shown next to the snapshot, e.g. "Before merging collections". */
+  reason: string,
   transform: (state: LibraryState) => LibraryUpdate<R> | null
 ): Promise<(R & { undo: LibraryUndo }) | null> {
   let undo: LibraryUndo = { changes: [] };
-  const result = await updateLibrary(transform, { snapshot: true, onUndo: (record) => (undo = record) });
+  const result = await updateLibrary(transform, { snapshot: reason, onUndo: (record) => (undo = record) });
   return result && { ...result, undo };
 }
 
@@ -902,7 +905,7 @@ export interface RemovedTabs {
  * are checked against storage (see removeTabsByRef), so a stale page can't
  * remove the wrong tab. Collections left empty are deleted.
  */
-export async function removeTabsWithUndo(refs: TabRef[], options: { snapshot?: boolean } = {}): Promise<RemovedTabs> {
+export async function removeTabsWithUndo(refs: TabRef[], options: { snapshot?: string } = {}): Promise<RemovedTabs> {
   const outcome = await updateLibrary<RemovedTabs>(({ tabGroups, archivedGroups }) => {
     const active = removeTabsByRef(tabGroups, refs);
     const archived = removeTabsByRef(archivedGroups, refs, 'archivedGroups');
@@ -1260,7 +1263,7 @@ async function restoreGroups(
     const refs: TabRef[] = groups.flatMap((g) =>
       (g.tabs || []).flatMap((t, tabIndex) => (t && isRestorableUrl(t.url) ? [{ groupId: g.id, tabIndex, url: t.url }] : []))
     );
-    undo = (await removeTabsWithUndo(refs, { snapshot: groups.length > 1 })).undo;
+    undo = (await removeTabsWithUndo(refs, groups.length > 1 ? { snapshot: 'Before Restore All took collections out' } : {})).undo;
   }
 
   return {
@@ -1576,11 +1579,6 @@ function sanitiseImportedGroup(g: TabGroup): TabGroup {
   return group;
 }
 
-/** Writes a forced snapshot of the current library. Must run inside the queue. */
-async function snapshotBeforeDestructiveWriteUnlocked(): Promise<void> {
-  await writeRollingSnapshotUnlocked({ force: true });
-}
-
 /**
  * Imports a TwoTab JSON backup.
  *
@@ -1652,7 +1650,7 @@ export async function importData(
       }
 
       return await storageQueue.enqueue(async () => {
-        await snapshotBeforeDestructiveWriteUnlocked();
+        await writeRollingSnapshotUnlocked({ force: true, reason: 'Before a Replace All import' });
         await safeStorageSet({
           tabGroups: importedTabGroups,
           archivedGroups: importedArchivedGroups,
@@ -1746,7 +1744,7 @@ export async function importOneTabOrPlainText(
       });
 
       if (mode === 'replace') {
-        await snapshotBeforeDestructiveWriteUnlocked();
+        await writeRollingSnapshotUnlocked({ force: true, reason: 'Before a Replace All import' });
         await safeStorageSet({ tabGroups: active, archivedGroups: archived });
       } else {
         const update: Record<string, TabGroup[]> = { tabGroups: [...currentTabGroups, ...active] };
@@ -1795,7 +1793,7 @@ const LEGACY_EMERGENCY_BACKUP_KEY = '_emergencyBackup';
  */
 export async function clearAllData(): Promise<void> {
   await storageQueue.enqueue(async () => {
-    await writeRollingSnapshotUnlocked({ force: false });
+    await writeRollingSnapshotUnlocked({ force: false, reason: 'Before Clear All' });
     await chrome.storage.local.remove([
       'tabGroups',
       'archivedGroups',
@@ -1819,6 +1817,8 @@ export const MAX_BACKUP_SNAPSHOTS = 10;
 
 export interface BackupSnapshot {
   timestamp: number;
+  /** Why it was taken, in words. Missing on snapshots of earlier versions. */
+  reason?: string;
   data: {
     tabGroups?: TabGroup[];
     archivedGroups?: TabGroup[];
@@ -1832,6 +1832,22 @@ export async function getRollingBackupSnapshots(): Promise<BackupSnapshot[]> {
   return [...snapshots].sort((a: BackupSnapshot, b: BackupSnapshot) => b.timestamp - a.timestamp);
 }
 
+/** The timed snapshot; the first to go when a restore needs room. */
+export const TIMED_SNAPSHOT_REASON = 'Every 6 hours';
+/** Shared by every action that removes one tab, so a series of them counts once. */
+export const SINGLE_REMOVAL_REASON = 'Before removing single tabs';
+const RESTORE_REASON = 'Before restoring a snapshot';
+/** One-by-one removals within this time share the snapshot taken before the first. */
+const SINGLE_REMOVAL_SERIES_MS = 10 * 60 * 1000;
+
+function sameLibrary(snapshot: BackupSnapshot | undefined, tabGroups: TabGroup[], archivedGroups: TabGroup[]): boolean {
+  return (
+    !!snapshot?.data &&
+    JSON.stringify(snapshot.data.tabGroups || []) === JSON.stringify(tabGroups) &&
+    JSON.stringify(snapshot.data.archivedGroups || []) === JSON.stringify(archivedGroups)
+  );
+}
+
 /**
  * Appends a snapshot of the current library to the rolling ring. Must run
  * inside the storage queue.
@@ -1840,8 +1856,11 @@ export async function getRollingBackupSnapshots(): Promise<BackupSnapshot[]> {
  * - A snapshot identical to the most recent one is never duplicated, so the
  *   newest snapshot always reflects the current state and repeated safety
  *   snapshots do not evict older history.
+ * - Removing tabs one by one takes one snapshot for the series, not one each.
+ * - Trying out snapshots loses none: a restore takes no snapshot of a state that
+ *   is already kept, and makes room by dropping the oldest timed one.
  */
-async function writeRollingSnapshotUnlocked({ force }: { force: boolean }): Promise<boolean> {
+async function writeRollingSnapshotUnlocked({ force, reason }: { force: boolean; reason: string }): Promise<boolean> {
   const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups', '_backupSnapshots']);
   const currentTabGroups = (data.tabGroups as TabGroup[]) || [];
   const currentArchivedGroups = (data.archivedGroups as TabGroup[]) || [];
@@ -1854,18 +1873,25 @@ async function writeRollingSnapshotUnlocked({ force }: { force: boolean }): Prom
     (a, b) => a.timestamp - b.timestamp
   );
   const latest = existingSnapshots[existingSnapshots.length - 1];
+  if (sameLibrary(latest, currentTabGroups, currentArchivedGroups)) return false;
+  if (reason === RESTORE_REASON && existingSnapshots.some((s) => sameLibrary(s, currentTabGroups, currentArchivedGroups))) return false;
   if (
-    latest?.data &&
-    JSON.stringify(latest.data.tabGroups || []) === JSON.stringify(currentTabGroups) &&
-    JSON.stringify(latest.data.archivedGroups || []) === JSON.stringify(currentArchivedGroups)
+    reason === SINGLE_REMOVAL_REASON &&
+    latest?.reason === SINGLE_REMOVAL_REASON &&
+    Date.now() - latest.timestamp < SINGLE_REMOVAL_SERIES_MS
   ) {
     return false;
   }
 
+  const kept = [...existingSnapshots];
+  while (kept.length > MAX_BACKUP_SNAPSHOTS - 1) {
+    const oldestTimed = reason === RESTORE_REASON ? kept.findIndex((s) => s.reason === TIMED_SNAPSHOT_REASON) : -1;
+    kept.splice(Math.max(0, oldestTimed), 1);
+  }
   const timestamp = Math.max(Date.now(), (latest?.timestamp ?? 0) + 1);
-  const snapshots = [
-    ...existingSnapshots.slice(-(MAX_BACKUP_SNAPSHOTS - 1)),
-    { timestamp, data: { tabGroups: currentTabGroups, archivedGroups: currentArchivedGroups } },
+  const snapshots: BackupSnapshot[] = [
+    ...kept,
+    { timestamp, reason, data: { tabGroups: currentTabGroups, archivedGroups: currentArchivedGroups } },
   ];
   await safeStorageSet({ _backupSnapshots: snapshots });
   console.log(`[TwoTab] Rolling backup created at ${new Date(timestamp).toISOString()} (${snapshots.length} snapshots stored)`);
@@ -1875,29 +1901,28 @@ async function writeRollingSnapshotUnlocked({ force }: { force: boolean }): Prom
 /**
  * Takes a rolling snapshot of active and archived groups.
  * Returns true when a new snapshot was written; false when the library is
- * empty (and `force` is false) or unchanged since the latest snapshot.
+ * empty or unchanged since the latest snapshot.
  */
-export async function createRollingBackup(force = false): Promise<boolean> {
-  return storageQueue.enqueue(() => writeRollingSnapshotUnlocked({ force }));
+export async function createRollingBackup(reason: string): Promise<boolean> {
+  return storageQueue.enqueue(() => writeRollingSnapshotUnlocked({ force: false, reason }));
 }
 
 /**
- * Restores a snapshot over the current library. The current state is
- * snapshotted first, so a restore can itself be undone.
+ * Restores a snapshot over the current library, which is snapshotted first.
+ * Returns the record that undoes the restore, or null when the snapshot is gone.
  */
-export async function restoreFromRollingBackup(timestamp: number): Promise<boolean> {
-  return storageQueue.enqueue(async () => {
-    const snapshots = await getRollingBackupSnapshots();
-    const target = snapshots.find(s => s.timestamp === timestamp);
-    if (!target || !target.data) return false;
-
-    await writeRollingSnapshotUnlocked({ force: false });
-    await safeStorageSet({
-      tabGroups: target.data.tabGroups || [],
-      archivedGroups: target.data.archivedGroups || [],
-    });
-    return true;
-  });
+export async function restoreFromRollingBackup(timestamp: number): Promise<LibraryUndo | null> {
+  const target = (await getRollingBackupSnapshots()).find((s) => s.timestamp === timestamp);
+  if (!target?.data) return null;
+  let undo: LibraryUndo | null = null;
+  await updateLibrary(
+    () => ({
+      next: { tabGroups: target.data.tabGroups || [], archivedGroups: target.data.archivedGroups || [] },
+      result: true,
+    }),
+    { snapshot: RESTORE_REASON, onUndo: (record) => (undo = record) }
+  );
+  return undo;
 }
 
 // =============================================================================

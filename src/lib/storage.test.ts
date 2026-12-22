@@ -30,6 +30,7 @@ import {
   formatDisplayUrl,
   getRelativeTime,
   createRollingBackup,
+  SINGLE_REMOVAL_REASON,
   getRollingBackupSnapshots,
   restoreFromRollingBackup,
   safeStorageSet,
@@ -225,7 +226,7 @@ describe('TwoTab Storage Engine Reliability Unit Tests', () => {
     // The pre-clear library is restorable from the rolling ring
     const snapshots = await getRollingBackupSnapshots();
     expect(snapshots[0].data.tabGroups?.[0].id).toBe(601);
-    expect(await restoreFromRollingBackup(snapshots[0].timestamp)).toBe(true);
+    expect(await restoreFromRollingBackup(snapshots[0].timestamp)).not.toBeNull();
     expect(db().tabGroups[0].id).toBe(601);
   });
 
@@ -651,7 +652,7 @@ https://site3.com | Site Three
     });
 
     // 1. First backup with new data should succeed
-    const createdFirst = await createRollingBackup();
+    const createdFirst = await createRollingBackup('Test');
     expect(createdFirst).toBe(true);
 
     const snapshots = await getRollingBackupSnapshots();
@@ -661,26 +662,67 @@ https://site3.com | Site Three
     expect(snapshots[0].data.tabGroups?.[0].id).toBe(101);
     expect(snapshots.some((s) => s.timestamp === 1000)).toBe(false);
 
-    // 2. Identical data is never duplicated — not even when forced
-    expect(await createRollingBackup()).toBe(false);
-    expect(await createRollingBackup(true)).toBe(false);
+    // 2. Identical data is never duplicated
+    expect(await createRollingBackup('Test')).toBe(false);
     expect((await getRollingBackupSnapshots()).length).toBe(MAX_BACKUP_SNAPSHOTS);
 
     // 3. Restoring snapshots the current state first, so the restore is undoable
     mock.local.seed({ tabGroups: [{ id: 999, date: '2026-08-12', name: 'Newer', tabs: [{ title: 'B', url: 'https://b.com' }] }] });
     const restored = await restoreFromRollingBackup(snapshots[0].timestamp);
-    expect(restored).toBe(true);
+    expect(restored).not.toBeNull();
     expect(db().tabGroups.length).toBe(1);
     expect(db().tabGroups[0].id).toBe(101);
     const after = await getRollingBackupSnapshots();
     expect(after[0].data.tabGroups?.[0].id).toBe(999);
   });
 
-  it('Rolling Backups: force bypasses only the empty-library check', async () => {
-    seed({ tabGroups: [], archivedGroups: [] });
-    expect(await createRollingBackup(false)).toBe(false);
-    expect(await createRollingBackup(true)).toBe(true);
-    expect((await getRollingBackupSnapshots()).length).toBe(1);
+  describe('Rolling Backups: which snapshots are kept', () => {
+    const lib = (n: number): TabGroup[] => [{ id: n, date: '2026-08-11', tabs: [{ title: `T${n}`, url: `https://${n}.com` }] }];
+    const timestamps = async () => (await getRollingBackupSnapshots()).map((s) => s.timestamp).sort((a, b) => a - b);
+
+    it('skips an empty library, except before a bulk change', async () => {
+      seed({ tabGroups: [], archivedGroups: [] });
+      expect(await createRollingBackup('Test')).toBe(false);
+      await updateLibrary(() => ({ next: { tabGroups: lib(1) }, result: 1 }), { snapshot: 'Before a test' });
+      expect((await getRollingBackupSnapshots()).map((s) => s.reason)).toEqual(['Before a test']);
+    });
+
+    it('trying out every snapshot loses none of them', async () => {
+      const all = Array.from({ length: MAX_BACKUP_SNAPSHOTS }, (_, i) => ({
+        timestamp: (i + 1) * 1000,
+        reason: i === 4 ? 'Every 6 hours' : 'Before cleaning duplicates',
+        data: { tabGroups: lib(i + 1), archivedGroups: [] },
+      }));
+      seed({ tabGroups: lib(99), archivedGroups: [], _backupSnapshots: all });
+
+      for (const snapshot of [...all].reverse().filter((s) => s.timestamp !== 5000)) {
+        await restoreFromRollingBackup(snapshot.timestamp);
+        expect(db().tabGroups).toEqual(snapshot.data.tabGroups);
+      }
+      // Only the timed one made room, for the state before the first restore.
+      const kept = await getRollingBackupSnapshots();
+      expect(kept).toHaveLength(MAX_BACKUP_SNAPSHOTS);
+      expect(kept.map((s) => s.timestamp)).not.toContain(5000);
+      expect(kept[0]).toMatchObject({ reason: 'Before restoring a snapshot', data: { tabGroups: lib(99) } });
+    });
+
+    it('a restore can be undone', async () => {
+      seed({ tabGroups: lib(2), archivedGroups: lib(3), _backupSnapshots: [{ timestamp: 1000, data: { tabGroups: lib(1) } }] });
+      const undo = await restoreFromRollingBackup(1000);
+      expect(db().archivedGroups).toEqual([]);
+      await undoLibraryChange(undo!);
+      expect([db().tabGroups, db().archivedGroups]).toEqual([lib(2), lib(3)]);
+      expect(await restoreFromRollingBackup(12345)).toBeNull();
+    });
+
+    it('removing tabs one by one takes one snapshot for the series', async () => {
+      seed({ tabGroups: lib(1), archivedGroups: [], _backupSnapshots: [] });
+      for (const n of [2, 3, 4]) {
+        await updateLibrary(() => ({ next: { tabGroups: lib(n) }, result: 1 }), { snapshot: SINGLE_REMOVAL_REASON });
+      }
+      expect(await timestamps()).toHaveLength(1);
+      expect((await getRollingBackupSnapshots())[0].data.tabGroups).toEqual(lib(1)); // before the first
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -1943,20 +1985,20 @@ describe('Storage round trips, limits and failure paths', () => {
     it('does not write when the transform returns null', async () => {
       seed(library());
       const onUndo = vi.fn();
-      expect(await updateLibrary(() => null, { snapshot: true, onUndo })).toBeNull();
+      expect(await updateLibrary(() => null, { snapshot: 'Test', onUndo })).toBeNull();
       expect(mock.local.writeCount).toBe(0);
       expect(onUndo).not.toHaveBeenCalled();
     });
 
     it('snapshots the pre-change state', async () => {
       seed(library());
-      await updateLibrary((state) => ({ next: { tabGroups: state.tabGroups.slice(1) }, result: null }), { snapshot: true });
+      await updateLibrary((state) => ({ next: { tabGroups: state.tabGroups.slice(1) }, result: null }), { snapshot: 'Test' });
 
       expect(mock.local.tabGroups.map((g) => g.id)).toEqual([12]);
       const snaps = mock.local.snapshots;
       expect(snaps).toHaveLength(1);
       expect(snaps[0].data).toEqual(library());
-      expect(await restoreFromRollingBackup(snaps[0].timestamp)).toBe(true);
+      expect(await restoreFromRollingBackup(snaps[0].timestamp)).not.toBeNull();
       expect(mock.local.tabGroups).toEqual(library().tabGroups);
     });
 

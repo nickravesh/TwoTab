@@ -22,6 +22,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { BACKUPS_HASH } from '@/lib/dashboardTab';
 import { CheckCircle2, AlertTriangle, Info, Undo2, X } from 'lucide-react';
 
 export type ToastType = 'success' | 'info' | 'error';
@@ -127,18 +128,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       setUndoing(new Set(undoingRef.current));
       let text: string;
       let type: ToastType = 'success';
+      let options: ToastOptions = {};
       try {
         text = await toast.undo();
       } catch (e: any) {
         console.error('[TwoTab] Undo failed:', e);
-        text = `Could not undo: ${e?.message || 'unknown error'}. A backup is in Settings → Backups.`;
+        text = `Could not undo: ${e?.message || 'unknown error'}. A snapshot may be in Settings → Backups.`;
         type = 'error';
+        options = { action: { label: 'Open Backups', onClick: () => (window.location.hash = BACKUPS_HASH) } };
       }
       undoingRef.current.delete(toast.id);
       if (!mounted.current) return;
       setUndoing(new Set(undoingRef.current));
       dismiss(toast.id);
-      show(text, type);
+      show(text, type, options);
     },
     [dismiss, show]
   );

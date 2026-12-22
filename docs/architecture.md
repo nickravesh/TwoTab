@@ -265,7 +265,7 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | `extractTabsToNewGroup(id, refs)` / `undoExtract(extracted)` | Moves tabs into a new group and back. The undo refuses, changing nothing, if the extracted tabs are no longer all in the new group |
 | `updateGroups(transform)` | Atomic read-modify-write of the active list |
 | `appendTabGroup` / `generateUniqueGroupId` | Collision-free group ids |
-| `changeLibrary(transform)` | `updateLibrary` for actions the user can take back: snapshots first, and adds the `undo` record to the result |
+| `changeLibrary(reason, transform)` | `updateLibrary` for actions the user can take back: snapshots first, and adds the `undo` record to the result |
 | `deleteGroupFromAnyList(id)`, `archiveGroup(id)`, `unarchiveGroup(id)` | Delete or move a group, wherever it is, and return the `undo` record |
 
 `extractTabsToNewGroup` places the new group in the **same list** as its source.
@@ -278,7 +278,7 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | Popup | Saves through the background; deletes with `deleteGroupFromAnyList` |
 | Dashboard CRUD | The group helpers above, `archiveGroup`/`unarchiveGroup` (both lists in one `set`), `deleteGroupFromAnyList` |
 | Inspector | `reorderTabsInGroup`, `addTabToGroup`, `removeTabsWithUndo`, `extractTabsToNewGroup`, with `restoreRemovedTabs` and `undoExtract` for undo |
-| Tools | `updateLibrary(…, { snapshot: true })` (see [tools.md](tools.md)) |
+| Tools | `updateLibrary(…, { snapshot: reason })` (see [tools.md](tools.md)) |
 | Intelligent Grouping | `applyReorganization()` → `updateLibrary` (see [semantic_grouping.md](semantic_grouping.md)) |
 | Imports / Clear All / Restore snapshot | Inside the lock, with a snapshot written first |
 

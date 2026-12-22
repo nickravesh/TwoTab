@@ -16,6 +16,7 @@ import {
   type TabGroupColor,
   updateLibrary,
   changeLibrary,
+  SINGLE_REMOVAL_REASON,
   type LibraryUndo,
   removeTabsByRef,
   type RemovedTabsUndo,
@@ -284,7 +285,7 @@ export async function consolidateDomain(
   const domainInfo = extractDomainInfo(instances[0].url);
   const fallbackName = domainInfo?.displayName || domain;
 
-  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary('Before consolidating a site', ({ tabGroups, archivedGroups }) => {
     const existingTarget = targetGroupId ? tabGroups.find((g) => g.id === targetGroupId) : undefined;
     if (targetGroupId && !existingTarget) return null; // target vanished: do nothing
 
@@ -340,7 +341,7 @@ export async function deleteSingleTabInstance(
     if (result.removedCount === 0) return null;
     const remaining = result.groups.find((g) => g.id === groupId)?.tabs.length ?? 0;
     return { next: { tabGroups: result.groups }, result: { success: true, remainingTabsCount: remaining, undo: result.undo } };
-  }, { snapshot: true });
+  }, { snapshot: SINGLE_REMOVAL_REASON });
 
   return outcome ?? { success: false, remainingTabsCount: 0 };
 }
@@ -462,7 +463,7 @@ export async function autoOrganizeLibraryByDomain(
 }> {
   const empty = { createdGroupsCount: 0, organizedTabsCount: 0, duplicatesRemoved: 0 };
 
-  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary('Before Auto-Organize', ({ tabGroups, archivedGroups }) => {
     if (tabGroups.length === 0) return null;
     const plan = planAutoOrganize(tabGroups, options);
     if (plan.groups.length === 0) return null;
@@ -508,7 +509,7 @@ export async function deleteDomainTabs(
       next: { tabGroups: result.groups },
       result: { deletedCount: result.removedCount, cleanedGroupsCount: result.prunedGroupIds.length, undo: result.undo },
     };
-  }, { snapshot: true });
+  }, { snapshot: "Before deleting a site's tabs" });
 
   return outcome ?? empty;
 }

@@ -463,7 +463,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     badge: 'Data Protection',
     summary: 'Snapshots every 6 hours and before every bulk change let you roll your library back.',
     whatItDoes: 'Protects your collections from mistakes, crashes and unwanted bulk changes.',
-    howItWorks: 'A background alarm saves a snapshot of active and archived collections every 6 hours. A snapshot is also saved before imports in Replace mode, Clear All, every Tools action and Intelligent Grouping. The 10 most recent unique snapshots are kept.',
+    howItWorks: 'A background alarm saves a snapshot of active and archived collections every 6 hours. A snapshot is also saved before imports in Replace mode, Clear All, every Tools action and Intelligent Grouping. The 10 most recent are kept, each with the reason it was taken. Restoring one replaces your current library, which is saved first, and can be undone.',
     whatToExpect: 'Silent protection. If something goes wrong, restore an earlier state in one click (the current state is snapshotted first, so a restore can itself be undone).',
     steps: [
       'Go to Settings → Import, Export & Backups → Backups.',

@@ -1,5 +1,7 @@
 /** Address fragment that opens the dashboard at Settings, on the import box. */
 export const IMPORT_HASH = '#import';
+/** The same, on the list of backups. */
+export const BACKUPS_HASH = '#backups';
 
 /**
  * Shows the dashboard: switches to it when it is already open, otherwise opens

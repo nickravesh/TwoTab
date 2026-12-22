@@ -244,7 +244,7 @@ Because `AGENTS.md` is untracked, contributors who clone the repo do not get it.
 ## 7. Conventions worth knowing before changing code
 
 - **Storage.** All storage access goes through `src/lib/storage.ts`. Writes are serialised across popup, dashboard and service worker by `storageQueue` (Web Locks; see [architecture.md](architecture.md#61-storagequeue-cross-context-write-lock)).
-  - For bulk changes use `updateLibrary(transform, { snapshot: true })`. It reads the current lists inside the lock, so never build a write from a UI copy.
+  - For bulk changes use `updateLibrary(transform, { snapshot: reason })`. It reads the current lists inside the lock, so never build a write from a UI copy.
   - To remove tabs the UI saw, use `removeTabsByRef()`, which verifies each tab by URL.
   - Never call `storageQueue.enqueue()` from inside a queued operation. Tests fail if you do (`StorageQueueReentrancyError`).
   - To make a bulk change undoable, write it with `changeLibrary()`, whose result carries the `undo` record, and show it with `undoOption()` (`src/components/undoOption.ts`). Add a row to `src/lib/bulkUndo.test.ts`.

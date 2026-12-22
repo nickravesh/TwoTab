@@ -6,7 +6,7 @@
  * with automatic rolling backup protection.
  */
 
-import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo, changeLibrary, type LibraryUndo } from './storage';
+import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo, changeLibrary, SINGLE_REMOVAL_REASON, type LibraryUndo } from './storage';
 import { collectionName } from './collectionName';
 
 // =============================================================================
@@ -695,7 +695,7 @@ export async function cleanAllDuplicates(
       next: { tabGroups: result.groups },
       result: { removedCount: result.removedCount, cleanedGroupsCount: result.prunedGroupIds.length, undo: result.undo },
     };
-  }, { snapshot: true });
+  }, { snapshot: 'Before cleaning duplicates' });
 
   return outcome ?? empty;
 }
@@ -713,7 +713,7 @@ export async function removeSpecificInstances(
     const result = removeTabsByRef(tabGroups, instancesToRemove);
     if (result.removedCount === 0) return null;
     return { next: { tabGroups: result.groups }, result: { removedCount: result.removedCount, undo: result.undo } };
-  }, { snapshot: true });
+  }, { snapshot: SINGLE_REMOVAL_REASON });
 
   return outcome ?? { removedCount: 0 };
 }
@@ -728,7 +728,7 @@ export async function mergeGroups(
 ): Promise<{ mergedCount: number; undo: LibraryUndo } | null> {
   if (sourceGroupId === targetGroupId) return null;
 
-  return changeLibrary(({ tabGroups }) => {
+  return changeLibrary('Before merging collections', ({ tabGroups }) => {
     const sourceGroup = tabGroups.find((g) => g.id === sourceGroupId);
     const targetGroup = tabGroups.find((g) => g.id === targetGroupId);
     if (!sourceGroup || !targetGroup) return null;

@@ -183,7 +183,7 @@ export async function applyReorganization(
       }
 
       return { next: { tabGroups: next }, result: next };
-    }, { snapshot: true, onUndo: (record) => (undo = record) });
+    }, { snapshot: 'Before Intelligent Grouping', onUndo: (record) => (undo = record) });
 
     if (!finalGroups) {
       return {

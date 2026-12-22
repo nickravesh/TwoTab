@@ -73,7 +73,7 @@ import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
 import { createMatcher, excerptFromMatch, findMatches } from '@/lib/textSearch';
-import { IMPORT_HASH } from '@/lib/dashboardTab';
+import { BACKUPS_HASH, IMPORT_HASH } from '@/lib/dashboardTab';
 import { collectionName } from '@/lib/collectionName';
 import { describeSave, requestSave } from '@/lib/saveReport';
 import {
@@ -1673,7 +1673,7 @@ function AppContent() {
           const r = applyTabMoves(state.tabGroups, moves);
           return r.moved === 0 ? null : { next: { tabGroups: r.groups }, result: r };
         },
-        { snapshot: true, onUndo: (record) => (undo = record) }
+        { snapshot: 'Before sorting new tabs', onUndo: (record) => (undo = record) }
       );
       await markAllSorted();
       await loadData();
@@ -1948,7 +1948,7 @@ function AppContent() {
   const handleCreateBackup = async () => {
     setIsCreatingBackup(true);
     try {
-      const created = await createRollingBackup(false);
+      const created = await createRollingBackup('Backup Now');
       const snapshots = await getRollingBackupSnapshots();
       setBackupSnapshots(snapshots);
       if (created) {
@@ -1966,16 +1966,16 @@ function AppContent() {
 
   const handleRestoreSnapshot = async (snapshot: BackupSnapshot) => {
     try {
-      const success = await restoreFromRollingBackup(snapshot.timestamp);
-      if (success) {
-        showMessage('Snapshot restored successfully!');
+      const undo = await restoreFromRollingBackup(snapshot.timestamp);
+      if (undo) {
+        showMessage('Snapshot restored', 'success', undoOption(undo, 'Your library is as it was before the restore', loadData));
         await loadData();
       } else {
-        showMessage('Failed to restore snapshot', 'error');
+        showMessage('That snapshot no longer exists', 'error');
       }
     } catch (e) {
       console.error('Error restoring snapshot:', e);
-      showMessage('Failed to restore snapshot', 'error');
+      showMessage('Failed to restore snapshot. Nothing was changed.', 'error');
     }
   };
 
@@ -2217,30 +2217,35 @@ function AppContent() {
   const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
   const [importText, setImportText] = useState<string>('');
   const importBoxRef = useRef<HTMLTextAreaElement>(null);
-  /** Set by openImport(): focus the import box once Settings is on screen. */
-  const [importRequested, setImportRequested] = useState(false);
-  const openImport = useCallback(() => {
+  const backupsRef = useRef<HTMLDivElement>(null);
+  /** A place in Settings to show and focus once Settings is on screen. */
+  const [settingsTarget, setSettingsTarget] = useState<'import' | 'backups' | null>(null);
+  const openSettingsAt = useCallback((target: 'import' | 'backups') => {
     setActiveTab('settings');
-    setImportRequested(true);
+    setSettingsTarget(target);
   }, []);
   useEffect(() => {
-    if (!importRequested || activeTab !== 'settings' || !importBoxRef.current) return;
-    importBoxRef.current.scrollIntoView?.({ block: 'center' });
-    importBoxRef.current.focus({ preventScroll: true });
-    setImportRequested(false);
-  }, [importRequested, activeTab]);
-  // The popup opens the dashboard with #import. The fragment is a request, not a
-  // place to stay: drop it so a reload shows the dashboard.
+    if (!settingsTarget || activeTab !== 'settings') return;
+    const el = settingsTarget === 'import' ? importBoxRef.current : backupsRef.current;
+    if (!el) return;
+    el.scrollIntoView?.({ block: 'center' });
+    el.focus({ preventScroll: true });
+    setSettingsTarget(null);
+  }, [settingsTarget, activeTab]);
+  // The popup and the toasts ask for a place with #import or #backups. The
+  // fragment is a request, not a place to stay: drop it, so a reload shows the
+  // dashboard.
   useEffect(() => {
     const onHash = () => {
-      if (window.location.hash !== IMPORT_HASH) return;
+      const target = window.location.hash === IMPORT_HASH ? 'import' : window.location.hash === BACKUPS_HASH ? 'backups' : null;
+      if (!target) return;
       window.history.replaceState(null, '', window.location.pathname);
-      openImport();
+      openSettingsAt(target);
     };
     onHash();
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, [openImport]);
+  }, [openSettingsAt]);
   const [isImportingText, setIsImportingText] = useState<boolean>(false);
   /** Lines the last text import left out, kept so the user can check and copy them. */
   const [skippedImport, setSkippedImport] = useState<string[]>([]);
@@ -3603,7 +3608,7 @@ function AppContent() {
             onClearColorFilters={() => setSelectedColorFilters(new Set())}
             isSidebarCollapsed={isSidebarCollapsed}
             archivedCount={archivedGroups.length}
-            onImport={openImport}
+            onImport={() => openSettingsAt('import')}
             onOpenArchive={() => setActiveTab('archive')}
           />
           </>
@@ -4573,7 +4578,7 @@ function AppContent() {
                   </div>
 
                   {/* Backups & Snapshot Timeline */}
-                  <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3.5">
+                  <div ref={backupsRef} tabIndex={-1} aria-label="Backups" role="group" className="p-4 rounded-xl border border-border bg-muted/20 space-y-3.5 focus:outline-none">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
@@ -4626,7 +4631,8 @@ function AppContent() {
                                     <div className="font-semibold text-foreground">
                                       {new Date(snap.timestamp).toLocaleString()}
                                     </div>
-                                    <div className="text-[11px] text-muted-foreground">
+                                    <div className="text-xs text-foreground">{snap.reason ?? 'Saved by an earlier version'}</div>
+                                    <div className="text-xs text-muted-foreground">
                                       {groupCount} {groupCount === 1 ? 'collection' : 'collections'} • {totalTabs} {totalTabs === 1 ? 'tab' : 'tabs'}
                                     </div>
                                   </div>
@@ -4648,7 +4654,7 @@ function AppContent() {
                                         Restore this snapshot?
                                       </AlertDialogTitle>
                                       <AlertDialogDescription className="text-muted-foreground pt-2 text-xs leading-relaxed">
-                                        This will restore your workspace with the snapshot captured on <strong className="text-foreground">{new Date(snap.timestamp).toLocaleString()}</strong> ({groupCount} {groupCount === 1 ? 'collection' : 'collections'}, {totalTabs} {totalTabs === 1 ? 'tab' : 'tabs'}).
+                                        This replaces your current library ({countLabel(allDashboardGroups.length + archivedGroups.length, 'collection')}) with the one from <strong className="text-foreground">{new Date(snap.timestamp).toLocaleString()}</strong> ({countLabel(groupCount, 'collection')}, {countLabel(totalTabs, 'tab')}). Your current library is saved as a snapshot first.
                                       </AlertDialogDescription>
                                     </AlertDialogHeader>
                                     <AlertDialogFooter className="pt-4">
@@ -4657,7 +4663,7 @@ function AppContent() {
                                         onClick={() => handleRestoreSnapshot(snap)}
                                         className="btn-spring bg-primary text-primary-foreground hover:bg-primary/90 font-bold text-xs"
                                       >
-                                        Yes, Restore Snapshot
+                                        Replace with Snapshot
                                       </AlertDialogAction>
                                     </AlertDialogFooter>
                                   </AlertDialogContent>

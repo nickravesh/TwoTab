@@ -120,6 +120,7 @@ A collection with no name is shown by its tabs (`collectionName()` in `src/lib/c
 ```ts
 interface BackupSnapshot {
   timestamp: number;
+  reason?: string;   // shown in Settings, e.g. "Before merging collections"; missing on older snapshots
   data: { tabGroups?: TabGroup[]; archivedGroups?: TabGroup[] };
 }
 ```
@@ -130,13 +131,15 @@ All snapshot writes go through one internal function, called inside the storage 
 
 - It keeps the **10 most recent** snapshots (`MAX_BACKUP_SNAPSHOTS`).
 - It **never writes a snapshot identical to the latest one**, even when forced. The newest snapshot therefore always reflects the current state, and repeated safety snapshots do not push older history out.
-- `force` only bypasses the "library is empty" check.
+- **Removing tabs one by one** in the Tools takes one snapshot for the series (10 minutes), not one per tab.
+- **Trying out snapshots loses none:** a restore takes no snapshot of a state that is already kept, and when it needs room it drops the oldest timed one (`Every 6 hours`) first.
+- Bulk changes also snapshot an empty library; the timed and manual ones skip it.
 
 ### When snapshots are taken
 
 - every 360 minutes (`autoBackup` alarm), and on `runtime.onInstalled`;
 - from Settings → "Backup Now";
-- before every Tools mutation (through `updateLibrary(…, { snapshot: true })`);
+- before every Tools mutation (through `changeLibrary(reason, …)` or `updateLibrary(…, { snapshot: reason })`);
 - before Intelligent Grouping is applied;
 - before **Replace** imports;
 - before **Clear All Data**;
@@ -144,7 +147,7 @@ All snapshot writes go through one internal function, called inside the storage 
 
 ### Restoring
 
-`restoreFromRollingBackup(ts)` overwrites both lists. It is available in Settings → Backups, behind a confirmation.
+`restoreFromRollingBackup(ts)` overwrites both lists and returns the record that undoes it. It is available in Settings → Backups, behind a confirmation.
 
 ### Clear All Data (`clearAllData()`)
 

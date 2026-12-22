@@ -16,6 +16,7 @@ import {
   type TabGroupColor,
   updateLibrary,
   changeLibrary,
+  SINGLE_REMOVAL_REASON,
   type LibraryUndo,
   removeTabsByRef,
   type RemovedTabsUndo,
@@ -323,7 +324,7 @@ export async function archiveStaleGroups(
   if (!groupIds || groupIds.length === 0) return empty;
   const idSet = new Set(groupIds);
 
-  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary('Before archiving old collections', ({ tabGroups, archivedGroups }) => {
     const targets = tabGroups.filter((g) => idSet.has(g.id));
     if (targets.length === 0) return null;
     return {
@@ -360,7 +361,7 @@ export async function consolidateStaleFragments(
   if (!groupIds || groupIds.length === 0) return empty;
   const idSet = new Set(groupIds);
 
-  const outcome = await changeLibrary(({ tabGroups, archivedGroups }) => {
+  const outcome = await changeLibrary('Before bundling small collections', ({ tabGroups, archivedGroups }) => {
     const targetGroups = tabGroups.filter((g) => idSet.has(g.id));
     if (targetGroups.length === 0) return null;
 
@@ -411,7 +412,7 @@ export async function deleteStaleGroups(
   if (!groupIds || groupIds.length === 0) return empty;
   const idSet = new Set(groupIds);
 
-  const outcome = await changeLibrary(({ tabGroups }) => {
+  const outcome = await changeLibrary('Before deleting old collections', ({ tabGroups }) => {
     const targets = tabGroups.filter((g) => idSet.has(g.id));
     if (targets.length === 0) return null;
     return {
@@ -440,7 +441,7 @@ export async function deleteSingleStaleTab(
       next: { tabGroups: result.groups },
       result: { groupPruned: result.prunedGroupIds.includes(groupId), remainingTabsCount: remaining, removed: true, undo: result.undo },
     };
-  }, { snapshot: true });
+  }, { snapshot: SINGLE_REMOVAL_REASON });
 
   return outcome ?? { groupPruned: false, remainingTabsCount: 0, removed: false };
 }

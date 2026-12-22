@@ -269,6 +269,12 @@ describe('<App /> dashboard', () => {
       expect(window.location.hash).toBe('');
     });
 
+    it('opens on the backups when a message asks for them', async () => {
+      window.location.hash = '#backups';
+      render(<App />);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('group', { name: 'Backups' })));
+    });
+
     it('points to the Archive when everything is there', async () => {
       setupChrome({ tabGroups: [] });
       render(<App />);
@@ -1286,9 +1292,9 @@ describe('<App /> dashboard', () => {
       const dialog = await screen.findByRole('alertdialog');
       within(dialog).getByText('Restore this snapshot?');
       expect(dialog.textContent).toContain('(1 collection, 1 tab)');
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Restore Snapshot' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Replace with Snapshot' }));
 
-      await screen.findByText('Snapshot restored successfully!');
+      await screen.findByText('Snapshot restored');
       expect(mock.local.tabGroups).toEqual([SNAPSHOT_GROUP]);
       expect(mock.local.archivedGroups).toEqual([]);
       // The library before the restore is snapshotted, so the restore can be undone
@@ -1319,7 +1325,7 @@ describe('<App /> dashboard', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
       const dialog = await screen.findByRole('alertdialog');
       mock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Restore Snapshot' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Replace with Snapshot' }));
 
       expect((await screen.findByRole('alert')).textContent).toContain('Failed to restore snapshot');
       expect(ids(mock.local.tabGroups)).toEqual([1, 2]);

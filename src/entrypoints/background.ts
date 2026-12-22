@@ -6,6 +6,7 @@ import {
   migrateIfNeeded,
   runHealthCheck,
   createRollingBackup,
+  TIMED_SNAPSHOT_REASON,
   getUserPreferences,
   unwrapDormantUrl,
   unwrapDormantTitle,
@@ -204,7 +205,7 @@ export default defineBackground(() => {
     }
     setupContextMenus();
     ensureBackupAlarm();
-    createRollingBackup().catch((e) => console.error('[TwoTab] Initial backup failed:', e));
+    createRollingBackup('TwoTab was installed or updated').catch((e) => console.error('[TwoTab] Initial backup failed:', e));
   });
 
   // ==========================================================================
@@ -328,7 +329,7 @@ export default defineBackground(() => {
   chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (alarm.name === BACKUP_ALARM) {
       try {
-        await createRollingBackup();
+        await createRollingBackup(TIMED_SNAPSHOT_REASON);
       } catch (e) {
         console.error('[TwoTab] Rolling backup failed:', e);
       }
