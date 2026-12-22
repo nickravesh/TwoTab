@@ -57,7 +57,7 @@ describe('import color validation matches TAB_GROUP_COLORS', () => {
     const payload = {
       tabGroups: colors.map((color, i) => ({ id: i + 1, date: '2026-01-01T00:00:00.000Z', color, tabs: [{ title: 'T', url: `https://${i}.com` }] })),
     };
-    expect(await importData(JSON.stringify(payload), 'replace')).toBe(true);
+    expect((await importData(JSON.stringify(payload), 'replace')).success).toBe(true);
     return mock.local.tabGroups.map((g) => g.color ?? null);
   };
 

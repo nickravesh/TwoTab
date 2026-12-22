@@ -45,7 +45,7 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
     it('17.1 discloses the ~23 MB download, the model and where it comes from', () => {
       render(<ConsentDialog open onOpenChange={() => {}} onConfirm={() => {}} />);
       expect(screen.getByText(/~23 MB One-Time Download/i)).toBeDefined();
-      expect(screen.getByText('Xenova/all-MiniLM-L6-v2')).toBeDefined();
+      expect(screen.getByText(/Xenova\/all-MiniLM-L6-v2/)).toBeDefined();
       expect(screen.getByText('huggingface.co')).toBeDefined();
     });
 
@@ -62,7 +62,7 @@ describe('Tier 1: Dashboard UX, Consent & Diagnostics (Features 16, 17, 18, 19)'
       loading: /^Starting the AI Model/,
       embedding: /^Reading Your Tabs/,
       clustering: /^Finding Related Tabs/,
-      error: /Analysis Failed/i,
+      error: /^That did not work$/,
     } as Record<Exclude<PipelineStage, 'idle'>, RegExp>;
 
     it('18.1 shows a distinct title for each stage', () => {
