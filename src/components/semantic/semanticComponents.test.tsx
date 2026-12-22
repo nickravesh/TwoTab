@@ -744,7 +744,10 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         expect(screen.getByRole('heading', { name: 'Needs a look (1 tab)' })).toBeDefined();
 
         fireEvent.pointerDown(screen.getAllByTitle('Group options')[0]);
-        fireEvent.click(await screen.findByRole('menuitem', { name: 'Dissolve Group' }));
+        const dissolve = await screen.findByRole('menuitem', { name: 'Dissolve Group' });
+        expect(dissolve.className).not.toContain('text-destructive'); // nothing is deleted
+        expect(dissolve.title).toBe('Its tabs move to Not grouped. Nothing is deleted.');
+        fireEvent.click(dissolve);
 
         expect(screen.queryByRole('heading', { name: /Needs a look/ })).toBeNull();
         expect(screen.getByText('Not grouped (3 tabs)')).toBeDefined();

@@ -55,7 +55,7 @@ import {
   HelpCircle,
   ChevronDown,
   Search,
-  Trash2,
+  Ungroup,
   FolderPlus,
   MoreHorizontal,
   ChevronRight,
@@ -524,7 +524,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
         className="flex flex-col p-0 overflow-hidden rounded-3xl bg-card border border-border/80 ring-1 ring-black/10 dark:ring-white/10 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.4)] dark:shadow-[0_25px_70px_-15px_rgba(0,0,0,0.8)] transition-all duration-300 w-[92vw] max-w-[1240px] h-[86vh]">
         {/* Tier 1: Calm, Unified Command Bar (Header) — pr-12 ensures breathing room against dialog close X */}
         <DialogHeader className="shrink-0 pl-6 pr-12 sm:pr-14 py-4 border-b border-border/60 bg-muted/15">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             {/* Left: Purposeful Title, Cached Scan Badge & Tab Count */}
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shrink-0 shadow-sm">
@@ -554,14 +554,14 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
             </div>
 
             {/* Right: Granularity Pill, Minimal Search & Re-scan Button */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 lg:shrink-0">
               {/* Granularity Pill Selector */}
               {items && items.length >= 2 && (
                 <div
                   role="group"
                   aria-label="Group size"
                   aria-busy={isRegrouping}
-                  className="hidden md:flex items-center gap-1 p-0.5 rounded-full bg-muted/60 border border-border/50 text-xs shadow-sm"
+                  className="flex items-center gap-1 p-0.5 rounded-full bg-muted/60 border border-border/50 text-xs shadow-sm"
                 >
                   <span className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider pl-2 pr-1 flex items-center gap-1">
                     {isRegrouping && <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
@@ -847,9 +847,10 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                               <DropdownMenuSeparator className="my-1.5" />
                               <DropdownMenuItem
                                 onClick={() => handleDissolveGroup(cluster.id)}
-                                className="text-xs py-1.5 cursor-pointer text-destructive focus:text-destructive flex items-center gap-1.5"
+                                title="Its tabs move to Not grouped. Nothing is deleted."
+                                className="text-xs py-1.5 cursor-pointer flex items-center gap-1.5"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Ungroup className="w-3.5 h-3.5" />
                                 <span>Dissolve Group</span>
                               </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -905,7 +906,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             <button
                               type="button"
                               onClick={() => handleExcludeTab(cluster.id, tab)}
-                              className="opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all shrink-0 ml-1"
+                              className="opacity-60 group-hover/item:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0 ml-1"
                               title="Exclude from group"
                               aria-label={`Exclude ${tab.title || tab.url}`}
                             >
@@ -925,7 +926,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             ? `${visibleTabs.length} of ${tabCount} tabs match`
                             : `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'} included`}
                       </span>
-                      <span className="text-muted-foreground text-2xs">Hover ✕ to exclude</span>
+                      <span className="text-muted-foreground text-2xs">✕ leaves a tab out</span>
                     </div>
                   </div>
                 );

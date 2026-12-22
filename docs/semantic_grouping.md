@@ -272,7 +272,7 @@ On the labelled sample, names that fit their topic rose from 68% to 92%. On a la
 
 **Editing proposals**
 - Rename a group.
-- Pick one of 9 colors, or **Dissolve Group**, from the group's menu.
+- Pick one of 9 colors, or **Dissolve Group** (its tabs move to **Not grouped**; nothing is deleted), from the group's menu.
 - Exclude a tab. A group left with fewer than 2 tabs is dissolved.
 - **Move to** another group, for an ungrouped tab.
 - **New Group** from an ungrouped tab, which creates a 1-tab group.
