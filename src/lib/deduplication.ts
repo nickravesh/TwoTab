@@ -6,7 +6,7 @@
  * with automatic rolling backup protection.
  */
 
-import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo, changeLibrary, SINGLE_REMOVAL_REASON, type LibraryUndo } from './storage';
+import { type TabGroup, updateLibrary, removeTabsByRef, type TabRef, type RemovedTabsUndo, changeLibrary, SINGLE_REMOVAL_REASON, type LibraryUndo, type Tab } from './storage';
 import { collectionName } from './collectionName';
 
 // =============================================================================
@@ -536,39 +536,33 @@ export function findDuplicateGroups(
 
   const groupPairs: DuplicateGroupPair[] = [];
 
-  // Precompute normalized URL sets for each group
-  const groupUrlSets = groups.map((g) => {
-    const urls = (g.tabs || []).map((t) => normalizeUrl(t.url)).filter(Boolean);
-    return {
-      group: g,
-      urlSet: new Set(urls),
-      rawTabs: g.tabs || [],
-    };
+  // The first tab of each page in each group. Addresses are normalized once:
+  // doing it per shared page took half a minute for two 3,000-tab imports.
+  const groupPages = groups.map((g) => {
+    const pages = new Map<string, Tab>();
+    for (const tab of g.tabs || []) {
+      const url = normalizeUrl(tab.url);
+      if (url && !pages.has(url)) pages.set(url, tab);
+    }
+    return { group: g, pages, tabCount: (g.tabs || []).length };
   });
 
-  for (let i = 0; i < groupUrlSets.length; i++) {
-    for (let j = i + 1; j < groupUrlSets.length; j++) {
-      const setA = groupUrlSets[i].urlSet;
-      const setB = groupUrlSets[j].urlSet;
+  for (let i = 0; i < groupPages.length; i++) {
+    for (let j = i + 1; j < groupPages.length; j++) {
+      const a = groupPages[i];
+      const b = groupPages[j];
+      if (a.pages.size === 0 || b.pages.size === 0) continue;
+      // Even if the smaller one were contained in the larger, they would be too different.
+      if (Math.min(a.pages.size, b.pages.size) / Math.max(a.pages.size, b.pages.size) < similarityThreshold) continue;
 
-      if (setA.size === 0 || setB.size === 0) continue;
-
-      // Calculate intersection
-      let sharedCount = 0;
       const sharedTabs: { title: string; url: string }[] = [];
-
-      for (const url of setA) {
-        if (setB.has(url)) {
-          sharedCount++;
-          const matchingTab = groupUrlSets[i].rawTabs.find((t) => normalizeUrl(t.url) === url);
-          if (matchingTab) {
-            sharedTabs.push({ title: matchingTab.title || url, url: matchingTab.url });
-          }
-        }
+      for (const [url, tab] of a.pages) {
+        if (b.pages.has(url)) sharedTabs.push({ title: tab.title || url, url: tab.url });
       }
+      const sharedCount = sharedTabs.length;
 
       // Calculate union: |A| + |B| - |A ∩ B|
-      const unionCount = setA.size + setB.size - sharedCount;
+      const unionCount = a.pages.size + b.pages.size - sharedCount;
       if (unionCount === 0) continue;
 
       const jaccardScore = sharedCount / unionCount;
@@ -576,18 +570,18 @@ export function findDuplicateGroups(
       if (jaccardScore >= similarityThreshold && sharedCount > 0) {
         groupPairs.push({
           groupA: {
-            id: groupUrlSets[i].group.id,
-            name: collectionName(groupUrlSets[i].group),
-            date: groupUrlSets[i].group.date || new Date().toISOString(),
-            tabCount: groupUrlSets[i].rawTabs.length,
-            color: groupUrlSets[i].group.color,
+            id: a.group.id,
+            name: collectionName(a.group),
+            date: a.group.date || new Date().toISOString(),
+            tabCount: a.tabCount,
+            color: a.group.color,
           },
           groupB: {
-            id: groupUrlSets[j].group.id,
-            name: collectionName(groupUrlSets[j].group),
-            date: groupUrlSets[j].group.date || new Date().toISOString(),
-            tabCount: groupUrlSets[j].rawTabs.length,
-            color: groupUrlSets[j].group.color,
+            id: b.group.id,
+            name: collectionName(b.group),
+            date: b.group.date || new Date().toISOString(),
+            tabCount: b.tabCount,
+            color: b.group.color,
           },
           similarityScore: Number(jaccardScore.toFixed(2)),
           sharedTabsCount: sharedCount,

@@ -758,3 +758,19 @@ describe('Deduplication summary, edge cases and safety', () => {
     });
   });
 });
+
+describe('findDuplicateGroups on a large library', () => {
+  it('compares two 3,000-tab copies quickly', () => {
+    const tabs = Array.from({ length: 3000 }, (_, i) => ({ title: `Page ${i}`, url: `https://site${i % 40}.com/page/${i}?utm_source=x` }));
+    const started = performance.now();
+    const pairs = findDuplicateGroups([
+      { id: 1, date: '2026-01-01', name: 'Import', tabs },
+      { id: 2, date: '2026-01-02', name: 'Import again', tabs: tabs.map((t) => ({ ...t, url: t.url.replace('?utm_source=x', '') })) },
+      { id: 3, date: '2026-01-03', name: 'Small', tabs: tabs.slice(0, 5) },
+    ]);
+    expect(pairs.map((p) => [p.groupA.id, p.groupB.id, p.sharedTabsCount, p.similarityScore])).toEqual([[1, 2, 3000, 1]]);
+    expect(pairs[0].sharedTabs[0]).toEqual({ title: 'Page 0', url: 'https://site0.com/page/0?utm_source=x' });
+    // Normalizing every address again per shared page took about 30 s.
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+});
