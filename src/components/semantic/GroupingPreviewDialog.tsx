@@ -637,7 +637,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
           {pendingGranularity !== null && (
             <div className="mt-3 p-3 rounded-xl bg-warning/10 border border-warning/20 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
               <span className="text-warning font-medium text-xs">
-                You have custom edits. Re-clustering will recalculate groups from scratch. Proceed?
+                This groups the tabs again and discards your changes. Continue?
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <Button
@@ -653,7 +653,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   onClick={() => applyGranularity(pendingGranularity)}
                   className="h-6 text-2xs px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
                 >
-                  Re-cluster
+                  Regroup
                 </Button>
               </div>
             </div>
@@ -663,7 +663,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
           {confirmRescan && (
             <div className="mt-3 p-3 rounded-xl bg-warning/10 border border-warning/20 text-xs flex items-center justify-between gap-3 animate-in fade-in duration-200">
               <span className="text-warning font-medium text-xs">
-                You have custom edits. Running a fresh scan will recalculate all groups from scratch. Proceed?
+                This scans the tabs again and discards your changes. Continue?
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <Button

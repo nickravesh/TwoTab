@@ -616,18 +616,18 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         expect(screen.getByRole('button', { name: 'Apply Grouping (1 group)' })).toBeDefined();
 
         fireEvent.click(screen.getByRole('button', { name: 'Focused' }));
-        expect(screen.getByText(/Re-clustering will recalculate groups from scratch/i)).toBeDefined();
+        expect(screen.getByText(/groups the tabs again and discards your changes/i)).toBeDefined();
         // Nothing regrouped yet.
         expect(screen.getByText('Found 2 groups across 5 tabs')).toBeDefined();
 
-        const banner = screen.getByText(/Re-clustering will recalculate groups from scratch/i).parentElement!;
+        const banner = screen.getByText(/groups the tabs again and discards your changes/i).parentElement!;
         fireEvent.click(within(banner).getByRole('button', { name: 'Cancel' }));
-        expect(screen.queryByText(/Re-clustering will recalculate groups from scratch/i)).toBeNull();
+        expect(screen.queryByText(/groups the tabs again and discards your changes/i)).toBeNull();
         expect(screen.getByRole('button', { name: 'Apply Grouping (1 group)' })).toBeDefined();
 
         fireEvent.click(screen.getByRole('button', { name: 'Focused' }));
-        fireEvent.click(screen.getByRole('button', { name: 'Re-cluster' }));
-        expect(screen.queryByText(/Re-clustering will recalculate groups from scratch/i)).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Regroup' }));
+        expect(screen.queryByText(/groups the tabs again and discards your changes/i)).toBeNull();
         expect(await screen.findByText('Found 0 groups across 6 tabs')).toBeDefined();
       });
     });
@@ -821,7 +821,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       fireEvent.click(rescanBtn);
 
       // Verify safety confirmation banner is displayed
-      expect(screen.getByText(/Running a fresh scan will recalculate all groups from scratch/i)).toBeDefined();
+      expect(screen.getByText(/scans the tabs again and discards your changes/i)).toBeDefined();
       expect(handleRescan).not.toHaveBeenCalled();
 
       // Click confirm Re-scan button in banner
