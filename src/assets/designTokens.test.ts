@@ -64,6 +64,14 @@ describe('design tokens', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('solid warning surfaces use their own text colour, never white', () => {
+    // White on the warning colour is only 2.0–2.8:1.
+    const whiteOnWarning = /(?<![\w-])bg-warning(?![\w/-])[^"'`]*(?<![\w-])text-white|(?<![\w-])text-white[^"'`]*(?<![\w-])bg-warning(?![\w/-])/;
+    expect(whiteOnWarning.test('h-6 bg-warning hover:bg-warning/90 text-white')).toBe(true);
+    const offenders = sourceFiles(SRC).filter((file) => whiteOnWarning.test(readFileSync(file, 'utf8')));
+    expect(offenders.map((file) => relative(ROOT, file))).toEqual([]);
+  });
+
   describe('text contrast (WCAG AA, 4.5:1)', () => {
     type Rgb = [number, number, number];
     const parse = (value: string): Rgb => {

@@ -651,7 +651,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 <Button
                   size="sm"
                   onClick={() => applyGranularity(pendingGranularity)}
-                  className="h-6 text-2xs px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
+                  className="h-6 text-2xs px-3 rounded-lg bg-warning hover:bg-warning/90 text-warning-foreground font-medium"
                 >
                   Regroup
                 </Button>
@@ -680,7 +680,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     setConfirmRescan(false);
                     onRescan?.();
                   }}
-                  className="h-6 text-2xs px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
+                  className="h-6 text-2xs px-3 rounded-lg bg-warning hover:bg-warning/90 text-warning-foreground font-medium"
                 >
                   Re-scan
                 </Button>
