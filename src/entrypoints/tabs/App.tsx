@@ -72,7 +72,7 @@ import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
-import { createMatcher } from '@/lib/textSearch';
+import { createMatcher, excerptFromMatch, findMatches } from '@/lib/textSearch';
 import { IMPORT_HASH } from '@/lib/dashboardTab';
 import { collectionName } from '@/lib/collectionName';
 import { describeSave, requestSave } from '@/lib/saveReport';
@@ -366,6 +366,11 @@ function skippedLinesLabel(count: number): string {
   return `${count} ${count === 1 ? 'line was' : 'lines were'}`;
 }
 
+/** "1 tab", "1,204 tabs". */
+function countLabel(count: number, noun: string): string {
+  return `${count.toLocaleString()} ${noun}${count === 1 ? '' : 's'}`;
+}
+
 /** "3 tabs", or "1 of 3 tabs" while a search shows only some of them. */
 function tabCountLabel(shown: number, total: number): string {
   const all = Math.max(shown, total);
@@ -469,7 +474,8 @@ function MarqueeText({
       ref={containerRef}
       onMouseEnter={() => { measure(); setIsSelfHovered(true); }}
       onMouseLeave={() => setIsSelfHovered(false)}
-      aria-label={text}
+      title={title}
+      aria-label={title ?? text}
       style={{
         maskImage: maskStyle,
         WebkitMaskImage: maskStyle,
@@ -488,6 +494,79 @@ function MarqueeText({
       ) : (
         inner
       )}
+    </div>
+  );
+}
+
+/** One saved tab inside a card: icon, title link and its remove button. */
+function CardTabRow({
+  tab,
+  compact = false,
+  faviconStyle,
+  highlight,
+  onRemove,
+}: {
+  tab: Tab;
+  compact?: boolean;
+  faviconStyle: 'color' | 'monochrome' | 'hidden';
+  highlight?: string;
+  onRemove: () => void;
+}) {
+  const title = tab.title || tab.url;
+  // During a search, say why a tab is here when its title doesn't.
+  const address = formatDisplayUrl(tab.url);
+  const showAddress = !!highlight?.trim() && !createMatcher(highlight)(title) && findMatches(address, highlight).length > 0;
+  return (
+    <div className={`relative tab-row-hover flex items-center justify-between ${compact ? 'p-1' : 'p-1.5'} rounded-lg hover:bg-primary/10 group/tab transition-all`}>
+      <div className="flex items-center gap-2 min-w-0 flex-1 w-full">
+        {faviconStyle !== 'hidden' ? (
+          <div className="w-4 h-4 rounded flex items-center justify-center shrink-0">
+            {getSafeDomain(tab.url) ? (
+              <img 
+                src={getFaviconUrl(tab.url, 16)} 
+                alt="" 
+                className={`w-4 h-4 opacity-90 group-hover/tab:opacity-100 group-hover/tab:scale-110 transition-transform ${faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''}`} 
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }} 
+              />
+            ) : (
+              <Globe className="w-3.5 h-3.5 text-muted-foreground" />
+            )}
+          </div>
+        ) : (
+          <span className="w-1.5 h-1.5 rounded-full bg-primary/40 group-hover/tab:bg-primary shrink-0" />
+        )}
+        <div className="min-w-0 flex-1">
+          <MarqueeText
+            text={highlight ? excerptFromMatch(title, highlight) : title}
+            title={title}
+            highlight={highlight}
+            delayMs={2000}
+            speedPxPerSec={45}
+            asLink
+            href={tab.url}
+            target="_blank"
+            rel="noreferrer"
+            linkClassName="text-xs text-muted-foreground group-hover/tab:text-foreground font-normal transition-colors"
+          />
+          {showAddress && (
+            <p className="text-xs text-muted-foreground truncate" title={address}>
+              <HighlightedText text={excerptFromMatch(address, highlight!)} query={highlight} />
+            </p>
+          )}
+        </div>
+      </div>
+      <Button 
+        variant="ghost" 
+        size="icon" 
+        className="absolute right-1 top-1/2 -translate-y-1/2 btn-spring h-5 w-5 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:ring-offset-0 transition-all text-muted-foreground bg-card hover:bg-destructive hover:text-destructive-foreground border border-border hover:border-destructive shadow-sm rounded-md z-10 flex items-center justify-center" 
+        onClick={onRemove}
+        title="Remove tab"
+        aria-label={`Remove ${title}`}
+      >
+        <X className="h-3 w-3" />
+      </Button>
     </div>
   );
 }
@@ -685,55 +764,9 @@ function ListCardItem({
         </div>
       </div>
       <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 bg-card/60">
-        {group.tabs.map((tab, i) => {
-          const domain = getSafeDomain(tab.url);
-          return (
-            <div key={i} className="relative tab-row-hover flex items-center justify-between p-1.5 rounded-lg hover:bg-primary/10 group/tab transition-all">
-              <div className="flex items-center gap-2 min-w-0 flex-1 w-full">
-                {faviconStyle !== 'hidden' ? (
-                  <div className="w-4 h-4 rounded flex items-center justify-center shrink-0">
-                    {domain ? (
-                      <img 
-                        src={getFaviconUrl(tab.url, 16)} 
-                        alt="" 
-                        className={`w-4 h-4 opacity-90 group-hover/tab:opacity-100 group-hover/tab:scale-110 transition-transform ${faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''}`} 
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }} 
-                      />
-                    ) : (
-                      <Globe className="w-3.5 h-3.5 text-muted-foreground" />
-                    )}
-                  </div>
-                ) : (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary/40 group-hover/tab:bg-primary shrink-0" />
-                )}
-                <MarqueeText
-                  text={tab.title || tab.url}
-                  highlight={searchHighlight}
-                  delayMs={2000}
-                  speedPxPerSec={45}
-                  asLink
-                  href={tab.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  linkClassName="text-xs text-muted-foreground group-hover/tab:text-foreground font-normal transition-colors"
-                  className="flex-1"
-                />
-              </div>
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className="absolute right-1 top-1/2 -translate-y-1/2 btn-spring h-5 w-5 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:ring-offset-0 transition-all text-muted-foreground bg-card hover:bg-destructive hover:text-destructive-foreground border border-border hover:border-destructive shadow-sm rounded-md z-10 flex items-center justify-center" 
-                onClick={() => handleRemoveTab(group.id, tab)}
-                title="Remove tab"
-                aria-label={`Remove ${tab.title || tab.url}`}
-              >
-                <X className="h-3 w-3" />
-              </Button>
-            </div>
-          );
-        })}
+        {group.tabs.map((tab, i) => (
+          <CardTabRow key={i} tab={tab} faviconStyle={faviconStyle} highlight={searchHighlight} onRemove={() => handleRemoveTab(group.id, tab)} />
+        ))}
       </div>
     </Card>
   );
@@ -879,55 +912,9 @@ function GridCardItem({
 
       {/* Card Body (flex-1 overflow-y-auto custom-scrollbar scroll-fade-bottom space-y-1) */}
       <CardContent className={`flex-1 min-h-0 overflow-y-auto custom-scrollbar scroll-fade-bottom ${isCompact ? 'p-2.5 space-y-0.5' : 'p-3.5 space-y-1'}`}>
-        {group.tabs.map((tab, i) => {
-          const domain = getSafeDomain(tab.url);
-          return (
-            <div key={i} className={`relative tab-row-hover flex items-center justify-between ${isCompact ? 'p-1' : 'p-1.5'} rounded-lg hover:bg-primary/10 group/tab transition-all`}>
-              <div className="flex items-center gap-2 min-w-0 flex-1 w-full">
-                {faviconStyle !== 'hidden' ? (
-                  <div className="w-4 h-4 rounded flex items-center justify-center shrink-0">
-                    {domain ? (
-                      <img 
-                        src={getFaviconUrl(tab.url, 16)} 
-                        alt="" 
-                        className={`w-4 h-4 opacity-90 group-hover/tab:opacity-100 group-hover/tab:scale-110 transition-transform ${faviconStyle === 'monochrome' ? 'favicon-monochrome' : ''}`} 
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }} 
-                      />
-                    ) : (
-                      <Globe className="w-3.5 h-3.5 text-muted-foreground" />
-                    )}
-                  </div>
-                ) : (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary/40 group-hover/tab:bg-primary shrink-0" />
-                )}
-                <MarqueeText
-                  text={tab.title || tab.url}
-                  highlight={searchHighlight}
-                  delayMs={2000}
-                  speedPxPerSec={45}
-                  asLink
-                  href={tab.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  linkClassName="text-xs text-muted-foreground group-hover/tab:text-foreground font-normal transition-colors"
-                  className="flex-1"
-                />
-              </div>
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                className="absolute right-1 top-1/2 -translate-y-1/2 btn-spring h-5 w-5 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:ring-offset-0 transition-all text-muted-foreground bg-card hover:bg-destructive hover:text-destructive-foreground border border-border hover:border-destructive shadow-sm rounded-md z-10 flex items-center justify-center" 
-                onClick={() => handleRemoveTab(group.id, tab)}
-                title="Remove tab"
-                aria-label={`Remove ${tab.title || tab.url}`}
-              >
-                <X className="h-3 w-3" />
-              </Button>
-            </div>
-          );
-        })}
+        {group.tabs.map((tab, i) => (
+          <CardTabRow key={i} tab={tab} compact={isCompact} faviconStyle={faviconStyle} highlight={searchHighlight} onRemove={() => handleRemoveTab(group.id, tab)} />
+        ))}
       </CardContent>
 
       {/* Card Footer */}
@@ -1052,10 +1039,23 @@ function VirtualizedCardGrid({
 
   const rowCount = Math.ceil(filteredGroups.length / cols);
 
+  // During a search most cards hold one or two tabs, so each row is only as tall
+  // as its fullest card needs, and more results fit on screen.
+  const isSearching = search.trim() !== '';
+  const cardHeight = (rowIndex: number) => {
+    if (!isSearching) return currentCardHeight;
+    const row = filteredGroups.slice(rowIndex * cols, (rowIndex + 1) * cols);
+    const fullest = Math.max(0, ...row.map((g) => g.tabs.length));
+    const chrome = isCompact ? 100 : 120; // header, footer and padding
+    return Math.min(currentCardHeight, chrome + Math.max(1, fullest) * 38);
+  };
+
   const virtualizer = useVirtualizer({
     count: rowCount,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => currentRowHeight,
+    estimateSize: (index) => cardHeight(index) + currentCardGap,
+    // A row whose height changes is a new row, so its old measurement is not reused.
+    getItemKey: (index) => `${index}-${cardHeight(index)}`,
     overscan: 2,
     initialRect: { width: 1200, height: 800 },
   });
@@ -1067,7 +1067,6 @@ function VirtualizedCardGrid({
   }
 
   if (filteredGroups.length === 0) {
-    const isSearching = !!(search && search.trim() !== '');
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center min-h-[380px]">
         <div className="w-16 h-16 rounded-2xl bg-muted/60 border border-border flex items-center justify-center mb-4 text-primary shadow-sm animate-float">
@@ -1231,7 +1230,7 @@ function VirtualizedCardGrid({
                       key={group.id}
                       group={group}
                       staggerIndex={staggerIndex}
-                      currentCardHeight={currentCardHeight}
+                      currentCardHeight={cardHeight(virtualRow.index)}
                       isCompact={isCompact}
                       editingGroupId={editingGroupId}
                       editingName={editingName}
@@ -2557,6 +2556,18 @@ function AppContent() {
     return filterAndSortTabGroups(currentTabGroups, selectedColorFilters, deferredSearch, sortOption, meaningScore);
   }, [currentTabGroups, selectedColorFilters, deferredSearch, sortOption, meaningScore]);
 
+  /** How much a search found here, and in the other list (Archive or dashboard). */
+  const searchSummary = useMemo(() => {
+    if (deferredSearch.trim() === '') return null;
+    const tabsIn = (list: TabGroup[]) => list.reduce((n, g) => n + g.tabs.length, 0);
+    const other = activeTab === 'dashboard' ? archivedGroups : allDashboardGroups;
+    return {
+      tabs: tabsIn(filteredAndSortedGroups),
+      collections: filteredAndSortedGroups.length,
+      elsewhere: tabsIn(filterAndSortTabGroups(other, selectedColorFilters, deferredSearch, sortOption, meaningScore)),
+    };
+  }, [activeTab, filteredAndSortedGroups, archivedGroups, allDashboardGroups, selectedColorFilters, deferredSearch, sortOption, meaningScore]);
+
   const isFiltered = deferredSearch.trim() !== '' || selectedColorFilters.size > 0;
   const restoreAllLabel = isFiltered ? `Restore ${filteredAndSortedGroups.length.toLocaleString()} Shown` : 'Restore All';
 
@@ -3541,6 +3552,22 @@ function AppContent() {
           )}
           {showSortBanner && (
             <SortNewTabsBanner tabCount={newTabCount} busy={aiBusy} onSort={handleSortNewTabs} onDismiss={markAllSorted} />
+          )}
+          {searchSummary && (
+            <div role="status" className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-8 pt-4 text-xs text-muted-foreground">
+              <span>
+                <strong className="font-semibold text-foreground">{countLabel(searchSummary.tabs, 'tab')}</strong> in {countLabel(searchSummary.collections, 'collection')}
+              </span>
+              {searchSummary.elsewhere > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(activeTab === 'dashboard' ? 'archive' : 'dashboard')}
+                  className="font-medium text-primary hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {countLabel(searchSummary.elsewhere, 'more tab')} {activeTab === 'dashboard' ? 'in the Archive' : 'on the dashboard'}
+                </button>
+              )}
+            </div>
           )}
           <VirtualizedCardGrid
             activeTab={activeTab}

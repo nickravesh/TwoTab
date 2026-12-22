@@ -136,7 +136,9 @@ An empty dashboard says what Save Window does, and offers **Save Window** and **
 
 ### During a search
 
-While you search, a card shows only the tabs that match, its count reads like "1 of 3 tabs", and the matching text is highlighted in tab titles and collection names. **Inspect, Restore and Copy still act on the whole collection**; the button says so ("Restore all 90").
+A line above the cards counts the matching tabs and collections, and links to the matches in the Archive (or on the dashboard, when you search the Archive). Cards are only as tall as their matches need, so more fit on screen.
+
+While you search, a card shows only the tabs that match, its count reads like "1 of 3 tabs", and the matching words are highlighted in tab titles and collection names. A long title starts near its match, and when only the address matches, the address is shown. **Inspect, Restore and Copy still act on the whole collection**; the button says so ("Restore all 90").
 
 ### Restoring
 

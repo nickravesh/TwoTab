@@ -348,6 +348,28 @@ describe('<App /> dashboard', () => {
       expect(marks).toEqual(['Google']);
     });
 
+    it('counts the matches and points to the ones in the Archive', async () => {
+      const archived: TabGroup = { ...ALPHA, id: 3, name: 'Old Archived Project', tabs: [{ title: 'GitHub in 2019', url: 'https://old.example/1' }] };
+      setupChrome({ archivedGroups: [archived] });
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'github' } });
+
+      const link = await screen.findByRole('button', { name: '1 more tab in the Archive' });
+      expect(link.closest('[role="status"]')!.textContent).toContain('2 tabs in 2 collections');
+      fireEvent.click(link);
+      await groupCard('Old Archived Project');
+      screen.getByRole('button', { name: '2 more tabs on the dashboard' });
+    });
+
+    it('shows the address when only the address matches', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      expect(screen.queryByText('nickravesh')).toBeNull();
+      fireEvent.change(screen.getByPlaceholderText('Search saved tabs...'), { target: { value: 'nickravesh' } });
+      await waitFor(() => expect(screen.getAllByText('nickravesh', { selector: 'mark' })).toHaveLength(2));
+    });
+
     it('shows a no-match state with a Clear Search action', async () => {
       render(<App />);
       await groupCard('Alpha Research Group');

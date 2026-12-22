@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createMatcher, findMatches, foldText } from './textSearch';
+import { createMatcher, excerptFromMatch, findMatches, foldText } from './textSearch';
 
 const matches = (query: string, ...texts: string[]) => createMatcher(query)(...texts);
 const marked = (text: string, query: string) => findMatches(text, query).map(([a, b]) => text.slice(a, b));
@@ -28,6 +28,16 @@ describe('createMatcher', () => {
     expect(matches('a.b', 'axb')).toBe(false);
     expect(matches('   ', 'anything')).toBe(true);
     expect(matches('"', 'anything')).toBe(true);
+  });
+});
+
+describe('excerptFromMatch', () => {
+  it('starts near a match that would be cut off, and leaves other text alone', () => {
+    const long = 'The complete and unabridged guide to planning a trip to Kyoto in spring';
+    expect(excerptFromMatch(long, 'kyoto')).toBe('…trip to Kyoto in spring');
+    expect(excerptFromMatch(long, 'complete')).toBe(long);
+    expect(excerptFromMatch(long, 'osaka')).toBe(long);
+    expect(excerptFromMatch(long, '')).toBe(long);
   });
 });
 

@@ -41,6 +41,17 @@ export function createMatcher(query: string): (...texts: Array<string | undefine
   };
 }
 
+/**
+ * The text from just before its first match, so a match late in a long title is
+ * visible where the end is cut off. Returns the text itself when it starts early.
+ */
+export function excerptFromMatch(text: string, query: string, lead = 28): string {
+  const first = query ? findMatches(text, query)[0] : undefined;
+  if (!first || first[0] <= lead) return text;
+  const cut = text.lastIndexOf(' ', first[0] - 8);
+  return `…${text.slice(cut > 0 ? cut + 1 : first[0])}`;
+}
+
 /** Where the words of `query` appear in `text`, as [start, end) ranges in order, without overlaps. */
 export function findMatches(text: string, query: string): Array<[number, number]> {
   const terms = queryTerms(query);
