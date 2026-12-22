@@ -1,3 +1,4 @@
+import type { SubToolId } from '@/components/tools/ToolsView';
 import { createMatcher } from '@/lib/textSearch';
 
 // =============================================================================
@@ -33,6 +34,8 @@ export interface HelpGuide {
   proTip?: string;
   actionLabel?: string;
   actionTarget?: 'dashboard' | 'archive' | 'closed' | 'tools' | 'settings' | 'help';
+  /** With actionTarget 'tools': the tool to open. */
+  actionTool?: SubToolId;
   keywords: string[];
 }
 
@@ -327,8 +330,9 @@ export const HELP_GUIDES: HelpGuide[] = [
       'To remove a single link, click × on its row.',
     ],
     proTip: 'Every action offers "Undo" for 10 seconds, and batch actions save a snapshot first.',
-    actionLabel: 'Launch Link Health Tool',
+    actionLabel: 'Open Link Health',
     actionTarget: 'tools',
+    actionTool: 'link-health',
     keywords: ['link health', 'dead links', '404', 'broken links', 'redirects', 'wayback machine', 'audit', 'scanner'],
   },
   {
@@ -348,8 +352,9 @@ export const HELP_GUIDES: HelpGuide[] = [
       'In "Similar Collections", merge overlapping collections (you can swap the direction).',
     ],
     proTip: 'Different timestamps of a video and different sections of a page are kept apart. They may appear under "Similar Titles", which "Clean" leaves alone.',
-    actionLabel: 'Launch Duplicate Cleaner',
+    actionLabel: 'Open Duplicates',
     actionTarget: 'tools',
+    actionTool: 'duplicates',
     keywords: ['duplicates', 'duplicate cleaner', 'mirror', 'tracking parameters', 'utm', 'clean urls', 'deduplication', 'merge'],
   },
   {
@@ -369,8 +374,9 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Auto-Organize Library rebuilds all active collections by website (names and colors are replaced; each new collection gets the date of its newest tab).',
     ],
     proTip: 'Moving tabs removes collections that end up empty. Every action saves a snapshot first.',
-    actionLabel: 'Launch Domain Sorter',
+    actionLabel: 'Open Domain Sorter',
     actionTarget: 'tools',
+    actionTool: 'domain-organizer',
     keywords: ['domain sorter', 'organizer', 'cluster', 'group by domain', 'hostnames', 'consolidate', 'auto-organize'],
   },
   {
@@ -391,8 +397,9 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Expand a collection to remove single tabs; click "Undo" in the message to bring one back.',
     ],
     proTip: 'Archiving never deletes anything; you can unarchive at any time from the Archive view.',
-    actionLabel: 'Launch Stale Tabs Purifier',
+    actionLabel: 'Open Stale Tabs',
     actionTarget: 'tools',
+    actionTool: 'stale-tabs',
     keywords: ['stale tabs', 'aging', 'purifier', 'cold storage', 'old', 'dormant', 'bundle', 'archive'],
   },
 

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { type TabGroup } from '@/lib/storage';
 import { LinkHealthTool } from './LinkHealthTool';
 import { DuplicateCleanerTool } from './DuplicateCleanerTool';
@@ -15,13 +14,14 @@ import {
 interface ToolsViewProps {
   tabGroups: TabGroup[];
   onDataMutated?: () => void;
+  /** The tool on screen. The owner keeps it, so a link can open a certain tool and Tools reopens on the last one. */
+  activeTool: SubToolId;
+  onToolChange: (tool: SubToolId) => void;
 }
 
 export type SubToolId = 'link-health' | 'duplicates' | 'domain-organizer' | 'stale-tabs';
 
-export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
-  const [activeSubTool, setActiveSubTool] = useState<SubToolId>('link-health');
-
+export function ToolsView({ tabGroups, onDataMutated, activeTool, onToolChange }: ToolsViewProps) {
   const subTools = [
     {
       id: 'link-health' as const,
@@ -60,7 +60,7 @@ export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
         >
           {subTools.map((tool) => {
             const Icon = tool.icon;
-            const isSelected = activeSubTool === tool.id;
+            const isSelected = activeTool === tool.id;
 
             return (
               <button
@@ -68,7 +68,7 @@ export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
-                onClick={() => setActiveSubTool(tool.id)}
+                onClick={() => onToolChange(tool.id)}
                 className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 ${
                   isSelected
                     ? 'bg-card text-foreground shadow-sm ring-1 ring-border/80'
@@ -91,16 +91,16 @@ export function ToolsView({ tabGroups, onDataMutated }: ToolsViewProps) {
 
       {/* Active Sub-Tool Canvas */}
       <div className="flex-1 min-h-0">
-        {activeSubTool === 'link-health' && (
+        {activeTool === 'link-health' && (
           <LinkHealthTool tabGroups={tabGroups} onDataMutated={onDataMutated} />
         )}
-        {activeSubTool === 'duplicates' && (
+        {activeTool === 'duplicates' && (
           <DuplicateCleanerTool tabGroups={tabGroups} onDataMutated={onDataMutated} />
         )}
-        {activeSubTool === 'domain-organizer' && (
+        {activeTool === 'domain-organizer' && (
           <DomainOrganizerTool tabGroups={tabGroups} onDataMutated={onDataMutated} />
         )}
-        {activeSubTool === 'stale-tabs' && (
+        {activeTool === 'stale-tabs' && (
           <StaleTabsTool tabGroups={tabGroups} onDataMutated={onDataMutated} />
         )}
       </div>

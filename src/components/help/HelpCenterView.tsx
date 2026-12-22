@@ -1,3 +1,4 @@
+import type { SubToolId } from '@/components/tools/ToolsView';
 import React, { useState, useMemo } from 'react';
 import {
   BookOpen,
@@ -41,7 +42,7 @@ import {
 } from './helpData';
 
 interface HelpCenterViewProps {
-  onNavigate?: (tab: 'dashboard' | 'archive' | 'closed' | 'tools' | 'settings' | 'help') => void;
+  onNavigate?: (tab: 'dashboard' | 'archive' | 'closed' | 'tools' | 'settings' | 'help', tool?: SubToolId) => void;
   /** Whether the save shortcuts are turned on in Settings; key hints show only then. */
   keyboardShortcutsEnabled?: boolean;
 }
@@ -398,7 +399,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => onNavigate(guide.actionTarget!)}
+                          onClick={() => onNavigate(guide.actionTarget!, guide.actionTool)}
                           className="text-xs h-7 shrink-0 gap-1 border-border text-foreground hover:bg-muted"
                         >
                           {guide.actionLabel || 'Open'}

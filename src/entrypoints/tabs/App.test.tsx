@@ -1170,6 +1170,18 @@ describe('<App /> dashboard', () => {
       }
     });
 
+    it('a Help link opens the tool it names, and Tools reopens on the last one used', async () => {
+      render(<App />);
+      await groupCard('Alpha Research Group');
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Open Domain Sorter' }));
+      await waitFor(() => expect(screen.getByRole('tab', { name: 'Domain Sorter' }).getAttribute('aria-selected')).toBe('true'));
+
+      fireEvent.click(screen.getByRole('button', { name: /^Dashboard/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'Tools' }));
+      expect((await screen.findByRole('tab', { name: 'Domain Sorter' })).getAttribute('aria-selected')).toBe('true');
+    });
+
     it('groups the AI settings in one On-device AI section', async () => {
       render(<App />);
       await openSettings();

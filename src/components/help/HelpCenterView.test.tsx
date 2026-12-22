@@ -101,6 +101,18 @@ describe('HelpCenterView React Component DOM & Smoke Tests', () => {
     expect(handleNavigate).toHaveBeenCalledWith('dashboard');
   });
 
+  it.each([
+    ['Open Link Health', 'link-health'],
+    ['Open Duplicates', 'duplicates'],
+    ['Open Domain Sorter', 'domain-organizer'],
+    ['Open Stale Tabs', 'stale-tabs'],
+  ])('"%s" opens that tool', (label, tool) => {
+    const handleNavigate = vi.fn();
+    render(<HelpCenterView onNavigate={handleNavigate} />);
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    expect(handleNavigate).toHaveBeenCalledWith('tools', tool);
+  });
+
   it('renders keyboard shortcuts table: fixed Mac/Windows keys, and capture shortcuts as Off by default', () => {
     render(<HelpCenterView />);
 

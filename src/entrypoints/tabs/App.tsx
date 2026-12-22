@@ -75,7 +75,7 @@ import { ToastProvider, useToast } from '@/components/Toaster';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { LARGE_RESTORE, RestoreConfirmDialog } from '@/components/RestoreConfirmDialog';
 import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
-import { ToolsView } from '@/components/tools/ToolsView';
+import { ToolsView, type SubToolId } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
 import { createMatcher, excerptFromMatch, findMatches } from '@/lib/textSearch';
@@ -1354,6 +1354,7 @@ class ErrorBoundary extends React.Component<
 function AppContent() {
   const { themeMode, resolvedTheme, setThemeMode } = useTheme();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'archive' | 'closed' | 'tools' | 'settings' | 'help'>('dashboard');
+  const [activeTool, setActiveTool] = useState<SubToolId>('link-health');
   const [allDashboardGroups, setAllDashboardGroups] = useState<TabGroup[]>([]);
   const [archivedGroups, setArchivedGroups] = useState<TabGroup[]>([]);
   // The unfiltered list for the current view (Dashboard → active, Archive → archive).
@@ -3804,7 +3805,7 @@ function AppContent() {
           {/* Tools View */}
           {activeTab === 'tools' && (
             <div className="flex-1 min-h-0 p-6 overflow-hidden">
-              <ToolsView tabGroups={allDashboardGroups} onDataMutated={loadData} />
+              <ToolsView tabGroups={allDashboardGroups} onDataMutated={loadData} activeTool={activeTool} onToolChange={setActiveTool} />
             </div>
           )}
 
@@ -4982,7 +4983,13 @@ function AppContent() {
 
           {/* Help & Knowledge Hub View */}
           {activeTab === "help" && (
-            <HelpCenterView onNavigate={setActiveTab} keyboardShortcutsEnabled={shortcutsEnabled} />
+            <HelpCenterView
+              onNavigate={(tab, tool) => {
+                if (tool) setActiveTool(tool);
+                setActiveTab(tab);
+              }}
+              keyboardShortcutsEnabled={shortcutsEnabled}
+            />
           )}
         </ScrollArea>
       )}

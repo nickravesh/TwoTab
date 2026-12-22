@@ -7,7 +7,7 @@
 > - Engines: `src/lib/{linkHealth,deduplication,domainOrganizer,staleTabs}.ts`
 > - Background scan handler: `src/entrypoints/background.ts`
 
-The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools:
+The **Tools** view (`ToolsView.tsx`) is a `tablist` with four tools. It reopens on the last one used, and each Help guide opens the tool it describes:
 
 - **Link Health** (the default)
 - **Duplicates**
