@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { emptyReport, type SaveReport } from '@/lib/saveReport';
 import App from './App';
 import {
   DEFAULT_USER_PREFERENCES,
@@ -103,7 +104,8 @@ const AI_GROUPS: TabGroup[] = [
   { id: 12, date: new Date(now - 2000).toISOString(), name: 'Evening Tabs', tabs: [PYTHON_TABS[2], RECIPE_TABS[1], RECIPE_TABS[2]] },
 ];
 
-type SaveResponse = { status: string; count?: number; reason?: string; message?: string } | undefined;
+const savedReport = (count: number): SaveReport => ({ ...emptyReport(), status: 'success', count, collections: 1 });
+type SaveResponse = SaveReport | { status: 'error'; message?: string } | undefined;
 
 let mock: ChromeMock;
 
@@ -138,9 +140,9 @@ function setupChrome(seed: Seed = {}) {
   mock.chrome.windows = { create: vi.fn(() => Promise.resolve({ id: 1, tabs: [{ id: 1 }] })) };
   mock.chrome.tabGroups = { update: vi.fn(() => Promise.resolve()) };
   respondToSaves({
-    saveTabs: { status: 'success', count: 3 },
-    saveAllWindows: { status: 'success', count: 8 },
-    saveActiveTab: { status: 'success', count: 1 },
+    saveTabs: savedReport(3),
+    saveAllWindows: savedReport(8),
+    saveActiveTab: savedReport(1),
   });
   return mock;
 }
@@ -248,7 +250,7 @@ describe('<App /> dashboard', () => {
       expect(screen.queryByRole('button', { name: /Group Intelligently/ })).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Save Current Window' }));
-      await screen.findByText('Saved 3 tabs!');
+      await screen.findByText('Saved 3 tabs');
       expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
     });
 
@@ -653,41 +655,41 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
 
-      await screen.findByText('Saved 3 tabs!');
+      await screen.findByText('Saved 3 tabs');
       expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
     });
 
     it('uses singular wording when one tab was saved', async () => {
-      respondToSaves({ saveTabs: { status: 'success', count: 1 } });
+      respondToSaves({ saveTabs: savedReport(1) });
       render(<App />);
 
       fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
 
-      await screen.findByText('Saved 1 tab!');
+      await screen.findByText('Saved 1 tab');
     });
 
     it('shows the new group the worker stored', async () => {
       const fresh: TabGroup = { id: 9, date: new Date().toISOString(), name: 'Fresh Window', tabs: [{ title: 'Vite', url: 'https://vite.dev' }] };
       mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: SaveResponse) => void) => {
         mock.local.seed({ tabGroups: [fresh, ALPHA, BETA] });
-        cb({ status: 'success', count: 1 });
+        cb(savedReport(1));
       });
       render(<App />);
       await groupCard('Alpha Research Group');
 
       fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
 
-      await screen.findByText('Saved 1 tab!');
+      await screen.findByText('Saved 1 tab');
       await groupCard('Fresh Window');
     });
 
     it('shows the worker reason when there is nothing to save', async () => {
-      respondToSaves({ saveTabs: { status: 'no_tabs', reason: 'All tabs in this window are pinned or system pages' } });
+      respondToSaves({ saveTabs: { ...emptyReport(), pinned: 1, browserPages: 2 } });
       render(<App />);
 
       fireEvent.click(screen.getByRole('button', { name: /Save Window/ }));
 
-      expect((await screen.findByRole('alert')).textContent).toContain('All tabs in this window are pinned or system pages');
+      expect((await screen.findByRole('alert')).textContent).toContain("Nothing was saved: 1 pinned and 2 browser pages can't be saved.");
     });
 
     it('shows chrome.runtime.lastError when the worker cannot be reached', async () => {
@@ -712,7 +714,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByText('Save All Windows'));
 
-      await screen.findByText('Saved 8 tabs across all windows!');
+      await screen.findByText('Saved 8 tabs');
       expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveAllWindows' }, expect.any(Function));
     });
 
@@ -732,7 +734,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByText('Save Active Tab Only'));
 
-      await screen.findByText('Active tab saved!');
+      await screen.findByText('Saved 1 tab');
       expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveActiveTab' }, expect.any(Function));
     });
 
@@ -743,7 +745,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByText('Save Active Tab Only'));
 
-      expect((await screen.findByRole('alert')).textContent).toContain('Failed to save active tab');
+      expect((await screen.findByRole('alert')).textContent).toContain('TwoTab did not answer');
     });
 
     it('shows no shortcut hints while shortcuts are off and offers to turn them on', async () => {

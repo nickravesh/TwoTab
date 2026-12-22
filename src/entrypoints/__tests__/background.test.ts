@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, beforeAll, afterEach, vi } from 'vitest';
 import { installChromeMock, createEvent, type ChromeMock } from '../../../tests/helpers/chromeMock';
+import { emptyReport, type SaveReport } from '@/lib/saveReport';
 import { LINK_HEALTH_SCAN_STATE_KEY, type HealthScanProgress, type LinkHealthResult } from '@/lib/linkHealth';
 
 // background.ts is imported for real. WXT's `defineBackground` global is
@@ -207,6 +208,9 @@ const tab = (id: number, url: string, extra: Partial<FakeTab> = {}): FakeTab => 
 });
 
 const savedGroups = () => env.mock.local.tabGroups;
+/** A save report with only the interesting fields spelled out. */
+const report = (fields: Partial<SaveReport>): SaveReport => ({ ...emptyReport(), ...fields });
+const notice = () => env.mock.session.data.twotab_notice as { text: string; type: string } | undefined;
 
 describe('background service worker', () => {
   beforeAll(async () => {
@@ -420,7 +424,7 @@ describe('background service worker', () => {
       expect(savedGroups()).toHaveLength(1);
       expect(savedGroups()[0].tabs).toEqual([{ title: 'Clicked', url: 'https://clicked.com' }]);
       expect(env.chrome.tabs.remove).toHaveBeenCalledWith([24]);
-      expect(env.badge.text).toBe('1');
+      expect(env.badge.text).toBe('✓');
     });
 
     it('Save Link saves the link with the selected text and closes nothing', async () => {
@@ -535,7 +539,7 @@ describe('background service worker', () => {
     it('saveTabs saves the current window and responds with the count', async () => {
       env.tabs = [tab(81, 'https://one.com', { title: 'Tab 1' }), tab(82, 'https://elsewhere.com', { windowId: 2 })];
 
-      await expect(send({ action: 'saveTabs' })).resolves.toEqual({ status: 'success', count: 1 });
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual(report({ status: 'success', count: 1, collections: 1 }));
 
       expect(savedGroups()[0].tabs).toEqual([{ title: 'Tab 1', url: 'https://one.com' }]);
       expect(env.tabs.map((t) => t.id)).toEqual([82, 1000]); // other window untouched + New Tab page
@@ -544,7 +548,7 @@ describe('background service worker', () => {
     it('saveActiveTab saves only the active tab', async () => {
       env.tabs = [tab(91, 'https://active.com', { title: 'Active', active: true }), tab(92, 'https://bg.com')];
 
-      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual({ status: 'success', count: 1 });
+      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual(report({ status: 'success', count: 1, collections: 1 }));
 
       expect(savedGroups()).toHaveLength(1);
       expect(savedGroups()[0]).toMatchObject({ name: 'Active', tabs: [{ title: 'Active', url: 'https://active.com' }] });
@@ -556,7 +560,7 @@ describe('background service worker', () => {
       env.currentWindowId = 12;
       env.tabs = [tab(93, 'https://only.com', { active: true, windowId: 12 })];
 
-      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual({ status: 'success', count: 1 });
+      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual(report({ status: 'success', count: 1, collections: 1 }));
 
       expect(env.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome://newtab', windowId: 12 });
       expect(env.chrome.tabs.remove).toHaveBeenCalledWith([93]);
@@ -565,10 +569,8 @@ describe('background service worker', () => {
     it('saveActiveTab refuses a protected pinned tab', async () => {
       env.tabs = [tab(94, 'https://pinned.com', { active: true, pinned: true })];
 
-      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual({
-        status: 'no_tabs',
-        reason: 'Active tab is pinned and protected',
-      });
+      await expect(send({ action: 'saveActiveTab' })).resolves.toEqual(report({ status: 'no_tabs', pinned: 1 }));
+      expect(notice()).toMatchObject({ type: 'error', text: 'Nothing was saved: pinned tabs are protected.' });
       expect(env.chrome.tabs.remove).not.toHaveBeenCalled();
       expect(savedGroups()).toEqual([]);
     });
@@ -576,7 +578,7 @@ describe('background service worker', () => {
     it('saveAllWindows saves one group per window', async () => {
       env.tabs = [tab(101, 'https://w1.com', { windowId: 1 }), tab(102, 'https://w2.com', { windowId: 2 })];
 
-      await expect(send({ action: 'saveAllWindows' })).resolves.toEqual({ status: 'success', count: 2 });
+      await expect(send({ action: 'saveAllWindows' })).resolves.toEqual(report({ status: 'success', count: 2, collections: 2 }));
 
       expect(savedGroups().map((g) => g.tabs.map((t) => t.url)).sort()).toEqual([['https://w1.com'], ['https://w2.com']]);
     });
@@ -584,7 +586,7 @@ describe('background service worker', () => {
     it('saveTabs answers no_tabs when every tab is protected', async () => {
       env.tabs = [tab(105, 'https://pinned.com', { pinned: true })];
 
-      await expect(send({ action: 'saveTabs' })).resolves.toEqual(expect.objectContaining({ status: 'no_tabs' }));
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual(report({ status: 'no_tabs', pinned: 1 }));
       expect(savedGroups()).toEqual([]);
     });
 
@@ -595,11 +597,56 @@ describe('background service worker', () => {
       expect(savedGroups()).toEqual([]);
     });
 
+    it('says what it left open and why, except blank pages and its own', async () => {
+      env.tabs = [
+        tab(1, 'https://a.com'),
+        tab(2, 'https://b.com'),
+        tab(3, 'https://mail.com', { pinned: true }),
+        tab(4, 'chrome://version/'),
+        tab(5, 'chrome://extensions/'),
+        tab(6, 'about:blank'),
+        tab(7, 'chrome://newtab/'),
+        tab(8, DASHBOARD_URL),
+      ];
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual(report({ status: 'success', count: 2, collections: 1, pinned: 1, browserPages: 2 }));
+      // Nobody sees the popup's own message when Chrome closes it, so the result waits there too.
+      expect(notice()).toMatchObject({ type: 'success', text: 'Saved 2 tabs. 3 left open (1 pinned, 2 browser pages)' });
+      expect(env.badge.text).toBe('2');
+    });
+
+    it('leaves no badge or notice for the dashboard, which shows the result itself', async () => {
+      env.tabs = [tab(1, 'https://a.com')];
+      await new Promise((resolve) => env.events.message.emit({ action: 'saveTabs' }, { tab: { id: 9 } }, resolve));
+      expect(savedGroups()).toHaveLength(1);
+      expect(notice()).toBeUndefined();
+      expect(env.badge.text).toBe('');
+    });
+
+    it('one window that cannot be saved does not hide the others', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      env.tabs = [tab(101, 'https://w1.com', { windowId: 1 }), tab(102, 'https://w2.com', { windowId: 2 })];
+      const set = env.mock.local.set;
+      let groupWrites = 0;
+      env.chrome.storage.local.set = (items: Record<string, unknown>, cb?: () => void) => {
+        env.mock.local.failWritesWith = 'tabGroups' in items && ++groupWrites === 1 ? 'disk full' : null;
+        return set(items, cb);
+      };
+
+      const res = await send({ action: 'saveAllWindows' });
+      expect(res).toEqual(report({ status: 'success', count: 1, collections: 1, failedWindows: 1 }));
+      expect(notice()?.text).toBe('Saved 1 tab. 1 window could not be saved');
+      expect(env.tabs.some((t) => t.url === 'https://w1.com')).toBe(true); // its tabs stay open
+    });
+
     it('reports a failed close; the group stays saved and a later close is recorded normally', async () => {
       env.tabs = [tab(61, 'https://saved.com', { title: 'Saved' }), tab(62, 'https://pinned.com', { pinned: true })];
+      vi.spyOn(console, 'error').mockImplementation(() => {});
       env.chrome.tabs.remove.mockRejectedValueOnce(new Error('Tab is being dragged'));
 
-      await expect(send({ action: 'saveTabs' })).resolves.toEqual({ status: 'error', message: 'Tab is being dragged' });
+      await expect(send({ action: 'saveTabs' })).resolves.toEqual(
+        report({ status: 'success', count: 1, collections: 1, pinned: 1, stillOpen: true })
+      );
+      expect(notice()?.text).toBe('Saved 1 tab. 1 left open (1 pinned). Some could not be closed and are still open');
       expect(savedGroups()[0].tabs).toEqual([{ title: 'Saved', url: 'https://saved.com' }]);
 
       // The id is no longer treated as "closed by TwoTab".

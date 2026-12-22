@@ -129,9 +129,9 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 
 | `action` | Sent by | Behaviour | Response |
 |---|---|---|---|
-| `saveTabs` | Popup and dashboard "Save Window" | `saveCurrentWindowTabs()` | `{status:'success', count}` / `{status:'no_tabs', reason}` / `{status:'error', message}` |
+| `saveTabs` | Popup and dashboard "Save Window" | `saveCurrentWindowTabs()` | A `SaveReport` (`src/lib/saveReport.ts`): `status` `success` or `no_tabs`, the tabs saved, and how many stayed open and why. Or `{status:'error', message}` |
 | `saveAllWindows` | Popup and dashboard save menu | One group per window | same |
-| `saveActiveTab` | Popup "Save Tab", dashboard "Save Active Tab Only" | Validates the active tab, then `saveSpecificTabs([tab])` | same |
+| `saveActiveTab` | Popup "Save Tab", dashboard "Save Active Tab Only" | `saveSpecificTabs([tab])` | same |
 | `restoreGroup` `{groupId}` | Popup "Restore" | `restoreSavedGroup()` → `restoreTabGroup`. Runs here because Chrome closes the popup when the new window takes focus, which would stop a restore part-way. A second request for the same collection answers `busy` | `{status:'success', result}` / `{status:'busy'}` / `{status:'error', message}` |
 | `startLinkHealthScan` | Link Health tool | Connectivity pre-flight, then a new `HealthScanController` over the unique checkable URLs of **active** groups | `{status:'started', total}` / `{status:'offline', message}` / `{status:'error', message}` |
 | `pauseLinkHealthScan` / `resumeLinkHealthScan` / `stopLinkHealthScan` | Link Health tool | Controls the running controller and persists state | `{status:'paused'\|'resumed'\|'stopped', state}` |
@@ -157,7 +157,7 @@ When it is on, `background.ts` maps each command to the same functions the messa
 | `save-all-windows` | `saveAllWindowsTabs` |
 | `save-active-tab` | `saveActiveTab` |
 
-Feedback appears as a badge on the toolbar icon:
+`describeSave()` turns the report into the message every surface shows. A save from the popup, the menu or a shortcut also leaves it as a notice for the popup (`src/lib/notices.ts`), because Chrome closes the popup when the active tab goes. Feedback also appears as a badge on the toolbar icon:
 
 - ✓ or the number of tabs saved, in green;
 - ! in amber when nothing was saved.
@@ -204,17 +204,18 @@ Dormant placeholders are TwoTab's own pages, so Chrome closes them when the exte
 
 | Function | Trigger | Group name |
 |---|---|---|
-| `saveCurrentWindowTabs()` → `processTabsForWindow()` | `saveTabs`, `save-window`, menu "Save Current Window" | `Window Group` |
+| `saveCurrentWindowTabs()` → `saveWindow()` | `saveTabs`, `save-window`, menu "Save Current Window" | `Window Group` |
 | `saveAllWindowsTabs()` | `saveAllWindows`, `save-all-windows` | `Window Group` (one per window) |
 | `saveActiveTab()` → `saveSpecificTabs([tab])` | `saveActiveTab`, `save-active-tab` | The tab's title, cut to 35 characters + `...` |
 | `saveSpecificTabs(tabs, close)` | Menus "Save Tab", "Save Selected Tabs", "Save Link to TwoTab" (`close=false`) | The title (one tab) or `Selected Tabs (N)` |
 
 Rules shared by all saves:
 
-- **Eligibility** (`extractEligibleTab`):
+- **Eligibility** (`sortOutTabs`), which also counts what stays open and why (blank pages and TwoTab's own pages are not counted):
   - A pinned tab is skipped while `protectPinnedTabs` is on.
   - Internal URLs are skipped: `chrome-extension://`, `chrome://`, `about:`, `edge:`, `data:`.
 - **Closing:** only the tabs that were saved are closed, through `closeSavedTabs()`. A New Tab page is opened first only when nothing would remain in the window.
+- **Partial failures:** once the tabs are written the save has succeeded. If closing a tab then fails, the report says some are still open; if one window can't be saved, the others still are, and the report says how many failed.
 - **Writing:** groups are written with `appendTabGroup()`, which re-keys an id that is already taken.
 
 ### Context menus

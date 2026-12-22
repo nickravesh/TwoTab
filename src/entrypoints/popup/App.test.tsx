@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { emptyReport, type SaveReport } from '@/lib/saveReport';
 import App from './App';
 import { NOTICE_MAX_AGE_MS } from '@/lib/notices';
 import { DEFAULT_USER_PREFERENCES, PREFERENCES_STORAGE_KEY, type TabGroup, type UserPreferences } from '@/lib/storage';
@@ -9,7 +10,8 @@ import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chrom
 // Fixtures & chrome mock
 // =============================================================================
 
-type SaveResponse = { status: 'success'; count: number } | { status: 'no_tabs'; reason?: string } | { status: 'error'; message?: string } | undefined;
+const savedReport = (count: number): SaveReport => ({ ...emptyReport(), status: 'success', count, collections: 1 });
+type SaveResponse = SaveReport | { status: 'error'; message?: string } | undefined;
 
 const RESEARCH: TabGroup = {
   id: 101,
@@ -55,7 +57,7 @@ function setupChrome(options: { tabGroups?: TabGroup[]; prefs?: Partial<UserPref
     create: vi.fn(() => Promise.resolve({ id: 1, tabs: [{ id: 1 }] })),
   };
   mock.chrome.tabGroups = { update: vi.fn(() => Promise.resolve()) };
-  respondToSaves({ saveActiveTab: { status: 'success', count: 1 }, saveTabs: { status: 'success', count: 3 }, saveAllWindows: { status: 'success', count: 8 } });
+  respondToSaves({ saveActiveTab: savedReport(1), saveTabs: savedReport(3), saveAllWindows: savedReport(8) });
   return mock;
 }
 
@@ -120,7 +122,7 @@ describe('<PopupApp />', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
 
-    await screen.findByText('Active tab saved!');
+    await screen.findByText('Saved 1 tab');
     expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveActiveTab' }, expect.any(Function));
     // The popup does not write storage or close tabs itself
     expect(mock.chrome.tabs.remove).not.toHaveBeenCalled();
@@ -128,12 +130,12 @@ describe('<PopupApp />', () => {
   });
 
   it('shows the background reason when the active tab cannot be saved', async () => {
-    respondToSaves({ saveActiveTab: { status: 'no_tabs', reason: 'System pages cannot be saved' } });
+    respondToSaves({ saveActiveTab: { ...emptyReport(), pinned: 1, browserPages: 2 } });
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
 
-    await screen.findByText('System pages cannot be saved');
+    await screen.findByText("Nothing was saved: 1 pinned and 2 browser pages can't be saved.");
   });
 
   it('shows the error message the background reports', async () => {
@@ -143,7 +145,7 @@ describe('<PopupApp />', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
 
-    await screen.findByText('Storage write failed');
+    await screen.findByText('Could not save: Storage write failed');
   });
 
   it('shows the chrome.runtime.lastError message when the worker cannot be reached', async () => {
@@ -160,7 +162,7 @@ describe('<PopupApp />', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Save Tab/i }));
 
-    await screen.findByText('Could not establish connection. Receiving end does not exist.');
+    await screen.findByText('Could not save: Could not establish connection. Receiving end does not exist.');
     expect(consoleError).toHaveBeenCalled();
   });
 
@@ -171,7 +173,7 @@ describe('<PopupApp />', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    await screen.findByText('Failed to save window tabs');
+    await screen.findByText('Could not save: TwoTab did not answer. Try again.');
   });
 
   it('disables every save control while a save is in flight', async () => {
@@ -192,9 +194,9 @@ describe('<PopupApp />', () => {
     expect(dropdown.disabled).toBe(true);
     expect(finish).toBeTypeOf('function');
 
-    await act(async () => finish!({ status: 'success', count: 1 }));
+    await act(async () => finish!(savedReport(1)));
 
-    await screen.findByText('Active tab saved!');
+    await screen.findByText('Saved 1 tab');
     expect(saveTab.disabled).toBe(false);
     expect((screen.getByRole('button', { name: /Save Window/i }) as HTMLButtonElement).disabled).toBe(false);
   });
@@ -212,35 +214,35 @@ describe('<PopupApp />', () => {
     mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: SaveResponse) => void) => {
       // The background worker writes the new group, then answers.
       mock.local.seed({ tabGroups: [saved, RESEARCH, SOCIAL] });
-      cb({ status: 'success', count: 2 });
+      cb(savedReport(2));
     });
     render(<App />);
     await screen.findByText('2 collections');
 
     fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    await screen.findByText('Saved 2 tabs!');
+    await screen.findByText('Saved 2 tabs');
     expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveTabs' }, expect.any(Function));
     await screen.findByText('Fresh Window');
     screen.getByText('3 collections');
   });
 
   it('uses singular wording when one tab was saved', async () => {
-    respondToSaves({ saveTabs: { status: 'success', count: 1 } });
+    respondToSaves({ saveTabs: savedReport(1) });
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    await screen.findByText('Saved 1 tab!');
+    await screen.findByText('Saved 1 tab');
   });
 
   it('shows the reason when the window has no eligible tabs', async () => {
-    respondToSaves({ saveTabs: { status: 'no_tabs', reason: 'All tabs in this window are pinned or system pages' } });
+    respondToSaves({ saveTabs: { ...emptyReport(), pinned: 1, browserPages: 2 } });
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /Save Window/i }));
 
-    await screen.findByText('All tabs in this window are pinned or system pages');
+    await screen.findByText("Nothing was saved: 1 pinned and 2 browser pages can't be saved.");
   });
 
   it('saves all windows from the split-button menu', async () => {
@@ -250,7 +252,7 @@ describe('<PopupApp />', () => {
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByText('Save All Windows'));
 
-    await screen.findByText('Saved 8 tabs across windows!');
+    await screen.findByText('Saved 8 tabs');
     expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'saveAllWindows' }, expect.any(Function));
   });
 

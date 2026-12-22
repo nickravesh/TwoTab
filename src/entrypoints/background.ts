@@ -15,6 +15,7 @@ import {
 import { placeholdersAmong, readOpenPlaceholders, recoverLostPlaceholders, saveOpenPlaceholders } from '@/lib/placeholders';
 import { openDashboard } from '@/lib/dashboardTab';
 import { leaveNotice } from '@/lib/notices';
+import { describeSave, emptyReport, type SaveReport } from '@/lib/saveReport';
 import {
   HealthScanController,
   saveLinkHealthScanState,
@@ -39,6 +40,9 @@ function isInternalUrl(url: string): boolean {
   const lower = url.toLowerCase();
   return INTERNAL_URL_PREFIXES.some((prefix) => lower.startsWith(prefix));
 }
+
+/** Pages with nothing on them. They stay open, and a save doesn't mention them. */
+const BLANK_PAGES = /^(?:about:blank|(?:chrome|edge):\/\/(?:newtab|new-tab-page)\/?)$/i;
 
 function truncateGroupName(title: string | undefined, fallback: string): string {
   if (!title) return fallback;
@@ -78,6 +82,25 @@ export default defineBackground(() => {
         } catch (_) {}
       }, durationMs);
     } catch (_) {}
+  }
+
+  /**
+   * Shows a save's result where there is no page to show it: a badge on the
+   * toolbar icon, and the details in the popup the next time it opens.
+   */
+  async function announceSave(save: () => Promise<SaveReport>): Promise<SaveReport> {
+    try {
+      const report = await save();
+      const { text, type } = describeSave(report);
+      if (report.status === 'success') showActionBadge(report.count === 1 ? '✓' : `${report.count}`, '#10b981');
+      else showActionBadge('!', '#f59e0b');
+      await leaveNotice(text, type);
+      return report;
+    } catch (e: any) {
+      showActionBadge('!', '#f59e0b');
+      await leaveNotice(`Could not save: ${e?.message || 'unknown error'}`, 'error');
+      throw e;
+    }
   }
 
   // ==========================================================================
@@ -255,42 +278,19 @@ export default defineBackground(() => {
   chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
     try {
       if (info.menuItemId === 'twotab_save_active') {
-        if (tab) {
-          const res = await saveSpecificTabs([tab], true);
-          if (res.status === 'success') {
-            showActionBadge('✓', '#10b981');
-          } else {
-            showActionBadge('!', '#f59e0b');
-          }
-        }
+        if (tab) await announceSave(() => saveSpecificTabs([tab], true));
       } else if (info.menuItemId === 'twotab_save_selected') {
         const highlighted = await chrome.tabs.query({ currentWindow: true, highlighted: true });
         const targets = highlighted && highlighted.length > 0 ? highlighted : (tab ? [tab] : []);
-        if (targets.length > 0) {
-          const res = await saveSpecificTabs(targets, true);
-          if (res.status === 'success') {
-            showActionBadge(`${res.count}`, '#10b981');
-          } else {
-            showActionBadge('!', '#f59e0b');
-          }
-        }
+        if (targets.length > 0) await announceSave(() => saveSpecificTabs(targets, true));
       } else if (info.menuItemId === 'twotab_save_link') {
-        if (info.linkUrl) {
-          const title = info.selectionText || info.linkUrl;
-          const res = await saveSpecificTabs([{ url: info.linkUrl, title } as any], false);
-          if (res.status === 'success') {
-            showActionBadge('✓', '#10b981');
-          } else {
-            showActionBadge('!', '#f59e0b');
-          }
+        const { linkUrl } = info;
+        if (linkUrl) {
+          const title = info.selectionText || linkUrl;
+          await announceSave(() => saveSpecificTabs([{ url: linkUrl, title } as chrome.tabs.Tab], false));
         }
       } else if (info.menuItemId === 'twotab_save_window') {
-        const res = await saveCurrentWindowTabs();
-        if (res && res.status === 'success') {
-          showActionBadge(`${res.count}`, '#10b981');
-        } else {
-          showActionBadge('!', '#f59e0b');
-        }
+        await announceSave(saveCurrentWindowTabs);
       } else if (info.menuItemId === 'twotab_open_dashboard') {
         await openDashboard();
       }
@@ -311,20 +311,11 @@ export default defineBackground(() => {
       const prefs = await getUserPreferences();
       if (!prefs.keyboardShortcutsEnabled) return;
 
-      let res: { status: string; count?: number } | undefined;
-      if (command === SAVE_COMMANDS.saveWindow) res = await saveCurrentWindowTabs();
-      else if (command === SAVE_COMMANDS.saveAllWindows) res = await saveAllWindowsTabs();
-      else if (command === SAVE_COMMANDS.saveActiveTab) res = await saveActiveTab();
-      else return;
-
-      if (res.status === 'success') {
-        showActionBadge(res.count === 1 ? '✓' : `${res.count}`, '#10b981');
-      } else {
-        showActionBadge('!', '#f59e0b');
-      }
+      if (command === SAVE_COMMANDS.saveWindow) await announceSave(saveCurrentWindowTabs);
+      else if (command === SAVE_COMMANDS.saveAllWindows) await announceSave(saveAllWindowsTabs);
+      else if (command === SAVE_COMMANDS.saveActiveTab) await announceSave(saveActiveTab);
     } catch (e) {
       console.error('[TwoTab] Error handling keyboard command:', e);
-      showActionBadge('!', '#f59e0b');
     }
   });
 
@@ -396,15 +387,22 @@ export default defineBackground(() => {
     }
   });
 
-  function extractEligibleTab(tab: chrome.tabs.Tab, protectPinned: boolean): { url: string; title: string } | null {
-    if (!tab || !tab.url) return null;
-    if (tab.pinned && protectPinned) return null;
-
-    const realUrl = unwrapDormantUrl(tab.url);
-    if (isInternalUrl(realUrl)) return null;
-
-    const realTitle = unwrapDormantTitle(tab.title, tab.url) || realUrl;
-    return { url: realUrl, title: realTitle };
+  /**
+   * Splits tabs into the ones to save and the ones that stay open, counting the
+   * reasons in `report`. Blank pages and TwoTab's own pages are not counted:
+   * nobody wonders why those stayed.
+   */
+  function sortOutTabs(tabs: chrome.tabs.Tab[], protectPinned: boolean, report: SaveReport) {
+    const eligible: Array<{ tab: chrome.tabs.Tab; saved: { url: string; title: string } }> = [];
+    for (const tab of tabs) {
+      if (!tab?.url) continue;
+      const url = unwrapDormantUrl(tab.url);
+      if (BLANK_PAGES.test(url) || url.startsWith(chrome.runtime.getURL('/'))) continue;
+      if (tab.pinned && protectPinned) report.pinned++;
+      else if (isInternalUrl(url)) report.browserPages++;
+      else eligible.push({ tab, saved: { url, title: unwrapDormantTitle(tab.title, tab.url) || url } });
+    }
+    return eligible;
   }
 
   // ==========================================================================
@@ -446,39 +444,17 @@ export default defineBackground(() => {
   // ==========================================================================
 
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'saveTabs') {
-      (async () => {
-        try {
-          const result = await saveCurrentWindowTabs();
-          sendResponse(result);
-        } catch (error: any) {
-          sendResponse({ status: 'error', message: error.message || error });
-        }
-      })();
-      return true;
-    }
-
-    if (request.action === 'saveAllWindows') {
-      (async () => {
-        try {
-          const result = await saveAllWindowsTabs();
-          sendResponse(result);
-        } catch (error: any) {
-          sendResponse({ status: 'error', message: error.message || error });
-        }
-      })();
-      return true;
-    }
-
-    if (request.action === 'saveActiveTab') {
-      (async () => {
-        try {
-          const result = await saveActiveTab();
-          sendResponse(result);
-        } catch (error: any) {
-          sendResponse({ status: 'error', message: error.message || error });
-        }
-      })();
+    const save = {
+      saveTabs: saveCurrentWindowTabs,
+      saveAllWindows: saveAllWindowsTabs,
+      saveActiveTab,
+    }[request.action as string];
+    if (save) {
+      // The dashboard stays open and shows the result itself. The popup usually
+      // doesn't: Chrome closes it when the active tab goes.
+      (sender?.tab ? save() : announceSave(save))
+        .then(sendResponse)
+        .catch((error: any) => sendResponse({ status: 'error', message: error?.message || String(error) }));
       return true;
     }
 
@@ -697,140 +673,106 @@ export default defineBackground(() => {
   // Tab Saving Logic (Race-Safe with Mutex Queued Writes & Explicit Statuses)
   // ==========================================================================
 
-  async function saveCurrentWindowTabs() {
-    const tabs = await chrome.tabs.query({ currentWindow: true });
-    return await processTabsForWindow(tabs);
+  async function saveCurrentWindowTabs(): Promise<SaveReport> {
+    return saveWindow(await chrome.tabs.query({ currentWindow: true }));
   }
 
-  async function saveActiveTab() {
-    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!activeTab || !activeTab.url) {
-      return { status: 'no_tabs', reason: 'No active tab found' };
-    }
-    const prefs = await getUserPreferences();
-    if (!extractEligibleTab(activeTab, prefs.protectPinnedTabs)) {
-      return {
-        status: 'no_tabs',
-        reason: activeTab.pinned && prefs.protectPinnedTabs ? 'Active tab is pinned and protected' : 'System pages cannot be saved',
-      };
-    }
-    return saveSpecificTabs([activeTab], true);
-  }
-
-  async function saveAllWindowsTabs() {
-    const tabs = await chrome.tabs.query({});
-
-    const tabsByWindow: Record<number, chrome.tabs.Tab[]> = {};
-    tabs.forEach(tab => {
-      if (tab.windowId !== undefined) {
-        if (!tabsByWindow[tab.windowId]) tabsByWindow[tab.windowId] = [];
-        tabsByWindow[tab.windowId].push(tab);
-      }
-    });
-
-    let totalSaved = 0;
-    for (const windowId of Object.keys(tabsByWindow)) {
-      const res = await processTabsForWindow(tabsByWindow[Number(windowId)]);
-      if (res && res.status === 'success') {
-        totalSaved += res.count || 0;
-      }
-    }
-
-    if (totalSaved === 0) {
-      return { status: 'no_tabs', reason: 'No eligible tabs to save across all windows (pinned or system tabs are protected)' };
-    }
-
-    return { status: 'success', count: totalSaved };
+  async function saveActiveTab(): Promise<SaveReport> {
+    return saveSpecificTabs(await chrome.tabs.query({ active: true, currentWindow: true }), true);
   }
 
   /**
-   * Saves the eligible tabs of one window as a "Window Group" and closes
-   * exactly those tabs. Protected pinned tabs and internal pages (chrome://,
-   * the TwoTab dashboard, ...) are neither saved nor closed. A New Tab page is
-   * opened first when nothing would remain in the window.
+   * Saves every window as its own collection. One window failing doesn't stop
+   * the others, and is reported instead of hiding what was saved.
    */
-  async function processTabsForWindow(tabs: chrome.tabs.Tab[]) {
-    const prefs = await getUserPreferences();
-    const savedTabs: chrome.tabs.Tab[] = [];
-    const tabData: { title: string; url: string }[] = [];
+  async function saveAllWindowsTabs(): Promise<SaveReport> {
+    const byWindow = new Map<number, chrome.tabs.Tab[]>();
+    for (const tab of await chrome.tabs.query({})) {
+      if (tab.windowId === undefined) continue;
+      byWindow.set(tab.windowId, [...(byWindow.get(tab.windowId) ?? []), tab]);
+    }
 
-    tabs.forEach((tab) => {
-      const eligible = extractEligibleTab(tab, prefs.protectPinnedTabs);
-      if (eligible) {
-        savedTabs.push(tab);
-        tabData.push(eligible);
+    const total = emptyReport();
+    let failure: unknown;
+    let failedWindows = 0;
+    for (const tabs of byWindow.values()) {
+      try {
+        const report = await saveWindow(tabs);
+        total.count += report.count;
+        total.collections += report.collections;
+        total.pinned += report.pinned;
+        total.browserPages += report.browserPages;
+        if (report.stillOpen) total.stillOpen = true;
+      } catch (e) {
+        console.error('[TwoTab] Could not save a window:', e);
+        failure = e;
+        failedWindows++;
       }
-    });
-
-    if (tabData.length === 0) {
-      return { status: 'no_tabs', reason: 'No eligible tabs in this window (all tabs are pinned or system pages)' };
     }
-
-    await appendTabGroup({
-      id: Date.now() + Math.floor(Math.random() * 1000),
-      date: new Date().toISOString(),
-      name: 'Window Group',
-      tabs: tabData,
-    });
-
-    const idsToClose = savedTabs.map((t) => t.id).filter((id): id is number => id !== undefined);
-    const remaining = tabs.filter((t) => t.id === undefined || !idsToClose.includes(t.id));
-    if (remaining.length === 0) {
-      await chrome.tabs.create({ url: 'chrome://newtab', windowId: tabs[0].windowId });
-    }
-    await closeSavedTabs(idsToClose);
-
-    return { status: 'success', count: tabData.length };
+    if (total.count === 0 && failedWindows > 0) throw failure;
+    if (failedWindows > 0) total.failedWindows = failedWindows;
+    if (total.count > 0) total.status = 'success';
+    return total;
   }
 
   /**
-   * Saves the given tabs as one group. When `closeTabs` is set, closes the
-   * tabs that were saved (never protected pinned tabs or internal pages) and
-   * keeps the window open with a New Tab page if it would otherwise close.
+   * Saves the eligible tabs of one window as a collection and closes exactly
+   * those tabs. Protected pinned tabs and internal pages (chrome://, the TwoTab
+   * dashboard, ...) are neither saved nor closed.
    */
-  async function saveSpecificTabs(tabsToSave: chrome.tabs.Tab[], closeTabs: boolean = true) {
+  async function saveWindow(tabs: chrome.tabs.Tab[]): Promise<SaveReport> {
+    return saveAndClose(tabs, true, () => 'Window Group');
+  }
+
+  /** Saves the given tabs as one collection, and closes them when `closeTabs` is set. */
+  async function saveSpecificTabs(tabs: chrome.tabs.Tab[], closeTabs: boolean): Promise<SaveReport> {
+    return saveAndClose(tabs, closeTabs, (saved) =>
+      saved.length === 1 ? truncateGroupName(saved[0].title, 'Saved Tab') : `Selected Tabs (${saved.length})`
+    );
+  }
+
+  async function saveAndClose(
+    tabs: chrome.tabs.Tab[],
+    closeTabs: boolean,
+    nameFor: (saved: Array<{ title: string }>) => string
+  ): Promise<SaveReport> {
     const prefs = await getUserPreferences();
-    const savedTabs: chrome.tabs.Tab[] = [];
-    const validTabs: { title: string; url: string }[] = [];
+    const report = emptyReport();
+    const eligible = sortOutTabs(tabs, prefs.protectPinnedTabs, report);
+    if (eligible.length === 0) return report;
 
-    tabsToSave.forEach((tab) => {
-      const eligible = extractEligibleTab(tab, prefs.protectPinnedTabs);
-      if (eligible) {
-        savedTabs.push(tab);
-        validTabs.push(eligible);
-      }
-    });
-
-    if (validTabs.length === 0) {
-      return { status: 'no_tabs', reason: 'Tabs are protected or system pages' };
-    }
-
-    const groupName = validTabs.length === 1
-      ? truncateGroupName(validTabs[0].title, 'Saved Tab')
-      : `Selected Tabs (${validTabs.length})`;
-
+    const saved = eligible.map((e) => e.saved);
     await appendTabGroup({
       id: Date.now() + Math.floor(Math.random() * 1000),
       date: new Date().toISOString(),
-      name: groupName,
-      tabs: validTabs,
+      name: nameFor(saved),
+      tabs: saved,
     });
+    report.status = 'success';
+    report.count = saved.length;
+    report.collections = 1;
 
     if (closeTabs) {
-      const tabIds = savedTabs.map((t) => t.id).filter((id): id is number => id !== undefined);
-      if (tabIds.length > 0) {
-        const windowId = savedTabs[0]?.windowId;
-        if (windowId !== undefined) {
-          const windowTabs = await chrome.tabs.query({ windowId });
-          const remaining = windowTabs.filter(t => t.id !== undefined && !tabIds.includes(t.id));
-          if (remaining.length === 0) {
-            await chrome.tabs.create({ url: 'chrome://newtab', windowId });
-          }
-        }
-        await closeSavedTabs(tabIds);
+      // The tabs are saved from here on. A tab that can't be closed (it is being
+      // dragged, say) must not turn into "not saved" and a second save.
+      try {
+        const ids = eligible.map((e) => e.tab.id).filter((id): id is number => id !== undefined);
+        await keepWindowOpen(eligible[0].tab.windowId, ids);
+        await closeSavedTabs(ids);
+      } catch (e) {
+        console.error('[TwoTab] Saved, but could not close every tab:', e);
+        report.stillOpen = true;
       }
     }
+    return report;
+  }
 
-    return { status: 'success', count: validTabs.length };
+  /** Opens a New Tab page first when closing `ids` would close the window. */
+  async function keepWindowOpen(windowId: number | undefined, ids: number[]) {
+    if (windowId === undefined || ids.length === 0) return;
+    const inWindow = await chrome.tabs.query({ windowId });
+    if (inWindow.every((t) => t.id !== undefined && ids.includes(t.id))) {
+      await chrome.tabs.create({ url: 'chrome://newtab', windowId });
+    }
   }
 });

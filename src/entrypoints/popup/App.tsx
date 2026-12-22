@@ -46,6 +46,7 @@ import {
 } from 'lucide-react';
 import { openDashboard } from '@/lib/dashboardTab';
 import { takeNotice, type Notice } from '@/lib/notices';
+import { describeSave, requestSave } from '@/lib/saveReport';
 import { useTheme } from '@/hooks/useTheme';
 import { useCommandShortcuts } from '@/hooks/useCommandShortcuts';
 import { THEME_PALETTES } from '@/lib/theme';
@@ -127,7 +128,7 @@ function PopupContent() {
 
   const showMessage = (text: string, type: 'success' | 'error' = 'success') => {
     setMessage({ type, text });
-    setTimeout(() => setMessage(null), 3000);
+    setTimeout(() => setMessage(null), 5000);
   };
 
   const loadData = async () => {
@@ -169,53 +170,24 @@ function PopupContent() {
    * applies the eligibility rules (protected pinned tabs, internal pages,
    * dormant-tab unwrapping) and closes only the tabs that were saved.
    */
-  const sendSaveMessage = async (
-    action: 'saveActiveTab' | 'saveTabs' | 'saveAllWindows',
-    successText: (count: number) => string,
-    fallbackError: string
-  ) => {
+  const save = async (action: 'saveActiveTab' | 'saveTabs' | 'saveAllWindows') => {
     setIsSaving(true);
+    setNotice(null);
     try {
-      await new Promise<void>((resolve, reject) => {
-        chrome.runtime.sendMessage({ action }, (response) => {
-          if (chrome.runtime.lastError) {
-            reject(chrome.runtime.lastError);
-          } else if (response && response.status === 'success') {
-            showMessage(successText(response.count ?? 0));
-            resolve();
-          } else if (response && response.status === 'no_tabs') {
-            showMessage(response.reason || 'No eligible tabs to save', 'error');
-            resolve();
-          } else {
-            reject(new Error(response?.message || fallbackError));
-          }
-        });
-      });
+      const { text, type } = describeSave(await requestSave(action));
+      showMessage(text, type);
       await loadData();
     } catch (e: any) {
       console.error(`[TwoTab Popup] ${action} failed:`, e);
-      showMessage(e?.message || fallbackError, 'error');
+      showMessage(`Could not save: ${e?.message || 'unknown error'}`, 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleSaveCurrentTab = () =>
-    sendSaveMessage('saveActiveTab', () => 'Active tab saved!', 'Failed to save active tab');
-
-  const handleSaveCurrentWindow = () =>
-    sendSaveMessage(
-      'saveTabs',
-      (count) => `Saved ${count} ${count === 1 ? 'tab' : 'tabs'}!`,
-      'Failed to save window tabs'
-    );
-
-  const handleSaveAllWindows = () =>
-    sendSaveMessage(
-      'saveAllWindows',
-      (count) => `Saved ${count} ${count === 1 ? 'tab' : 'tabs'} across windows!`,
-      'Failed to save all windows'
-    );
+  const handleSaveCurrentTab = () => save('saveActiveTab');
+  const handleSaveCurrentWindow = () => save('saveTabs');
+  const handleSaveAllWindows = () => save('saveAllWindows');
 
   const handleConfirmDelete = async () => {
     if (!deleteConfirm) return;

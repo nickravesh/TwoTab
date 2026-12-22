@@ -70,6 +70,7 @@ import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
+import { describeSave, requestSave } from '@/lib/saveReport';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -2010,83 +2011,22 @@ function AppContent() {
     }
   };
 
-  const handleSaveCurrentWindow = async () => {
+  const save = async (action: 'saveTabs' | 'saveAllWindows' | 'saveActiveTab') => {
     setIsSaving(true);
     try {
-      await new Promise<void>((resolve, reject) => {
-        chrome.runtime.sendMessage({ action: 'saveTabs' }, (response) => {
-          if (chrome.runtime.lastError) {
-            reject(chrome.runtime.lastError);
-          } else if (response && response.status === 'success') {
-            showMessage(`Saved ${response.count} ${response.count === 1 ? 'tab' : 'tabs'}!`);
-            resolve();
-          } else if (response && response.status === 'no_tabs') {
-            showMessage(response.reason || 'No eligible tabs to save in this window', 'error');
-            resolve();
-          } else {
-            reject(new Error(response?.message || 'Failed to save current window tabs'));
-          }
-        });
-      });
+      const { text, type } = describeSave(await requestSave(action));
+      showMessage(text, type);
       loadData();
     } catch (e: any) {
-      showMessage(e.message || 'Error saving tabs', 'error');
+      showMessage(`Could not save: ${e?.message || 'unknown error'}`, 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleSaveAllWindows = async () => {
-    setIsSaving(true);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        chrome.runtime.sendMessage({ action: 'saveAllWindows' }, (response) => {
-          if (chrome.runtime.lastError) {
-            reject(chrome.runtime.lastError);
-          } else if (response && response.status === 'success') {
-            showMessage(`Saved ${response.count} ${response.count === 1 ? 'tab' : 'tabs'} across all windows!`);
-            resolve();
-          } else if (response && response.status === 'no_tabs') {
-            showMessage(response.reason || 'No eligible tabs to save across windows', 'error');
-            resolve();
-          } else {
-            reject(new Error(response?.message || 'Failed to save all windows'));
-          }
-        });
-      });
-      loadData();
-    } catch (e: any) {
-      showMessage(e.message || 'Error saving all windows', 'error');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleSaveActiveTab = async () => {
-    setIsSaving(true);
-    try {
-      await new Promise<void>((resolve, reject) => {
-        chrome.runtime.sendMessage({ action: 'saveActiveTab' }, (response) => {
-          if (chrome.runtime.lastError) {
-            reject(chrome.runtime.lastError);
-          } else if (response && response.status === 'success') {
-            showMessage('Active tab saved!');
-            resolve();
-          } else if (response && response.status === 'no_tabs') {
-            showMessage(response.reason || 'Active tab could not be saved', 'error');
-            resolve();
-          } else {
-            reject(new Error(response?.message || 'Failed to save active tab'));
-          }
-        });
-      });
-      loadData();
-    } catch (e: any) {
-      showMessage(e.message || 'Error saving active tab', 'error');
-    } finally {
-      setIsSaving(false);
-    }
-  };
+  const handleSaveCurrentWindow = () => save('saveTabs');
+  const handleSaveAllWindows = () => save('saveAllWindows');
+  const handleSaveActiveTab = () => save('saveActiveTab');
 
   const handleCopyGroupUrls = async (shownGroup: TabGroup) => {
     const group = findStoredGroup(shownGroup.id) ?? shownGroup;

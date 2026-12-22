@@ -32,7 +32,8 @@ Every save runs in the background service worker, so the same rules always apply
 - **What gets closed.** **Only the tabs that were saved are closed.** If nothing would be left in the window, a New Tab page is opened first.
 - **Dormant tabs** are saved with their real URL and title.
 - **Recently Closed.** Tabs closed by a save do not appear in Recently Closed.
-- **Toolbar badge.** After a save from a shortcut or the menu, the toolbar icon shows ✓ or the number of tabs saved; it shows ! if nothing could be saved.
+- **What it tells you.** The message says how many tabs were saved and how many stayed open, and why: "Saved 10 tabs. 4 left open (2 pinned, 2 browser pages)". Chrome usually closes the popup during a save, so the popup shows the message the next time you open it (within 10 minutes).
+- **Toolbar badge.** After a save from the popup, a shortcut or the menu, the toolbar icon shows ✓ or the number of tabs saved; it shows ! if nothing could be saved, and the popup says why.
 
 ### Context-menu saves
 
