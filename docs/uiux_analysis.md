@@ -6,6 +6,8 @@
 > - **Part 2** lists every finding, most severe first, with steps to reproduce and a fix.
 > - **Part 3** records what works well, what could not be verified, and how the analysis was run.
 > - **Part 4** tracks the fixes: what changed for each finding, and in which commit.
+>
+> **Status on 2026-12-22:** 60 of the 62 findings are fixed, and so are 5 problems found along the way (X1–X5). M8 and part of M9 wait for a product decision. Parts 1 and 2 describe the app **before** the fixes.
 
 TwoTab's main action closes the user's tabs, so the product is really asking for trust: *close every tab, lose nothing*. This analysis weighs every problem by that standard. A missing loss is worse than a misaligned icon, and a misleading message is worse than a plain one.
 
@@ -43,6 +45,8 @@ Counts: 6 🔴, 26 🟠, 30 🟡.
 6. **The words still need a pass.** "Group" for collections, jargon in the AI consent dialog (which the v1.18.1 notes list as fixed), brand names in theme titles, and Help Center links that open the wrong tool.
 
 ### What to do first
+
+All of this is done, except M8 and part of M9 from the 🟡 list; see [Part 4](#part-4--fix-log).
 
 | Order | Work | Fixes | Size |
 |---|---|---|---|
@@ -757,15 +761,24 @@ WCAG AA needs 4.5:1 for small text. The sidebar's "PREFERENCES" label measures 2
   - Re-scan keeps old results.
 - **The save shortcuts are opt-in,** with live key hints, so nothing that closes tabs is bound by surprise.
 
+### Verified after the fixes
+
+On 2026-12-22, in the built extension on new Chromium profiles, with no console errors on the dashboard:
+
+- **Saving and restoring:** Save Window from the popup page saves, closes and reports 3 tabs. Restoring 15 tabs opens the 14 web pages; with **Remove**, only the `chrome://` page stays saved (R1, O1, O2). The 6-hour alarm is set (O6).
+- **Dashboard and Inspector:** Undo with the keyboard, search by words in any order, arrows, Space and Esc, dragging a row down and up (M26), right-to-left titles (M28).
+- **Tools:** Duplicates with Undo, sites under `ac.ir`, the Stale Tabs preview, and moving a reviewed broken link to the Archive.
+- **Intelligent Grouping:** download, review, apply and Undo, and the review at 700 px wide.
+- **Text contrast:** every solid-background text on the Dashboard and in Settings reaches 4.5:1 in all nine themes. Only the TwoTab wordmark is lower, at 3.3:1 in Midnight and 3.6:1 in Obsidian; WCAG exempts logotypes.
+
 ### Not verified, and how to check
 
 | Item | Check in a real Chrome |
 |---|---|
-| R6 placeholders lost on update | Restore 20 tabs with Remove, visit 2, reload TwoTab at `chrome://extensions`, look for the other 18 |
-| O1 popup restore | From the real toolbar popup, restore a collection of 11+ tabs and count the tabs that open |
-| O2 popup save toast | Save Window from the real popup and see whether any confirmation is visible |
+| R6 placeholders lost on update | Restore 20 tabs with Remove, visit 2, reload TwoTab at `chrome://extensions`, look for the other 18. The test browser treats every tab as visible, so placeholders load at once there |
+| O1, O2 from the toolbar | The popup was tested as a page in a tab. From the real toolbar popup, restore a collection of 11+ tabs and count them, then save a window and open the popup again to read the result |
 | O25 sign-in-only 404s | Save a private GitHub issue URL, scan, see where it lands |
-| M11, M26, M28, M30 | As described in each row |
+| M11 right-click menu | Select two tabs, right-click a third, choose **Save Selected Tabs**: only the third is saved |
 
 Some things couldn't be tested here at all: real screen readers (VoiceOver/NVDA), Chrome's own keyboard-shortcut binding, an actual extension update, and real users. A heuristic review by one evaluator finds a share of the problems, not all of them. A short usability test with three or four OneTab users on the first-run and migration path would be the most useful next step.
 
@@ -808,66 +821,71 @@ Fixes started on 2026-12-21, on this branch. Each fix is one commit, and this ta
 <!-- fix-log:start -->
 | # | Finding | Status | What changed | Commit |
 |---|---|---|---|---|
-| R1 | Restore with Remove deletes tabs it could not open | Open | | |
-| R2 | Text import drops lines silently | Open | | |
-| R3 | Inspector: removing the last tab deletes the collection | Open | | |
-| R4 | Shift-click selects hidden tabs | Open | | |
-| R5 | Update Redirects overwrites saved URLs | Open | | |
-| R6 | Placeholder tabs disappear on update | Open | | |
-| O1 | Popup restore opens only part of a collection | Open | | |
-| O2 | Saves report almost nothing | Open | | |
-| O3 | Restore buttons don't say how much | Open | | |
-| O4 | Popup hides the third collection's buttons | Open | | |
-| O5 | First run | Open | | |
-| O6 | The 6-hour snapshot keeps being postponed | Open | | |
-| O7 | Undo is easy to lose | Open | | |
-| O8 | Bulk actions offer no Undo | Open | | |
-| O9 | Grouping Undo restores the whole library | Open | | |
-| O10 | Snapshots are hard to use | Open | | |
-| O11 | JSON import: duplicates and all-or-nothing | Open | | |
-| O12 | Search needs the exact phrase | Open | | |
-| O13 | Search results are hard to scan | Open | | |
-| O14 | Collections can't be told apart | Open | | |
-| O15 | Contrast of Restore and section labels | Open | | |
-| O16 | Small text; Interface Size misses most of it | Open | | |
-| O17 | Controls unusable from the keyboard | Open | | |
-| O18 | Backspace deletes the first Inspector tab | Open | | |
-| O19 | Screen-reader names and structure | Open | | |
-| O20 | Esc while renaming closes the Review | Open | | |
-| O21 | AI runs are easy to lose; Cancel doesn't cancel | Open | | |
-| O22 | AI messages misstate what is happening | Open | | |
-| O23 | Incognito tabs are recorded | Open | | |
-| O24 | Link Health goes online without saying so | Open | | |
-| O25 | Link Health results can't be reviewed one by one | Open | | |
-| O26 | Duplicates ignores timestamps and anchors | Open | | |
-| M1 | RAM estimate | Open | | |
-| M2 | Marketing copy and brand names | Open | | |
-| M3 | Leftover "group" wording | Open | | |
-| M4 | Link Health after a finished scan | Open | | |
-| M5 | Link Health wording | Open | | |
-| M6 | Save Active Tab Only on the dashboard | Open | | |
-| M7 | Shortcut with the setting off does nothing | Open | | |
-| M8 | Chrome tab groups are flattened | Open | | |
-| M9 | Save All Windows leaves New Tabs | Open | | |
-| M10 | Partial failure reported as a failed save | Open | | |
-| M11 | Save Selected Tabs and the right-clicked tab | Open | | |
-| M12 | "Selected Tabs (N)" counts as user-named | Open | | |
-| M13 | Empty state shown while loading or on error | Open | | |
-| M14 | Popup opens a new dashboard every time | Open | | |
-| M15 | Trash icon on the error screen | Open | | |
-| M16 | Placeholder page contrast and theme | Open | | |
-| M17 | Help "Launch" links | Open | | |
-| M18 | Wrong Help content | Open | | |
-| M19 | Auto-Organize resets dates | Open | | |
-| M20 | Stale Tabs description and preview | Open | | |
-| M21 | Domain Sorter merges unrelated sites | Open | | |
-| M22 | Sort banner keeps returning | Open | | |
-| M23 | Review: Dissolve and narrow control | Open | | |
-| M24 | Toasts under dialogs | Open | | |
-| M25 | Recently Closed limit | Open | | |
-| M26 | Inspector drag drops one row low | Open | | |
-| M27 | ⌘ shown on Windows and Linux | Open | | |
-| M28 | Right-to-left titles | Open | | |
-| M29 | Animations ignore reduced motion | Open | | |
-| M30 | Lists without virtualization | Open | | |
+| R1 | Restore with Remove deletes tabs it could not open | Fixed | Remove takes out only the tabs that were opened; the rest stay and the message says so. Nothing to open is now an error | `3ac7afd` |
+| R2 | Text import drops lines silently | Fixed | Local files, browser and extension pages are imported, suspended tabs become the page they stand for, and the result counts and lists every line left out | `dfa16ad` |
+| R3 | Inspector: removing the last tab deletes the collection | Fixed | The Inspector closes, the message says the collection went too, and Undo (or ⌘/Ctrl+Z) brings it back. Focus goes to the search box when the card is gone | `41ce218` |
+| R4 | Shift-click selects hidden tabs | Fixed | A Shift-click range follows the visible rows, and changing the filter drops hidden tabs from the selection | `695cf7e` |
+| R5 | Update Redirects overwrites saved URLs | Fixed | Every old and new address is listed with a checkbox; links that lead to another site or a homepage start unticked. The saved #anchor is kept, consent pages count as Protected, and Undo brings the old addresses back | `5b58dc8` |
+| R6 | Placeholder tabs disappear on update | Fixed | TwoTab keeps a list of its open placeholders. After an update, those that are neither open nor saved go into a new collection. Covered by unit tests; a real update still needs a check in Chrome | `40844a0` |
+| O1 | Popup restore opens only part of a collection | Fixed | The background worker restores, so the popup closing no longer stops it. The button shows "Restoring…" and a double click restores once. Still worth a check from the real toolbar popup | `afb1624` |
+| O2 | Saves report almost nothing | Fixed | "Saved 10 tabs. 4 left open (2 pinned, 2 browser pages)", on the dashboard and in the popup the next time it opens, for popup, menu and shortcut saves | `3743fdf` |
+| O3 | Restore buttons don't say how much | Fixed | Restore All follows the filter ("Restore N Shown"), and one dialog says how much opens, how it loads and whether collections are removed. It also covers single collections over 100 tabs. Removing after a restore can be undone | `04d48c2` |
+| O4 | Popup hides the third collection's buttons | Fixed | The list scrolls between the header and an opaque footer, so no buttons are covered | `ef04ce4` |
+| O5 | First run | Fixed | Empty states say what Save Window does (and that it closes tabs) and offer Import from OneTab, which opens the import box. With everything archived they point to the Archive. Tooltips say what stays open | `2a7d5e0` |
+| O6 | The 6-hour snapshot keeps being postponed | Fixed | The backup alarm is created only when it is missing, so its 6-hour countdown is no longer restarted | `447c523` |
+| O7 | Undo is easy to lose | Fixed | One toast host for the dashboard, Inspector and Tools: Undos stack, merge, pause on hover and focus, survive closing the Inspector or switching tools, and answer to ⌘/Ctrl+Z. Inspector Undo no longer wipes later changes | `229aeaa` |
+| O8 | Bulk actions offer no Undo | Fixed | Undo after deleting or archiving a collection and after every bulk action in the four tools | `c9ab0a2`, `b5110b5` |
+| O9 | Grouping Undo restores the whole library | Fixed | Undo reverses only the collections the grouping or sort changed, so a window saved meanwhile stays. If one of them was edited since, nothing changes and the message says why | `3335d38` |
+| O10 | Snapshots are hard to use | Fixed | Each snapshot shows why it was taken. Trying them out loses none, a restore can be undone, and the dialog says it replaces the library. A failed Undo offers Open Backups | `476b6c7` |
+| O11 | JSON import: duplicates and all-or-nothing | Fixed | Merge skips what is already in the library, damaged entries are skipped instead of rejecting the file, a cut-off file is called incomplete, and every import has counts, a snapshot and Undo | `e18e7cd` |
+| O12 | Search needs the exact phrase | Fixed | Every word must appear, in any order; quotes keep words together. Accents and Persian/Arabic letter forms don't matter, and each word is highlighted. All search boxes and the Help Center use the same rule | `21655a7` |
+| O13 | Search results are hard to scan | Fixed | A line counts matches and links to those in the Archive, cards shrink to their matches, long titles start near the match, and the address shows when only it matches. I kept cards rather than a flat list, so every card action stays available | `0dd4975` |
+| O14 | Collections can't be told apart | Fixed | Unnamed collections, old ones included, are shown by their websites ("GitHub, YouTube & 3 more") or their single tab. Old dates show the year, and the delete dialog shows the tab count and date | `56c2521` |
+| O15 | Contrast of Restore and section labels | Fixed | All text, including status colors and Delete buttons, has at least 4.5:1 in all nine themes. A unit test computes it for each theme | `cba314f` |
+| O16 | Small text; Interface Size misses most of it | Fixed | Tab titles are 12 px and nothing is below 11 px at Standard; every size is a rem step, so UI Scale reaches all text. Checked in screenshots | `2be544d` |
+| O17 | Controls unusable from the keyboard | Fixed | The color filter and color pickers are real menus, header buttons in Domain Sorter and Duplicates take their own keys, hover-only buttons appear on focus, and dialogs keep the keyboard | `6307fc4` |
+| O18 | Backspace deletes the first Inspector tab | Fixed | Nothing is deleted until a tab is selected or focused. Typing goes to the filter box, and arrow keys move real, announced focus between rows | `9926761` |
+| O19 | Screen-reader names and structure | Fixed | Buttons name their collection, collection names are headings, Settings choices say which is selected, Inspector rows are announced (with O18), and AI progress is announced in tenths. Not yet tried with a real screen reader | `e95c5ac` |
+| O20 | Esc while renaming closes the Review | Fixed | Escape cancels only the rename, and closing the Review with edits asks before discarding them | `0f6857d` |
+| O21 | AI runs are easy to lose; Cancel doesn't cancel | Fixed | Analysis is saved every 128 tabs, so a stopped run continues later. Clicks outside do nothing, Cancel also stops the download for search by meaning, and Group Intelligently says what it waits for | `044b73a` |
+| O22 | AI messages misstate what is happening | Fixed | "Downloading" appears only for a real download, a failure says so in plain words with Try Again, and the consent dialog has no jargon | `044b73a` |
+| O23 | Incognito tabs are recorded | Fixed | Incognito tabs are never recorded, and Save All Windows leaves incognito windows alone. A save started inside one still works | `20430f8` |
+| O24 | Link Health goes online without saying so | Fixed | A line by the scan button says it goes online, the first scan explains what it contacts and asks, and the Help Center text matches the privacy docs | `74abca9` |
+| O25 | Link Health results can't be reviewed one by one | Fixed | Rows show title, address, collections and a plain reason, with a Remove button. Broken links are reviewed with checkboxes, 404s are confirmed with GET, and pages that may only need a sign-in start unticked. Every action has Undo | `b5110b5` |
+| O26 | Duplicates ignores timestamps and anchors | Fixed | Timestamps, sections, source= and session_id= now count as differences, so Clean All leaves such tabs alone. The full address is visible in each row | `905ff7a` |
+| M1 | RAM estimate | Fixed | The RAM guess is replaced by "This Week", a plain count of saved tabs | `c83b01b`, `815739e` |
+| M2 | Marketing copy and brand names | Fixed | Sections are Appearance, Saving & Restoring, and Import, Export & Backups. Themes lost their brand names (their ids are unchanged). Help, README and docs follow | `4eb86ed` |
+| M3 | Leftover "group" wording | Fixed | Exports, Clear All and Stale Tabs say "collection". Files exported by earlier versions still import | `4e2d310` |
+| M4 | Link Health after a finished scan | Fixed | "Scan complete: 1 broken, 4 unreachable of 7 links" in a neutral tone; the scan button reads "Check N Remaining" and is hidden when nothing is left or the library is empty | `b5110b5` |
+| M5 | Link Health wording | Fixed | Link Health says Move to Archive and Delete, with archive styling for the move; Duplicates no longer says "mirror" | `b5110b5`, `905ff7a` |
+| M6 | Save Active Tab Only on the dashboard | Fixed | The item is gone from the dashboard, where it always failed; Save Tab in the popup and the shortcut still do it | `6e849cd` |
+| M7 | Shortcut with the setting off does nothing | Fixed | The toolbar icon shows "off", the popup says where to turn shortcuts on, and Chrome's shortcuts page mentions the setting | `59cd31e` |
+| M8 | Chrome tab groups are flattened | Needs a decision | It changes what a save creates: a window with three Chrome groups would become four collections | |
+| M9 | Save All Windows leaves New Tabs | Partly | Pop-up and app windows are left alone. **Your call:** should Save All Windows let the other windows close instead of leaving a New Tab page in each? It would close windows, so I left it | `30c1d8c` |
+| M10 | Partial failure reported as a failed save | Fixed | The save counts as done once the tabs are written; the message says if some could not be closed or a window failed | `3743fdf` |
+| M11 | Save Selected Tabs and the right-clicked tab | Fixed | Right-clicking a tab outside the selection saves that tab; the item is gone from the text-selection menu. Worth a quick check in Chrome | `32ffa0a` |
+| M12 | "Selected Tabs (N)" counts as user-named | Fixed | Selected-tab saves have no stored name any more, and old "Selected Tabs (N)" names count as automatic | `56c2521` |
+| M13 | Empty state shown while loading or on error | Fixed | Loading, error and "everything is archived" each have their own state; an error says nothing is deleted and offers Try Again | `fe5c04c` |
+| M14 | Popup opens a new dashboard every time | Fixed | The popup switches to the open dashboard, as the context menu already did | `afb1624` |
+| M15 | Trash icon on the error screen | Fixed | Alert icon instead of a trash can | `5e66c83` |
+| M16 | Placeholder page contrast and theme | Fixed | The page uses TwoTab's own theme, with readable error text in all nine themes | `5b0c101` |
+| M17 | Help "Launch" links | Fixed | Each guide opens its own tool, and Tools reopens on the last one used | `cae51e3` |
+| M18 | Wrong Help content | Fixed | Remove Model is described where it is, and Stale Tabs and Archive have one name each | `d686bac` |
+| M19 | Auto-Organize resets dates | Fixed | The rule stays (the date of the newest tab), but the dialog, the Help Center and the docs now say so | `53ebee0` |
+| M20 | Stale Tabs description and preview | Fixed | The tooltip speaks of when a collection was saved, and the before/after preview follows the ticked collections | `e483a5b` |
+| M21 | Domain Sorter merges unrelated sites | Fixed | Any country code with a generic second level (ac.ir, co.kr, com.cn) counts as a suffix, so each university or company is its own site | `2a7b298` |
+| M22 | Sort banner keeps returning | Fixed | After one "Not now", the next offer also has "Don't offer again" | `17fc05d` |
+| M23 | Review: Dissolve and narrow control | Fixed | Dissolve looks neutral and says nothing is deleted, the group-size control wraps in narrow windows, and each tab's ✕ is always visible | `4fa2ad9` |
+| M24 | Toasts under dialogs | Fixed | Messages are drawn above dialogs, stay readable for screen readers, and using one no longer closes the dialog | `f2b7612` |
+| M25 | Recently Closed limit | Fixed | Older entries go at once, the message says how many, and Undo brings them back | `0a54c99` |
+| M26 | Inspector drag drops one row low | Fixed | The line is drawn where the tab lands: below the row on the way down, above it on the way up. The last place can be reached too | `77ce2e3` |
+| M27 | ⌘ shown on Windows and Linux | Fixed | Shortcut labels follow the computer: ⌘K on a Mac, Ctrl+K elsewhere | `b11e1df` |
+| M28 | Right-to-left titles | Fixed | Titles and collection names use their own direction everywhere, and the hover scroll follows it | `5faa983` |
+| M29 | Animations ignore reduced motion | Fixed | Pulsing badges and icons stand still when the system asks for reduced motion | `794985e` |
+| M30 | Lists without virtualization | Fixed | Measured with two 3,000-tab collections: List view 7.8 s → about 0.3 s, the Inspector 1.2 → 0.55 s. Long lists draw more rows as you scroll | `6de1d95` |
+| X1 | Local files restored as placeholders never open (found while fixing) | Fixed | Only web pages open as placeholders; local files open directly | `96aa9eb` |
+| X2 | Duplicates froze for about 30 s when two large collections overlap (found while measuring M30) | Fixed | Two 3,000-tab imports open in about 0.1 s instead of 30 s | `ba432a4` |
+| X3 | With unreadable storage, the snapshot list failed with an unhandled error (found while testing) | Fixed | The error is handled; the dashboard's error screen covers the case | `41333f0` |
+| X4 | White text on the warning colour in the AI Review's two confirm buttons, 2.0 to 2.8:1 (found in the last check) | Fixed | They use the warning text colour (6.2:1 or more), a test keeps white off it, and both warnings are in plain words | `9bf82f2`, `3c72b63` |
+| X5 | The Inspector's selection bar wrapped "1 tab selected" onto two lines (found in the last check) | Fixed | The bar can use the dialog's full width | `cf0b4f5` |
 <!-- fix-log:end -->
