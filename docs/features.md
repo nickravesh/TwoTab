@@ -327,7 +327,7 @@ Once the model is on your device, the dashboard notices windows you saved since 
 
 - **Sort new tabs** shows each suggested move, grouped by destination, with where the tab is now. Untick any you want to keep where they are; tabs that fit nowhere stay.
 - **Move** takes a snapshot first, and a toast offers **Undo**.
-- **Not now** hides the offer until you save again. Turn it off in Settings → On-device AI → **Offer to sort new tabs**.
+- **Not now** hides the offer until you save again; the next time it also has **Don't offer again**. You can turn it on or off in Settings → On-device AI → **Offer to sort new tabs**.
 
 The model is never downloaded for this: the offer only appears after you have used another AI feature.
 

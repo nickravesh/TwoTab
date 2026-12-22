@@ -182,6 +182,8 @@ import {
   sortDestinations,
   getSortedThrough,
   markSortedThrough,
+  setSortOfferDeclined,
+  wasSortOfferDeclined,
   type SortProposal,
   type TabMove,
   MeaningIndex,
@@ -1446,6 +1448,7 @@ function AppContent() {
   const aiClusteringAbortRef = useRef<AbortController | null>(null);
   // "Sort new tabs": collections saved after this time are offered for sorting.
   const [sortedThrough, setSortedThrough] = useState<number | null>(null);
+  const [sortOfferDeclined, setSortOfferDeclinedState] = useState(false);
   const [sortProposal, setSortProposal] = useState<SortProposal | null>(null);
   const [sortDialogOpen, setSortDialogOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
@@ -1636,6 +1639,7 @@ function AppContent() {
     getSortedThrough()
       .then(setSortedThrough)
       .catch((err) => console.warn('[TwoTab AI] Could not read the sorting marker:', err));
+    wasSortOfferDeclined().then(setSortOfferDeclinedState, () => {});
     refreshAiModelStatus();
   }, []);
 
@@ -1663,8 +1667,24 @@ function AppContent() {
     }
   };
 
+  const rememberSortAnswer = (declined: boolean) => {
+    setSortOfferDeclinedState(declined);
+    setSortOfferDeclined(declined).catch((err) => console.warn('[TwoTab AI] Could not save the answer to the sort offer:', err));
+  };
+
+  const dismissSortOffer = async () => {
+    await markAllSorted();
+    rememberSortAnswer(true);
+  };
+
+  const turnOffSortOffer = async () => {
+    await handleUpdatePreference('offerToSortNewTabs', false);
+    showMessage('TwoTab will not offer this again. You can turn it back on in Settings → On-device AI.', 'info');
+  };
+
   const handleSortNewTabs = async () => {
     if (aiBusy) return;
+    rememberSortAnswer(false);
     const sources = newCollections;
     const destinations = sortTargets;
     aiRetryRef.current = () => void handleSortNewTabs();
@@ -3631,7 +3651,7 @@ function AppContent() {
             />
           )}
           {showSortBanner && (
-            <SortNewTabsBanner tabCount={newTabCount} busy={aiBusy} onSort={handleSortNewTabs} onDismiss={markAllSorted} />
+            <SortNewTabsBanner tabCount={newTabCount} busy={aiBusy} onSort={handleSortNewTabs} onDismiss={dismissSortOffer} onTurnOff={sortOfferDeclined ? turnOffSortOffer : undefined} />
           )}
           {searchSummary && (
             <div role="status" className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1 px-8 pt-4 text-xs text-muted-foreground">

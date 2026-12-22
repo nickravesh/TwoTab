@@ -21,6 +21,9 @@ import { hasAutomaticName } from './scope';
  */
 export const SORTED_THROUGH_KEY = 'twotab_sorted_through';
 
+/** chrome.storage.local key: true once the user answered the offer with "Not now". */
+export const SORT_OFFER_DECLINED_KEY = 'twotab_sort_offer_declined';
+
 /** A tab joins a collection from this similarity (centred cosine to its centroid). */
 export const SORT_MIN_SCORE = 0.3;
 /** Collections with fewer tabs are too small to say what they are about. */
@@ -205,4 +208,13 @@ export async function getSortedThrough(): Promise<number> {
 /** Marks every collection saved so far as sorted. */
 export async function markSortedThrough(time: number = Date.now()): Promise<void> {
   await chrome.storage.local.set({ [SORTED_THROUGH_KEY]: time });
+}
+
+/** True when the user has said "Not now" since they last sorted: the next offer can then be turned off in place. */
+export async function wasSortOfferDeclined(): Promise<boolean> {
+  return (await chrome.storage.local.get(SORT_OFFER_DECLINED_KEY))[SORT_OFFER_DECLINED_KEY] === true;
+}
+
+export async function setSortOfferDeclined(declined: boolean): Promise<void> {
+  await chrome.storage.local.set({ [SORT_OFFER_DECLINED_KEY]: declined });
 }

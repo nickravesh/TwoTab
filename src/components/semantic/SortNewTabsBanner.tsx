@@ -4,6 +4,7 @@
 // Shown above the collections when windows were saved since the user last
 // sorted and the on-device model is already downloaded. Nothing runs until
 // the user chooses "Sort new tabs"; "Not now" hides it until the next save.
+// From then on the banner also has "Don't offer again".
 // =============================================================================
 
 import React from 'react';
@@ -15,9 +16,11 @@ interface SortNewTabsBannerProps {
   busy?: boolean;
   onSort: () => void;
   onDismiss: () => void;
+  /** Given once the user has said "Not now" before: turns the offer off for good. */
+  onTurnOff?: () => void;
 }
 
-export const SortNewTabsBanner: React.FC<SortNewTabsBannerProps> = ({ tabCount, busy, onSort, onDismiss }) => (
+export const SortNewTabsBanner: React.FC<SortNewTabsBannerProps> = ({ tabCount, busy, onSort, onDismiss, onTurnOff }) => (
   <div
     role="region"
     aria-label="New tabs to sort"
@@ -30,7 +33,12 @@ export const SortNewTabsBanner: React.FC<SortNewTabsBannerProps> = ({ tabCount, 
         <span className="text-muted-foreground">TwoTab can suggest which of your named collections they belong in.</span>
       </p>
     </div>
-    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+    <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 self-end sm:self-auto">
+      {onTurnOff && (
+        <Button variant="ghost" size="sm" onClick={onTurnOff} className="h-8 text-xs text-muted-foreground hover:text-foreground">
+          Don't offer again
+        </Button>
+      )}
       <Button variant="ghost" size="sm" onClick={onDismiss} className="h-8 text-xs gap-1 text-muted-foreground hover:text-foreground">
         <X className="w-3.5 h-3.5" aria-hidden="true" />
         Not now

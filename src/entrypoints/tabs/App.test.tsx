@@ -11,7 +11,7 @@ import {
   type TabGroup,
   type UserPreferences,
 } from '@/lib/storage';
-import { SCAN_CACHE_STORAGE_KEY, SCAN_CACHE_VERSION, LIBRARY_CHANGED_ERROR, SORTED_THROUGH_KEY, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
+import { SCAN_CACHE_STORAGE_KEY, SCAN_CACHE_VERSION, LIBRARY_CHANGED_ERROR, SORT_OFFER_DECLINED_KEY, SORTED_THROUGH_KEY, computeTabsFingerprint, type ClusterGroup } from '@/lib/semantic';
 import { countStoredEmbeddings } from '@/lib/semantic/embeddingStore';
 import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
 import { generateDeterministicEmbedding, topicEmbedding } from '../../../tests/helpers/vectors';
@@ -1821,6 +1821,24 @@ describe('<App /> dashboard', () => {
       await waitFor(() => expect(screen.queryByRole('region', { name: 'New tabs to sort' })).toBeNull());
       expect(mock.local.data[SORTED_THROUGH_KEY]).toBeGreaterThan(now - 1000);
       expect(ai.provider.generateEmbeddings).not.toHaveBeenCalled();
+    });
+
+    it('can be turned off in place once the user has said "Not now" before', async () => {
+      setup();
+      const first = render(<App />);
+      await banner();
+      expect(screen.queryByRole('button', { name: "Don't offer again" })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Not now/ }));
+      await waitFor(() => expect(mock.local.data[SORT_OFFER_DECLINED_KEY]).toBe(true));
+      first.unmount();
+
+      setup({ [SORT_OFFER_DECLINED_KEY]: true });
+      render(<App />);
+      await banner();
+      fireEvent.click(screen.getByRole('button', { name: "Don't offer again" }));
+      await screen.findByText(/You can turn it back on in Settings → On-device AI/);
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'New tabs to sort' })).toBeNull());
+      expect((mock.local.data[PREFERENCES_STORAGE_KEY] as UserPreferences).offerToSortNewTabs).toBe(false);
     });
 
     it('stays quiet without the downloaded model, when turned off, or the first time', async () => {

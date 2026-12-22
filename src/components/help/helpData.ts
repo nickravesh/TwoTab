@@ -261,7 +261,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Save one or more windows.',
       'On the dashboard, click "Sort new tabs".',
       'Review the moves and untick any you do not want.',
-      'Click "Move", or "Not now" to hide the offer until you save again.',
+      'Click "Move", or "Not now" to hide the offer until you save again. After that, the offer also has "Don\'t offer again".',
     ],
     proTip: 'A snapshot is saved before moving, and the confirmation toast offers "Undo". Turn the offer off in Settings → On-device AI → "Offer to sort new tabs".',
     actionLabel: 'Go to Dashboard',

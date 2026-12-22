@@ -31,6 +31,7 @@ This page lists every piece of persisted state TwoTab creates, and every file fo
 | `twotab_link_health_scan_state` | Background scan | `LinkHealthScanState` |
 | `twotab_semantic_scan_cache` | Intelligent Grouping | `CachedSemanticScan` with a 24 h TTL. **Includes embeddings.** Deleted when it expires |
 | `twotab_sorted_through` | Sorting new tabs | Epoch ms. Collections with automatic names saved after it are offered for sorting. Set to "now" when first read |
+| `twotab_sort_offer_declined` | Sorting new tabs | `true` after **Not now**, `false` after sorting. While true, the offer also shows **Don't offer again** |
 | `twotab_open_placeholders` | Background | `Tab[]`: the pages behind the placeholder tabs open now, so an update that closes them can put them back (`src/lib/placeholders.ts`) |
 | `_emergencyBackup` | *Legacy (before the fix).* No longer written | Removed by Clear All Data |
 
