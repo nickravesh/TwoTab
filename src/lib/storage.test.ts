@@ -1566,6 +1566,19 @@ describe('Storage integrity guarantees', () => {
       expect(db().archivedGroups).toEqual([]);
     });
 
+    it('a large restore opens local files directly: a placeholder could never reach them', async () => {
+      const tabs = [
+        { title: 'Web', url: 'https://a.com' },
+        { title: 'PDF', url: 'file:///Users/me/report.pdf' },
+        { title: 'Web 2', url: 'https://b.com' },
+      ];
+      await restoreTabGroup({ id: 9, date: '2026-08-18', tabs }, { ...DEFAULT_USER_PREFERENCES, lazyLoadRestoration: 'always', restoreDestination: 'current_window' });
+      const opened = mockChrome.tabs.create.mock.calls.map(([props]: any[]) => props.url);
+      expect(opened[0]).toContain('dormant.html?url=');
+      expect(opened[1]).toBe('file:///Users/me/report.pdf');
+      expect(opened[2]).toContain('dormant.html?url=');
+    });
+
     describe('tabs that cannot be reopened', () => {
       const removePrefs = { ...DEFAULT_USER_PREFERENCES, restoreBehavior: 'remove' as const };
       const page = { title: 'Page', url: 'https://page.example/' };

@@ -1119,6 +1119,15 @@ export function shouldLazyLoadRestore(count: number, prefs: UserPreferences): bo
   return count > (prefs.lazyLoadThreshold ?? DEFAULT_USER_PREFERENCES.lazyLoadThreshold ?? 10);
 }
 
+/**
+ * The address a lazy restore opens for a tab: a placeholder for web pages, the
+ * page itself for anything else. A placeholder can't navigate to a local file
+ * (Chrome blocks it), so a `file://` tab would never open from one.
+ */
+function lazyUrl(tab: Tab): string {
+  return /^https?:/i.test(tab.url) ? getDormantUrl(tab.url, tab.title) : tab.url;
+}
+
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -1145,7 +1154,7 @@ async function openTabsForRestore(
         if (win.tabs && win.tabs[0]?.id) createdTabIds.push(win.tabs[0].id);
         for (let i = 1; i < tabs.length; i++) {
           const tab = await chrome.tabs.create({
-            url: getDormantUrl(tabs[i].url, tabs[i].title),
+            url: lazyUrl(tabs[i]),
             windowId: win.id,
             active: false,
           });
@@ -1165,7 +1174,7 @@ async function openTabsForRestore(
   }
 
   for (let i = 0; i < tabs.length; i++) {
-    const url = lazy ? getDormantUrl(tabs[i].url, tabs[i].title) : tabs[i].url;
+    const url = lazy ? lazyUrl(tabs[i]) : tabs[i].url;
     const tab = await chrome.tabs.create({ url, active: false });
     if (tab?.id) createdTabIds.push(tab.id);
     await throttle(i);

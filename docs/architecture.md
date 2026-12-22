@@ -300,6 +300,7 @@ Shared rules:
 - **Lazy restore:** used when `lazyLoadRestoration === 'always'`, or when it is not `'never'` and the tab count is above `lazyLoadThreshold` (default 10). The setting is in Settings → Dormant Tab Restoration.
   - **New window:** the first tab is real and the rest are `dormant.html?url=…&title=…`.
   - **Current window:** every tab is a placeholder.
+  - Only web pages get a placeholder. Local files open directly, because Chrome doesn't let the placeholder page navigate to them.
 
 ### 6.5 Dormant page
 
