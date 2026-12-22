@@ -156,7 +156,7 @@ Each row shows the tab's title, its address, what went wrong in plain words, and
 
 `getRootDomain(hostname)` returns the last two labels, with two exceptions:
 
-- the last three labels when the last two form a **multi-part TLD** (49 entries, such as `co.uk` or `com.au`);
+- the last three labels when names are registered under the last two (`isMultiPartSuffix`): a generic second level (`ac`, `co`, `com`, `edu`, `gob`, `gov`, `mil`, `net`, `org`) under any two-letter country code, or an entry of `MULTI_PART_TLDS` (such as `or.jp` or `govt.nz`). So `ut.ac.ir` and `sharif.ac.ir` are two sites;
 - the last three labels for a **hosting platform** where each subdomain is a separate site (`HOSTING_PLATFORM_SUFFIXES`: `github.io`, `gitlab.io`, `vercel.app`, `netlify.app`, `pages.dev`, `web.app`, `firebaseapp.com`, `herokuapp.com`, `blogspot.com`, `wordpress.com`, `substack.com`, `readthedocs.io`, …).
 
 `www.`, `m.` and `mobile.` are stripped first. Branded display names come from `BRANDED_DOMAINS`. Favicons come from Chrome's local `_favicon` endpoint.

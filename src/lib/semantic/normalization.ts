@@ -28,7 +28,7 @@ import {
   MAX_PATH_SEGMENTS,
   MAX_DORMANT_UNWRAP_DEPTH,
 } from './constants';
-import { MULTI_PART_TLDS } from '../siteInfo';
+import { isMultiPartSuffix } from '../siteInfo';
 
 // -----------------------------------------------------------------------------
 // 1. Tracking Parameter Evaluator & Safeguard
@@ -320,7 +320,7 @@ export function extractCleanDomain(url: string): CleanDomainInfo {
 
     if (parts.length >= 3) {
       const lastTwo = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
-      if (MULTI_PART_TLDS.has(lastTwo)) {
+      if (isMultiPartSuffix(lastTwo)) {
         rootDomain = `${parts[parts.length - 3]}.${lastTwo}`;
       } else {
         rootDomain = `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;

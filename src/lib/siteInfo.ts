@@ -62,7 +62,37 @@ export const MULTI_PART_TLDS = new Set([
   'org.tw',
   'edu.tw',
   'gov.tw',
+  // Labels too short or too specific for the general rule below
+  'ed.jp', 'gr.jp', 'lg.jp', 'ad.jp',
+  'or.kr', 'go.kr', 'ne.kr', 're.kr', 'pe.kr',
+  'or.id', 'go.id', 'web.id', 'my.id', 'sch.id',
+  'or.th', 'go.th', 'in.th',
+  'or.at', 'gv.at',
+  'or.ke', 'go.ke', 'ne.ke',
+  'or.tz', 'go.tz',
+  'sch.ir', 'id.ir',
+  'gen.tr', 'web.tr', 'bel.tr', 'k12.tr',
+  'k12.il', 'muni.il',
+  'gouv.fr',
+  'nhs.uk', 'police.uk', 'sch.uk',
+  'id.au', 'asn.au',
+  'nic.in', 'res.in',
+  'school.nz', 'geek.nz',
 ]);
+
+/** Second-level labels that countries give out names under: "ac.ir", "com.cn", "co.kr". */
+const GENERIC_SECOND_LEVEL = new Set(['ac', 'co', 'com', 'edu', 'gob', 'gov', 'mil', 'net', 'org']);
+
+/**
+ * True when names are registered UNDER these two labels, so "ut.ac.ir" and
+ * "sharif.ac.ir" are different sites. Beyond the list above, any country code
+ * with a generic second level counts.
+ */
+export function isMultiPartSuffix(lastTwoLabels: string): boolean {
+  if (MULTI_PART_TLDS.has(lastTwoLabels)) return true;
+  const [second, country] = lastTwoLabels.split('.');
+  return country?.length === 2 && GENERIC_SECOND_LEVEL.has(second);
+}
 
 /**
  * Hosting platforms where every subdomain is an independent site owned by a
@@ -110,7 +140,7 @@ export function getRootDomain(hostname: string): string {
 
   const lastTwo = parts.slice(-2).join('.');
   if (HOSTING_PLATFORM_SUFFIXES.has(lastTwo)) return parts.slice(-3).join('.');
-  if (MULTI_PART_TLDS.has(lastTwo)) return parts.slice(-3).join('.');
+  if (isMultiPartSuffix(lastTwo)) return parts.slice(-3).join('.');
   return lastTwo;
 }
 

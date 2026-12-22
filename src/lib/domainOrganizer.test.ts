@@ -441,6 +441,25 @@ describe('Domain Sorter & Host Clustering Engine Unit & Invariant Tests', () => 
 // Audit remediation regressions
 // =============================================================================
 describe('Domain Sorter audit remediation', () => {
+  it('keeps sites apart that share a national suffix', () => {
+    for (const [host, root] of [
+      ['ce.sharif.ac.ir', 'sharif.ac.ir'],
+      ['www.ut.ac.ir', 'ut.ac.ir'],
+      ['map.naver.co.kr', 'naver.co.kr'],
+      ['news.qq.com.cn', 'qq.com.cn'],
+      ['www.korea.go.kr', 'korea.go.kr'],
+      ['economie.gouv.fr', 'economie.gouv.fr'],
+      ['www.gob.mx', 'www.gob.mx'],
+    ]) {
+      expect(getRootDomain(host), host).toBe(root);
+    }
+    // Ordinary sites are unaffected.
+    expect(getRootDomain('docs.python.org')).toBe('python.org');
+    expect(getRootDomain('fa.wikipedia.org')).toBe('wikipedia.org');
+    expect(getRootDomain('news.varzesh3.ir')).toBe('varzesh3.ir');
+    expect(getRootDomain('ac.ir')).toBe('ac.ir');
+  });
+
   it('treats hosting-platform subdomains as separate sites', () => {
     expect(getRootDomain('alice.github.io')).toBe('alice.github.io');
     expect(getRootDomain('docs.my-app.vercel.app')).toBe('my-app.vercel.app');
