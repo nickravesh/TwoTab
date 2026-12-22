@@ -179,7 +179,7 @@ export default defineBackground(() => {
   /** Writes the list of open placeholders (see lib/placeholders.ts). */
   async function syncOpenPlaceholders() {
     try {
-      const open = placeholdersAmong(await chrome.tabs.query({}));
+      const open = placeholdersAmong((await chrome.tabs.query({})).filter((t) => !t.incognito));
       if (open.length === 0 && !placeholdersOpen && (await readOpenPlaceholders()).length === 0) return;
       placeholdersOpen = open.length > 0;
       await saveOpenPlaceholders(open);
@@ -337,6 +337,8 @@ export default defineBackground(() => {
 
   // ==========================================================================
   // Persistent Tab Metadata Cache (chrome.storage.session)
+  // Incognito tabs are never cached, so closing one leaves no trace in
+  // Recently Closed even when the user allows TwoTab in incognito windows.
   // ==========================================================================
 
   const initializeTabCache = async () => {
@@ -344,7 +346,7 @@ export default defineBackground(() => {
       const tabs = await chrome.tabs.query({});
       const cacheUpdate: Record<string, { title: string; url: string }> = {};
       tabs.forEach(tab => {
-        if (tab.id !== undefined && tab.url && tab.title) {
+        if (tab.id !== undefined && tab.url && tab.title && !tab.incognito) {
           const realUrl = unwrapDormantUrl(tab.url);
           const realTitle = unwrapDormantTitle(tab.title, tab.url) || tab.title;
           cacheUpdate[`tab_${tab.id}`] = { title: realTitle, url: realUrl };
@@ -361,7 +363,7 @@ export default defineBackground(() => {
   // Track tab updates and persist metadata to storage.session (filtered to actual title/url changes only)
   chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     if (changeInfo.url && (placeholdersOpen || unwrapDormantUrl(changeInfo.url) !== changeInfo.url)) schedulePlaceholderSync();
-    if ((changeInfo.title || changeInfo.url) && tab.url && tab.title) {
+    if ((changeInfo.title || changeInfo.url) && tab.url && tab.title && !tab.incognito) {
       try {
         const realUrl = unwrapDormantUrl(tab.url);
         const realTitle = unwrapDormantTitle(tab.title, tab.url) || tab.title;
@@ -376,7 +378,7 @@ export default defineBackground(() => {
 
   // Track tab creation
   chrome.tabs.onCreated.addListener(async (tab) => {
-    if (tab.id !== undefined && tab.url && tab.title) {
+    if (tab.id !== undefined && tab.url && tab.title && !tab.incognito) {
       try {
         const realUrl = unwrapDormantUrl(tab.url);
         const realTitle = unwrapDormantTitle(tab.title, tab.url) || tab.title;
@@ -691,7 +693,8 @@ export default defineBackground(() => {
     const byWindow = new Map<number, chrome.tabs.Tab[]>();
     // Only browser windows: a site's pop-up or an installed app is not a set of tabs.
     for (const tab of await chrome.tabs.query({ windowType: 'normal' })) {
-      if (tab.windowId === undefined) continue;
+      // An incognito window is saved only when the user saves that window itself.
+      if (tab.windowId === undefined || tab.incognito) continue;
       byWindow.set(tab.windowId, [...(byWindow.get(tab.windowId) ?? []), tab]);
     }
 

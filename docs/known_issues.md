@@ -44,7 +44,7 @@ Items 1, 2 and 4–7 and the Re-scan All question are fixed; see [Remaining issu
 - **The semantic scan cache** stores embeddings in `chrome.storage.local` for 24 h. Expired entries are deleted, and Clear All removes them.
 - **The stored AI analysis** keeps each tab's embedding in IndexedDB with no expiry, so tabs are analysed only once. Clear All Data and Remove Model empty it.
 - **Sorting new tabs** is only offered once the model is on the device, and only into collections you named.
-- **Recently Closed** records every tab you close in the browser, except internal pages and tabs TwoTab closes after saving them.
+- **Recently Closed** records every tab you close in the browser, except internal pages, incognito tabs, and tabs TwoTab closes after saving them.
 - **Inspector restores** always keep the collection. Card restores follow the "After Restore" preference.
 
 ---

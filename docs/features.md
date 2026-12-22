@@ -19,7 +19,7 @@ Related deep dives:
 |---|---|
 | Popup → **Save Tab** | Saves and closes the active tab |
 | Popup → **Save Window** (split button) | Saves the window's eligible tabs into a `Window Group` and closes them |
-| Popup → ▾ → **Save All Windows** | One `Window Group` per browser window. Pop-up windows and installed apps are left alone |
+| Popup → ▾ → **Save All Windows** | One `Window Group` per browser window. Pop-up windows, installed apps and incognito windows are left alone |
 | Dashboard header → **Save Window** split button | **Save Window**, **Save All Windows** |
 | Keyboard (anywhere in Chrome) | Save window · save all windows · save active tab, with keys you choose. **Off by default, and no keys are reserved**; see below |
 | Right-click → **TwoTab** | Save Tab · Save Selected Tabs · Save Link to TwoTab · Save Current Window · Open Dashboard |
@@ -219,7 +219,7 @@ The Archive is a second list of collections, shown with the same cards as the da
 
 ## 8. Recently Closed
 
-This list records tabs you close in Chrome. It does not record internal pages, or tabs that TwoTab closes after saving them.
+This list records tabs you close in Chrome. It does not record internal pages, incognito tabs, or tabs that TwoTab closes after saving them.
 
 - **Reopen Tab:** opens the tab and removes it from the list.
 - **Delete:** removes one entry.

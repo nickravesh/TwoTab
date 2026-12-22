@@ -501,6 +501,17 @@ describe('background service worker', () => {
       expect(env.mock.session.data.tab_55).toEqual({ title: 'New Tab', url: 'https://github.com' });
     });
 
+    it('keeps no trace of incognito tabs', async () => {
+      const secret = tab(90, 'https://secret.com', { incognito: true, windowId: 5 });
+      env = await boot({ tabs: [secret] });
+      await Promise.all(env.events.tabCreated.emit(secret));
+      await Promise.all(env.events.tabUpdated.emit(90, { url: secret.url }, secret));
+      expect(env.mock.session.data.tab_90).toBeUndefined();
+
+      await Promise.all(env.events.tabRemoved.emit(90));
+      expect(env.mock.local.data.recentlyClosed).toEqual([]);
+    });
+
     it('updates the session cache on a title or URL change', async () => {
       await Promise.all(
         env.events.tabUpdated.emit(55, { title: 'Updated Title' }, { id: 55, title: 'Updated Title', url: 'https://github.com' })
@@ -591,6 +602,16 @@ describe('background service worker', () => {
       await expect(send({ action: 'saveAllWindows' })).resolves.toEqual(report({ status: 'success', count: 2, collections: 2 }));
 
       expect(savedGroups().map((g) => g.tabs.map((t) => t.url)).sort()).toEqual([['https://w1.com'], ['https://w2.com']]);
+    });
+
+    it('saveAllWindows leaves incognito windows alone, but they can be saved on their own', async () => {
+      const secret = tab(102, 'https://secret.com', { windowId: 2, incognito: true });
+      env.tabs = [tab(101, 'https://w1.com'), secret];
+      await expect(send({ action: 'saveAllWindows' })).resolves.toMatchObject({ count: 1 });
+      expect(env.tabs).toContainEqual(secret);
+
+      env.currentWindowId = 2;
+      await expect(send({ action: 'saveTabs' })).resolves.toMatchObject({ count: 1 });
     });
 
     it('saveAllWindows leaves pop-up and app windows alone', async () => {

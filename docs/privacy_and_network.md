@@ -43,9 +43,10 @@ The full list of storage keys is in [data_schema.md](data_schema.md).
   - It is deleted when read after expiry, after Apply, by Clear All Data, and when you remove the model.
 - **Stored AI analysis** (IndexedDB `twotab-embeddings`): each analysed tab's normalised title and URL text, with its 384-dimensional embedding, so tabs are analysed only once. Embeddings of tabs you no longer have are pruned after each Intelligent Grouping run. It is emptied by Clear All Data and by Remove Model, and deleted on uninstall.
 - **Link Health cache**: the status of each checked URL, for 7 days (6 h for transient failures).
-- **Recently Closed**: tabs you close in the browser, except internal pages and tabs TwoTab closes after saving them. It holds up to your configured limit.
+- **Recently Closed**: tabs you close in the browser, except internal pages, tabs TwoTab closes after saving them, and incognito tabs. It holds up to your configured limit.
 - **Open placeholders** (`twotab_open_placeholders`): the title and URL of each placeholder tab open now, so they can be recovered after an update.
-- **`chrome.storage.session` tab cache**: the title and URL of each open tab, while the browser is running.
+- **`chrome.storage.session` tab cache**: the title and URL of each open tab, while the browser is running. Incognito tabs are left out.
+- **Incognito windows** are only reachable if you turn on "Allow in Incognito" for TwoTab in Chrome. Even then, their tabs are never recorded, and Save All Windows leaves them alone. A save you start inside an incognito window does save its tabs.
 - **Rolling snapshots**: up to 10 copies of your library.
 - **"Clear All Data"** removes:
   - active groups, archived groups and Recently Closed;
