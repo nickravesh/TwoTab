@@ -34,6 +34,7 @@ import {
 import { normaliseImportedUrl } from '@/lib/importParsers';
 import { TAB_GROUP_COLORS } from '@/lib/colors';
 import { collectionName } from '@/lib/collectionName';
+import { shortcutLabel } from '@/lib/platform';
 import { useToast } from '@/components/Toaster';
 import { ColorTagMenuItems } from '@/components/ColorTagMenuItems';
 import {
@@ -827,7 +828,7 @@ export function TabGroupInspectorModal({
                 ref={searchInputRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter tabs in this collection... (⌘F)"
+                placeholder={`Filter tabs in this collection... (${shortcutLabel('F')})`}
                 aria-label="Filter tabs in this collection"
                 className="h-8 pl-8 pr-7 text-xs bg-background/80 border-input text-foreground focus-visible:ring-1 focus-visible:ring-primary rounded-lg w-full"
               />

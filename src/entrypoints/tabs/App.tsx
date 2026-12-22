@@ -81,6 +81,7 @@ import { getAppVersion } from '@/lib/version';
 import { createMatcher, excerptFromMatch, findMatches } from '@/lib/textSearch';
 import { BACKUPS_HASH, IMPORT_HASH } from '@/lib/dashboardTab';
 import { collectionName } from '@/lib/collectionName';
+import { shortcutLabel } from '@/lib/platform';
 import { describeSave, requestSave } from '@/lib/saveReport';
 import {
   AlertDialog,
@@ -2986,7 +2987,7 @@ function AppContent() {
                   data-testid="sidebar-header-collapse"
                   onClick={handleToggleSidebar}
                   className="btn-spring p-1 rounded-xl hover:bg-muted/60 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 group"
-                  title="Expand sidebar (⌘B)"
+                  title={`Expand sidebar (${shortcutLabel('B')})`}
                   aria-label="Expand sidebar"
                 >
                   <img 
@@ -3014,7 +3015,7 @@ function AppContent() {
                   data-testid="sidebar-header-collapse"
                   onClick={handleToggleSidebar}
                   className="btn-spring h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted/60 rounded-md transition-colors shrink-0"
-                  title="Collapse sidebar (⌘B)"
+                  title={`Collapse sidebar (${shortcutLabel('B')})`}
                   aria-label="Collapse sidebar"
                 >
                   <PanelLeftClose className="w-4 h-4" />
@@ -3208,7 +3209,7 @@ function AppContent() {
                     data-testid="toolbar-sidebar-toggle"
                     onClick={handleToggleSidebar}
                     className="btn-spring h-8 w-8 rounded-lg border border-primary/30 bg-primary/10 dark:bg-primary/15 hover:bg-primary/20 text-primary shadow-[inset_0_1px_0_0_rgba(255,255,255,0.7),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.2)] shrink-0 transition-colors animate-in fade-in zoom-in-95 duration-150"
-                    title="Expand sidebar (⌘B)"
+                    title={`Expand sidebar (${shortcutLabel('B')})`}
                     aria-label="Expand sidebar menu"
                   >
                     <PanelLeft className="w-4 h-4 text-primary" />
@@ -3278,7 +3279,7 @@ function AppContent() {
                     </Button>
                   ) : (
                     <kbd className="text-2xs text-muted-foreground bg-muted/60 dark:bg-muted/40 border border-border/40 px-1 py-0.2 rounded font-mono pointer-events-none hidden md:inline-block mr-1">
-                      ⌘K
+                      {shortcutLabel('K')}
                     </kbd>
                   )}
                 </div>

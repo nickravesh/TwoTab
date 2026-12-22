@@ -201,7 +201,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Export: copy the collection as Markdown or as a "URL | Title" text list.',
       'Undo: deletes and extracts can be undone for 10 seconds (⌘Z / Ctrl+Z), even after closing the Inspector.',
     ],
-    proTip: 'Keyboard: ⌘F filters, ↑/↓ move, Space selects, Enter opens, Delete removes, Esc closes.',
+    proTip: 'Keyboard: ⌘F (Ctrl+F on Windows and Linux) filters, ↑/↓ move, Space selects, Enter opens, Delete removes, Esc closes.',
     actionLabel: 'Open Dashboard',
     actionTarget: 'dashboard',
     keywords: ['inspector', 'tab group inspector', 'modal', 'reorder', 'drag', 'batch', 'extract', 'domain chips', 'add link', 'undo', 'export'],

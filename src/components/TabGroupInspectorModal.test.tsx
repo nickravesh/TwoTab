@@ -560,6 +560,18 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       screen.getByText('React Documentation moved to position 2 of 3');
     });
 
+    it('shows shortcuts the way this computer writes them', () => {
+      const platform = vi.spyOn(window.navigator, 'platform', 'get');
+      platform.mockReturnValue('Win32');
+      const { unmount } = renderInspector();
+      expect(screen.getByLabelText('Filter tabs in this collection').getAttribute('placeholder')).toContain('(Ctrl+F)');
+      unmount();
+      platform.mockReturnValue('MacIntel');
+      renderInspector();
+      expect(screen.getByLabelText('Filter tabs in this collection').getAttribute('placeholder')).toContain('(⌘F)');
+      platform.mockRestore();
+    });
+
     it('Backspace or Delete right after opening removes nothing', () => {
       renderInspector();
       const writes = chromeMock.local.writeCount;
