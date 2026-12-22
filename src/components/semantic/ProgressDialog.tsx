@@ -36,6 +36,8 @@ interface ProgressDialogProps {
   downloadProgress?: ModelDownloadProgress | null;
   error?: string | null;
   onCancel?: () => void;
+  /** Runs the same step again after a failure. */
+  onRetry?: () => void;
 }
 
 /** "About 4 minutes left", from the pace so far; null until there is enough to go on. */
@@ -55,6 +57,7 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
   downloadProgress,
   error,
   onCancel,
+  onRetry,
 }) => {
   // When the current stage started, for the time-left estimate.
   const stageStart = useRef<{ stage: PipelineStage; at: number }>({ stage, at: Date.now() });
@@ -74,17 +77,17 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
   const getStageIcon = () => {
     switch (stage) {
       case 'downloading':
-        return <Download className="w-5 h-5 text-primary animate-pulse" />;
+        return <Download className="w-5 h-5 text-primary motion-safe:animate-pulse" />;
       case 'loading':
-        return <Cpu className="w-5 h-5 text-primary animate-pulse" />;
+        return <Cpu className="w-5 h-5 text-primary motion-safe:animate-pulse" />;
       case 'embedding':
-        return <Sparkles className="w-5 h-5 text-primary animate-pulse" />;
+        return <Sparkles className="w-5 h-5 text-primary motion-safe:animate-pulse" />;
       case 'clustering':
-        return <Layers className="w-5 h-5 text-primary animate-pulse" />;
+        return <Layers className="w-5 h-5 text-primary motion-safe:animate-pulse" />;
       case 'error':
         return <AlertCircle className="w-5 h-5 text-destructive" />;
       default:
-        return <Loader2 className="w-5 h-5 text-primary animate-spin" />;
+        return <Loader2 className="w-5 h-5 text-primary animate-spin motion-reduce:animate-none" />;
     }
   };
 
@@ -99,7 +102,7 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
       case 'clustering':
         return 'Finding Related Tabs...';
       case 'error':
-        return 'Analysis Failed';
+        return 'That did not work';
       default:
         return 'Processing Tabs...';
     }
@@ -117,13 +120,7 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
             const mbTotal = (downloadProgress.total / (1024 * 1024)).toFixed(1);
             return `Downloading the model (${mbLoaded} MB of ${mbTotal} MB, ${pct}%)`;
           }
-          if (file) {
-            return `Downloading ${file} (${pct}%)...`;
-          }
           return `Downloading the model (${pct}%)`;
-        }
-        if (file) {
-          return `Downloading ${file}...`;
         }
         return `Downloading the AI model (${MODEL_DOWNLOAD_SIZE_LABEL}). This happens only once.`;
       }
@@ -148,7 +145,10 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onCancel?.()}>
-      <DialogContent className="sm:max-w-[440px] p-6 rounded-2xl bg-card border-border shadow-xl">
+      <DialogContent
+        // A stray click must not stop a run that can take minutes; Cancel and Escape do.
+        onInteractOutside={(e) => stage !== 'error' && e.preventDefault()}
+        className="sm:max-w-[440px] p-6 rounded-2xl bg-card border-border shadow-xl">
         <DialogHeader className="space-y-2.5">
           <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center">
             {getStageIcon()}
@@ -192,7 +192,7 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
           </div>
         )}
 
-        <DialogFooter className="flex justify-end pt-1">
+        <DialogFooter className="flex justify-end gap-2 pt-1">
           <Button
             variant="outline"
             size="sm"
@@ -201,6 +201,11 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
           >
             {stage === 'error' ? 'Close' : 'Cancel'}
           </Button>
+          {stage === 'error' && onRetry && (
+            <Button size="sm" onClick={onRetry} className="rounded-lg text-xs">
+              Try Again
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

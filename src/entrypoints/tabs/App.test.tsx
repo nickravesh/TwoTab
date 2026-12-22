@@ -23,6 +23,7 @@ import { REFERENCE_MEAN_LATIN } from '@/lib/semantic/referenceVectors';
 
 const ai = vi.hoisted(() => ({
   provider: {
+    getState: vi.fn(() => 'unavailable'),
     isModelCached: vi.fn(),
     initialize: vi.fn(),
     generateEmbeddings: vi.fn(),
@@ -1980,7 +1981,7 @@ describe('<App /> dashboard', () => {
       await startGrouping();
 
       const dialog = await screen.findByRole('dialog');
-      await within(dialog).findByText('Analysis Failed');
+      await within(dialog).findByText('That did not work');
       within(dialog).getByText('The embedding worker crashed');
       expect(consoleError).toHaveBeenCalledWith('[TwoTab AI] Grouping pipeline failed:', expect.any(Error));
       expect(mock.local.tabGroups).toEqual(AI_GROUPS);
@@ -1992,6 +1993,24 @@ describe('<App /> dashboard', () => {
       fireEvent.click(footerClose as HTMLElement);
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect((screen.getByRole('button', { name: /Group Intelligently/ }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('says so in plain words when the model cannot be downloaded, and Try Again starts over', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      ai.provider.isModelCached.mockResolvedValue(false);
+      ai.provider.initialize.mockRejectedValueOnce(new TypeError('Failed to fetch model_quantized.onnx'));
+      render(<App />);
+      await groupCard('Morning Tabs');
+      await startGrouping();
+      fireEvent.click(await screen.findByRole('button', { name: /Download & Enable/ }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'That did not work' });
+      expect(dialog.textContent).toContain("Couldn't download the AI model (~23 MB). Check your connection and try again. Nothing was changed.");
+      expect(dialog.textContent).not.toContain('onnx');
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Try Again' }));
+      await applyButton();
+      expect(ai.provider.initialize).toHaveBeenCalledTimes(2);
     });
 
     it('refuses to apply when the library changed after the scan and offers a re-scan', async () => {
@@ -2097,7 +2116,7 @@ describe('<App /> dashboard', () => {
       await within(dialog).findByText('Reading Your Tabs...');
       // The modal hides the page from the accessibility tree, hence `hidden: true`
       const groupButton = screen.getByRole('button', { name: /Group Intelligently/, hidden: true }) as HTMLButtonElement;
-      expect(groupButton.disabled).toBe(true);
+      expect(groupButton.getAttribute('aria-disabled')).toBe('true');
       expect(groupButton.getAttribute('aria-busy')).toBe('true');
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -2107,7 +2126,7 @@ describe('<App /> dashboard', () => {
       expect(finishEmbedding).toBeTypeOf('function');
       await act(async () => finishEmbedding!(prompts.map(embed)));
 
-      await waitFor(() => expect((screen.getByRole('button', { name: /Group Intelligently/ }) as HTMLButtonElement).disabled).toBe(false));
+      await waitFor(() => expect(screen.getByRole('button', { name: /Group Intelligently/ }).getAttribute('aria-disabled')).toBe('false'));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(mock.local.data[SCAN_CACHE_STORAGE_KEY]).toBeUndefined();
       expect(mock.local.tabGroups).toEqual(AI_GROUPS);

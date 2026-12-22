@@ -277,22 +277,27 @@ export async function clearEmbeddingStore(): Promise<void> {
   formatChecked = null;
 }
 
+/** Tabs analysed between two saves. Cancelling loses at most this much work. */
+export const EMBEDDING_CHUNK_SIZE = 128;
+
 /**
  * The embedding of every prompt, in order. Stored ones are reused; the rest
- * are computed by `computeMissing` (each distinct prompt once) and stored.
- * `computeMissing` is not called when nothing is missing, so the model need
- * not even be loaded.
+ * are computed by `computeMissing`, each distinct prompt once, in chunks that
+ * are stored as they finish. A run that is cancelled or fails part-way so
+ * continues where it stopped the next time. `computeMissing` is not called when
+ * nothing is missing, so the model need not even be loaded.
  */
 export async function resolveEmbeddings(
   prompts: string[],
-  computeMissing: (missing: string[]) => Promise<Float32Array[]>
+  computeMissing: (chunk: string[], progress: { done: number; total: number }) => Promise<Float32Array[]>
 ): Promise<{ embeddings: Float32Array[]; computed: number }> {
   const known = await loadStoredEmbeddings(prompts);
   const missing = [...new Set(prompts.filter((p) => !known.has(p)))];
-  if (missing.length > 0) {
-    const vectors = await computeMissing(missing);
-    if (vectors.length !== missing.length) throw new Error('The model returned the wrong number of embeddings');
-    const fresh: Array<[string, Float32Array]> = missing.map((p, i) => [p, vectors[i]]);
+  for (let done = 0; done < missing.length; done += EMBEDDING_CHUNK_SIZE) {
+    const chunk = missing.slice(done, done + EMBEDDING_CHUNK_SIZE);
+    const vectors = await computeMissing(chunk, { done, total: missing.length });
+    if (vectors.length !== chunk.length) throw new Error('The model returned the wrong number of embeddings');
+    const fresh: Array<[string, Float32Array]> = chunk.map((p, i) => [p, vectors[i]]);
     for (const [p, v] of fresh) known.set(p, v);
     await storeEmbeddings(fresh);
   }

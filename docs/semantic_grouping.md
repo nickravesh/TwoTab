@@ -51,7 +51,9 @@ graph LR
 **Progress** (`ProgressDialog.tsx`)
 - Embedding shows "x of y tabs" and a bar; clustering shows its percentage and a bar (`role="progressbar"`).
 - For both, once 5 s have passed and at least 3% is done, an estimate from the pace so far is shown ("About 4 minutes left"), with a reminder to keep the TwoTab tab open when it is a minute or more.
-- **Cancel** stops the embedding worker and the clustering worker at once.
+- **Cancel** (or Esc) stops the embedding worker and the clustering worker at once. A click outside the dialog does nothing. New embeddings are stored every `EMBEDDING_CHUNK_SIZE` (128) tabs, so the next run continues where this one stopped.
+- "Downloading" is shown only when the model was not on the device before loading; the library reports download events for cached files too.
+- A failure says what happened in plain words and offers **Try Again**.
 
 **Re-entrancy**
 - The button is disabled while a run is in progress (`aiBusy`).
@@ -393,7 +395,7 @@ On the labelled sample (5 random 70/30 splits): 98% of proposed moves are right,
 The sparkles button in the search box (dashboard and Archive) turns search by meaning on or off. The setting is remembered.
 
 - **First use:** if the model is not on the device, the consent dialog asks first.
-- **Preparing:** every saved tab, active and archived, is analysed through the stored analysis (§8), so only new tabs need the model. A status line under the header shows progress and has **Cancel**, which turns the feature off. Word search works meanwhile. A failure is shown there with **Try again**.
+- **Preparing:** every saved tab, active and archived, is analysed through the stored analysis (§8), so only new tabs need the model. A status line under the header shows progress and has **Cancel**, which turns the feature off and stops the download or analysis. While it runs, **Group Intelligently** explains that it has to wait. Word search works meanwhile. A failure is shown there with **Try again**.
 - **Searching:** from 2 characters, the query is embedded as `Title: <query>.` (debounced) and compared with every tab, both centred per writing system. Tabs scoring at least `MEANING_SEARCH_MIN_SCORE` (0.25) match, in addition to the usual word matches.
 - **Order:** collections are ranked by their best match (a word match counts as the best possible), then by the chosen sort.
 

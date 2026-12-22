@@ -365,6 +365,12 @@ interface VirtualizedCardGridProps {
 // Smooth Horizontal Auto-Scroll Marquee Component for Long Titles
 /** Memory one open tab is assumed to use, for the rough "RAM saved" figure. */
 const ESTIMATED_MB_PER_TAB = 35;
+/** An error from loading the AI model, in words the user can act on. */
+function modelLoadError(err: unknown, downloading: boolean): Error {
+  if (!downloading) return err instanceof Error ? err : new Error(String(err));
+  return new Error(`Couldn't download the AI model (${MODEL_DOWNLOAD_SIZE_LABEL}). Check your connection and try again. Nothing was changed.`);
+}
+
 const RAM_ESTIMATE_NOTE = `A rough estimate: about ${ESTIMATED_MB_PER_TAB} MB for each saved tab you no longer keep open. Real savings depend on the sites.`;
 
 /** "1 line was" / "3 lines were", for what a text import left out. */
@@ -1433,6 +1439,8 @@ function AppContent() {
   const [aiTargetGroups, setAiTargetGroups] = useState<TabGroup[]>([]);
   const [aiCachedScanTimestamp, setAiCachedScanTimestamp] = useState<number | null>(null);
   const aiCancelledRef = useRef<boolean>(false);
+  /** What "Try Again" runs after a failure. */
+  const aiRetryRef = useRef<(() => void) | null>(null);
   /** Stops the clustering worker when the user cancels. */
   const aiClusteringAbortRef = useRef<AbortController | null>(null);
   // "Sort new tabs": collections saved after this time are offered for sorting.
@@ -1444,7 +1452,10 @@ function AppContent() {
 
   /** Step 1 of Intelligent Grouping: choose which collections to organize. */
   const openGroupingScope = () => {
-    if (aiBusy) return;
+    if (aiBusy) {
+      showMessage('Search by meaning is still getting ready. You can group tabs when it is done.', 'info');
+      return;
+    }
     if (allDashboardGroups.length === 0) {
       showMessage('No saved collections to organize', 'error');
       return;
@@ -1500,38 +1511,39 @@ function AppContent() {
 
   /**
    * Loads the model (downloading it if needed, with the progress dialog's
-   * stages) and embeds `prompts`. Rejects with EmbeddingCancelledError when
-   * the user cancels.
+   * stages) and embeds one chunk of prompts. Rejects with
+   * EmbeddingCancelledError when the user cancels.
    */
-  const embedWithModel = async (prompts: string[]): Promise<Float32Array[]> => {
+  const embedWithModel = async (chunk: string[], { done, total }: { done: number; total: number }): Promise<Float32Array[]> => {
     const provider = getEmbeddingProvider();
-    const isCached = await provider.isModelCached();
-    if (aiCancelledRef.current) throw new EmbeddingCancelledError();
-    setAiProgressStage(isCached ? 'loading' : 'downloading');
-
-    await provider.initialize((progress) => {
-      if (aiCancelledRef.current) return;
-      setAiDownloadProgress(progress);
-      // Transformers.js emits 'initiate' for every file (even cached ones),
-      // then 'download'/'progress' only when it actually fetches.
-      if (progress.status === 'progress' || progress.status === 'download') {
-        setAiProgressStage('downloading');
-      } else if (progress.status === 'done' && (progress.file?.includes('model.onnx') || progress.file?.endsWith('.onnx'))) {
-        setAiProgressStage('loading');
+    if (provider.getState() !== 'ready') {
+      // Asked before loading: the library reports "download" for cached files too.
+      const downloading = !(await provider.isModelCached());
+      if (aiCancelledRef.current) throw new EmbeddingCancelledError();
+      setAiProgressStage(downloading ? 'downloading' : 'loading');
+      try {
+        await provider.initialize((progress) => {
+          if (aiCancelledRef.current || !downloading) return;
+          setAiDownloadProgress(progress);
+          if (progress.status === 'done' && progress.file?.endsWith('.onnx')) setAiProgressStage('loading');
+        });
+      } catch (err) {
+        throw aiCancelledRef.current ? err : modelLoadError(err, downloading);
       }
-    });
+    }
     if (aiCancelledRef.current) throw new EmbeddingCancelledError();
 
     setAiProgressStage('embedding');
-    setAiDownloadProgress(null);
-    return provider.generateEmbeddings(prompts, (progress) => {
-      if (aiCancelledRef.current) return;
-      setAiDownloadProgress(progress);
+    const report = (loaded: number) => setAiDownloadProgress({ status: 'embedding', loaded, total, progress: (loaded / total) * 100 });
+    report(done);
+    return provider.generateEmbeddings(chunk, (progress) => {
+      if (!aiCancelledRef.current && progress.loaded !== undefined) report(done + progress.loaded);
     });
   };
 
   const executeIntelligentGrouping = async (targetsOverride?: TabGroup[]) => {
     const targets = targetsOverride || aiTargetGroups;
+    aiRetryRef.current = () => void executeIntelligentGrouping(targets);
     aiCancelledRef.current = false;
     setAiBusy(true);
 
@@ -1551,7 +1563,7 @@ function AppContent() {
       // Tabs analysed before are read from the on-device store; the model is
       // loaded only when some tabs are new.
       const prompts = allTabs.map((t) => normalizeTab(t).semanticPrompt);
-      const { embeddings } = await resolveEmbeddings(prompts, (missing) => embedWithModel(missing));
+      const { embeddings } = await resolveEmbeddings(prompts, embedWithModel);
       if (aiCancelledRef.current) return;
 
       setAiProgressStage('clustering');
@@ -1654,6 +1666,7 @@ function AppContent() {
     if (aiBusy) return;
     const sources = newCollections;
     const destinations = sortTargets;
+    aiRetryRef.current = () => void handleSortNewTabs();
     aiCancelledRef.current = false;
     setAiBusy(true);
     try {
@@ -1662,10 +1675,10 @@ function AppContent() {
       const collections = [...sources, ...destinations];
       const prompts = collections.flatMap((g) => g.tabs.map((t) => normalizeTab(t).semanticPrompt));
       // The progress dialog only appears when tabs need analysing.
-      const { embeddings } = await resolveEmbeddings(prompts, (missing) => {
-        setAiProgressStage('loading');
+      const { embeddings } = await resolveEmbeddings(prompts, (chunk, progress) => {
+        if (progress.done === 0) setAiProgressStage('loading');
         setAiProgressOpen(true);
-        return embedWithModel(missing);
+        return embedWithModel(chunk, progress);
       });
       if (aiCancelledRef.current) return;
       setAiProgressOpen(false);
@@ -2507,6 +2520,8 @@ function AppContent() {
       showMessage('Failed to save setting', 'error');
     }
     if (!on) {
+      // Preparing: stop the download or the analysis too, not just the display.
+      if (meaningState.kind !== 'idle' && meaningState.kind !== 'error') void getEmbeddingProvider().terminate();
       meaningRun.current++;
       setMeaningIndex(null);
       setMeaningScores(null);
@@ -2532,23 +2547,30 @@ function AppContent() {
     try {
       const tabs = [...allDashboardGroups, ...archivedGroups].flatMap((g) => g.tabs);
       const prompts = tabs.map(promptOf);
-      const { embeddings } = await resolveEmbeddings(prompts, async (missing) => {
+      const { embeddings } = await resolveEmbeddings(prompts, async (missing, { done, total }) => {
         const provider = getEmbeddingProvider();
-        if (!meaningConsented.current && !(await provider.isModelCached())) {
-          throw new Error('the AI model is no longer on this device. Turn search by meaning off and on to download it again.');
-        }
-        setMeaningState({ kind: 'loading' });
-        await provider.initialize((p) => {
-          if (meaningRun.current === run && (p.status === 'progress' || p.status === 'download')) {
-            setMeaningState({ kind: 'downloading', percent: p.progress });
+        if (provider.getState() !== 'ready') {
+          const downloading = !(await provider.isModelCached());
+          if (downloading && !meaningConsented.current) {
+            throw new Error('the AI model is no longer on this device. Turn search by meaning off and on to download it again.');
           }
-        });
+          setMeaningState({ kind: 'loading' });
+          try {
+            await provider.initialize((p) => {
+              if (downloading && meaningRun.current === run && (p.status === 'progress' || p.status === 'download')) {
+                setMeaningState({ kind: 'downloading', percent: p.progress });
+              }
+            });
+          } catch (err) {
+            throw modelLoadError(err, downloading);
+          }
+        }
         if (meaningRun.current !== run) throw new EmbeddingCancelledError();
         setAiModelCached(true);
-        setMeaningState({ kind: 'indexing', done: 0, total: missing.length });
+        setMeaningState({ kind: 'indexing', done, total });
         return provider.generateEmbeddings(missing, (p) => {
           if (meaningRun.current === run && p.loaded !== undefined) {
-            setMeaningState({ kind: 'indexing', done: p.loaded, total: p.total ?? missing.length });
+            setMeaningState({ kind: 'indexing', done: done + p.loaded, total });
           }
         });
       });
@@ -2868,6 +2890,10 @@ function AppContent() {
         stage={aiProgressStage}
         downloadProgress={aiDownloadProgress}
         error={aiErrorMessage}
+        onRetry={() => {
+          setAiProgressOpen(false);
+          aiRetryRef.current?.();
+        }}
         onCancel={() => {
           aiCancelledRef.current = true;
           aiClusteringAbortRef.current?.abort();
@@ -3410,7 +3436,8 @@ function AppContent() {
                 variant="outline" 
                 size="sm" 
                 onClick={() => openGroupingScope()} 
-                disabled={aiBusy}
+                // Not disabled: a click then says what it is waiting for.
+                aria-disabled={aiBusy}
                 aria-busy={aiBusy}
                 className="btn-spring h-9 gap-1.5 text-xs text-primary hover:text-primary-foreground hover:bg-primary border-primary/40 bg-primary/5 hover:border-primary shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.1),0_1px_2px_rgba(0,0,0,0.3)] rounded-lg font-medium transition-all"
                 title="Group Intelligently: group related tabs by topic, on your device"

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { ConsentDialog } from './ConsentDialog';
 import { ProgressDialog, formatTimeLeft } from './ProgressDialog';
 import { GroupingPreviewDialog } from './GroupingPreviewDialog';
@@ -27,7 +27,11 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
 
       expect(screen.getByText('Enable Intelligent Tab Grouping')).toBeDefined();
       expect(screen.getByText(/~23 MB One-Time Download/i)).toBeDefined();
-      expect(screen.getByText(/100% Local & Private/i)).toBeDefined();
+      expect(screen.getByText('Runs on Your Device')).toBeDefined();
+      // Plain words; the model's name is there for those who look for it.
+      const plain = screen.getByRole('dialog').cloneNode(true) as HTMLElement;
+      plain.querySelector('details')!.remove();
+      expect(plain.textContent).not.toMatch(/ONNX|MiniLM|inference|telemetry|8-bit/i);
       expect(screen.getByText(/Works Offline/i)).toBeDefined();
 
       const downloadBtn = screen.getByRole('button', { name: /Download & Enable/i });
@@ -76,20 +80,23 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       expect(screen.getByText(/46%/)).toBeDefined();
     });
 
-    it('displays file-specific details for config and tokenizer downloads without progress percentage', () => {
-      render(
-        <ProgressDialog
-          open={true}
-          stage="downloading"
-          downloadProgress={{
-            status: 'initiate',
-            file: 'tokenizer.json',
-          }}
-          error={null}
-        />
-      );
+    it('speaks of the model, not of its files', () => {
+      render(<ProgressDialog open={true} stage="downloading" downloadProgress={{ status: 'initiate', file: 'tokenizer.json' }} error={null} />);
+      expect(screen.getByRole('dialog').textContent).not.toContain('tokenizer.json');
+      screen.getByText(/Downloading the AI model \(~23 MB\)/);
+    });
 
-      expect(screen.getByText(/Downloading tokenizer\.json\.\.\./i)).toBeDefined();
+    it('a click outside does not stop a run, but Escape does', async () => {
+      const handleCancel = vi.fn();
+      render(<ProgressDialog open={true} stage="embedding" error={null} onCancel={handleCancel} />);
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0)); // Radix listens from the next tick
+      });
+      fireEvent.pointerDown(document.body);
+      fireEvent.click(document.body);
+      expect(handleCancel).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      expect(handleCancel).toHaveBeenCalledTimes(1);
     });
 
     it('triggers onCancel when Cancel button is clicked during downloading', () => {
@@ -150,7 +157,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
       expect(screen.getByText('Finding Related Tabs...')).toBeDefined();
       expect(screen.getByText('Grouping related tabs into topics...')).toBeDefined();
       expect(screen.getByText(/Running on this device/i)).toBeDefined();
-      expect(screen.queryByText('Analysis Failed')).toBeNull();
+      expect(screen.queryByText('That did not work')).toBeNull();
       expect(screen.queryByRole('progressbar')).toBeNull();
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -201,7 +208,7 @@ describe('Semantic UI Components DOM Rendering & Interaction Suite', () => {
         />
       );
 
-      expect(screen.getByText('Analysis Failed')).toBeDefined();
+      expect(screen.getByText('That did not work')).toBeDefined();
       expect(screen.getByText('Network timeout downloading ONNX weights')).toBeDefined();
 
       const closeBtns = screen.getAllByRole('button', { name: /Close/i });

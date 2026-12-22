@@ -55,7 +55,7 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">{MODEL_DOWNLOAD_SIZE_LABEL} One-Time Download</span>
               <p className="text-muted-foreground text-2xs leading-normal">
-                Downloads the compact (8-bit) ONNX model (<code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-2xs border border-border/60">Xenova/all-MiniLM-L6-v2</code>) from <strong>huggingface.co</strong> into your browser&apos;s local cache. You can remove it later in Settings.
+                The model comes from <strong>huggingface.co</strong> and is kept in this browser. You can remove it any time in Settings → On-device AI.
               </p>
             </div>
           </div>
@@ -63,9 +63,9 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
           <div className="flex items-start gap-3 p-3 rounded-xl bg-muted/40 border border-border/60">
             <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
-              <span className="font-semibold text-foreground text-xs">100% Local &amp; Private</span>
+              <span className="font-semibold text-foreground text-xs">Runs on Your Device</span>
               <p className="text-muted-foreground text-2xs leading-normal">
-                All inference runs completely inside your browser. Your tabs, titles, and URLs are <strong>never</strong> transmitted to external servers, cloud APIs, or telemetry services.
+                Your tabs are analysed on this device. Their titles and addresses are <strong>never</strong> sent anywhere.
               </p>
             </div>
           </div>
@@ -75,11 +75,16 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">Works Offline</span>
               <p className="text-muted-foreground text-2xs leading-normal">
-                Once downloaded and cached, the AI features work entirely offline without an active internet connection.
+                After the download, the AI features work without an internet connection.
               </p>
             </div>
           </div>
         </div>
+
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Technical details</summary>
+          <p className="pt-1.5">Model: Xenova/all-MiniLM-L6-v2, a compact text model, run in the browser with ONNX Runtime.</p>
+        </details>
 
         <DialogFooter className="flex sm:justify-end gap-2 pt-1">
           <Button

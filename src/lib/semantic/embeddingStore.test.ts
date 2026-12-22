@@ -9,6 +9,7 @@ import {
   countStoredEmbeddings,
   clearEmbeddingStore,
   resolveEmbeddings,
+  EMBEDDING_CHUNK_SIZE,
   type EmbeddingBackend,
 } from './embeddingStore';
 
@@ -84,7 +85,7 @@ describe('embedding store', () => {
       const compute = vi.fn(async (missing: string[]) => missing.map((_, i) => vec(10 + i)));
       const { embeddings, computed } = await resolveEmbeddings(['new a', 'known', 'new b', 'new a'], compute);
 
-      expect(compute).toHaveBeenCalledWith(['new a', 'new b']);
+      expect(compute).toHaveBeenCalledWith(['new a', 'new b'], { done: 0, total: 2 });
       expect(computed).toBe(2);
       expect(embeddings).toEqual([vec(10), vec(1), vec(11), vec(10)]);
       expect((await backend.allKeys()).sort()).toEqual(['known', 'new a', 'new b']);
@@ -100,6 +101,21 @@ describe('embedding store', () => {
       expect(compute).not.toHaveBeenCalled();
       expect(computed).toBe(0);
       expect(embeddings).toEqual([vec(2), vec(1)]);
+    });
+
+    it('stores the work in chunks, so a run cancelled part-way continues where it stopped', async () => {
+      const prompts = Array.from({ length: EMBEDDING_CHUNK_SIZE * 2 + 5 }, (_, i) => `tab ${i}`);
+      const compute = vi.fn(async (chunk: string[], { done }: { done: number; total: number }) => {
+        if (done >= EMBEDDING_CHUNK_SIZE * 2) throw new Error('cancelled');
+        return chunk.map((_, i) => vec(done + i + 1));
+      });
+      await expect(resolveEmbeddings(prompts, compute)).rejects.toThrow('cancelled');
+      expect(await countStoredEmbeddings()).toBe(EMBEDDING_CHUNK_SIZE * 2);
+
+      const rest = vi.fn(async (chunk: string[]) => chunk.map((_, i) => vec(i + 1)));
+      expect((await resolveEmbeddings(prompts, rest)).computed).toBe(5);
+      expect(rest).toHaveBeenCalledTimes(1);
+      expect(rest.mock.calls[0]).toEqual([prompts.slice(-5), { done: 0, total: 5 }]);
     });
 
     it('passes on a failure of the model and stores nothing', async () => {
