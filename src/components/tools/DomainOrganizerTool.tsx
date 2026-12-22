@@ -673,7 +673,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                           Scattered in {cluster.groupsCount} collections
                         </Badge>
                       ) : isJustConsolidated ? (
-                        <Badge variant="outline" className="text-2xs px-2 py-0 h-4 border-success/60 text-success bg-success/10 font-bold gap-1 animate-pulse shrink-0">
+                        <Badge variant="outline" className="text-2xs px-2 py-0 h-4 border-success/60 text-success bg-success/10 font-bold gap-1 motion-safe:animate-pulse shrink-0">
                           <Sparkles className="w-2.5 h-2.5 text-success" />
                           Just Consolidated!
                         </Badge>
