@@ -1,5 +1,8 @@
 import {
   getGroups,
+  getArchivedGroups,
+  restoreTabGroup,
+  describeRestore,
   migrateIfNeeded,
   runHealthCheck,
   createRollingBackup,
@@ -10,6 +13,8 @@ import {
   addRecentlyClosedItem,
 } from '@/lib/storage';
 import { placeholdersAmong, readOpenPlaceholders, recoverLostPlaceholders, saveOpenPlaceholders } from '@/lib/placeholders';
+import { openDashboard } from '@/lib/dashboardTab';
+import { leaveNotice } from '@/lib/notices';
 import {
   HealthScanController,
   saveLinkHealthScanState,
@@ -287,16 +292,7 @@ export default defineBackground(() => {
           showActionBadge('!', '#f59e0b');
         }
       } else if (info.menuItemId === 'twotab_open_dashboard') {
-        const url = chrome.runtime.getURL('/tabs.html');
-        const existing = await chrome.tabs.query({ url });
-        if (existing && existing.length > 0 && existing[0].id !== undefined) {
-          await chrome.tabs.update(existing[0].id, { active: true });
-          if (existing[0].windowId !== undefined) {
-            await chrome.windows.update(existing[0].windowId, { focused: true });
-          }
-        } else {
-          await chrome.tabs.create({ url });
-        }
+        await openDashboard();
       }
     } catch (e) {
       console.error('[TwoTab ContextMenu] Error handling click:', e);
@@ -486,6 +482,13 @@ export default defineBackground(() => {
       return true;
     }
 
+    if (request.action === 'restoreGroup') {
+      restoreSavedGroup(request.groupId)
+        .then(sendResponse)
+        .catch((error: any) => sendResponse({ status: 'error', message: error?.message || String(error) }));
+      return true;
+    }
+
     // ========================================================================
     // Background Link Health Inspection Actions
     // ========================================================================
@@ -659,6 +662,36 @@ export default defineBackground(() => {
     }
 
   });
+
+  // ==========================================================================
+  // Restoring for the popup
+  // ==========================================================================
+
+  /** Collections being restored now, so a double click opens them once. */
+  const restoring = new Set<number>();
+
+  /**
+   * Restores a collection for the popup. It runs here because Chrome closes the
+   * popup as soon as the new window takes focus, which would stop the restore
+   * part-way. A result worth knowing waits for the popup as a notice.
+   */
+  async function restoreSavedGroup(groupId: number) {
+    if (restoring.has(groupId)) return { status: 'busy' };
+    restoring.add(groupId);
+    try {
+      const group = [...(await getGroups()), ...(await getArchivedGroups())].find((g) => g.id === groupId);
+      if (!group) return { status: 'error', message: 'this collection no longer exists' };
+      const result = await restoreTabGroup(group);
+      const { text, type } = describeRestore(result);
+      if (type === 'error' || result.skipped > 0) await leaveNotice(text, type);
+      return { status: 'success', result };
+    } catch (e: any) {
+      await leaveNotice(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
+      throw e;
+    } finally {
+      restoring.delete(groupId);
+    }
+  }
 
   // ==========================================================================
   // Tab Saving Logic (Race-Safe with Mutex Queued Writes & Explicit Statuses)

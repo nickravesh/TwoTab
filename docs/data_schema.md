@@ -39,6 +39,7 @@ This page lists every piece of persisted state TwoTab creates, and every file fo
 | Location | Key | Written by | Contents |
 |---|---|---|---|
 | `chrome.storage.session` (falls back to `local`) | `tab_<tabId>` | Background | `{ title, url }` for each open tab |
+| `chrome.storage.session` | `twotab_notice` | Background | `{ text, type, at }`: the result of the last save or restore, shown once by the popup within 10 minutes (`src/lib/notices.ts`) |
 | `localStorage` (extension origin) | `twotab_theme_mode` | `theme.ts` | Theme mirror. Read first, and read by `public/theme-init.js` |
 | IndexedDB `twotab-embeddings` | store `vectors`, key = semantic prompt | `embeddingStore.ts` | `Float32Array(384)` per analysed tab. Emptied by Clear All Data and Remove Model |
 | IndexedDB `twotab-embeddings` | store `meta`, key `format` | `embeddingStore.ts` | `model id \| dtype \| 384`. A different value drops all stored vectors |

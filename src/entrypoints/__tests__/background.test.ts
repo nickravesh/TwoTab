@@ -174,7 +174,7 @@ async function boot(options: { alarm?: { name: string }; local?: Record<string, 
       onCreated: state.events.tabCreated,
       onRemoved: state.events.tabRemoved,
     },
-    windows: { update: vi.fn(async () => ({})) },
+    windows: { update: vi.fn(async () => ({})), create: vi.fn(async () => ({ id: 77, tabs: [{ id: 700 }] })) },
   });
 
   entryFn();
@@ -612,6 +612,35 @@ describe('background service worker', () => {
   // ===========================================================================
   // Alarms
   // ===========================================================================
+  describe('restoring for the popup', () => {
+    const web = (n: number) => ({ title: `T${n}`, url: `https://site.com/${n}` });
+    const big = { id: 5, date: '2026-01-01T00:00:00.000Z', name: 'Big', tabs: Array.from({ length: 12 }, (_, i) => web(i)) };
+
+    it('opens every tab of a large collection, and once for a double click', async () => {
+      env.mock.local.seed({ tabGroups: [big] });
+      const [first, second] = await Promise.all([send({ action: 'restoreGroup', groupId: 5 }), send({ action: 'restoreGroup', groupId: 5 })]);
+      expect(first).toEqual({ status: 'success', result: { count: 12, skipped: 0, groupsCount: 1, removed: false } });
+      expect(second).toEqual({ status: 'busy' });
+      expect(env.chrome.windows.create).toHaveBeenCalledTimes(1);
+      expect(env.chrome.tabs.create).toHaveBeenCalledTimes(11);
+      expect(env.mock.session.data.twotab_notice).toBeUndefined();
+    });
+
+    it('leaves a notice for the popup when tabs could not be opened, or the restore failed', async () => {
+      env.mock.local.seed({ tabGroups: [{ ...big, tabs: [web(1), { title: 'Settings', url: 'chrome://settings/' }] }] });
+      await send({ action: 'restoreGroup', groupId: 5 });
+      expect(env.mock.session.data.twotab_notice).toMatchObject({ type: 'success', text: "Restored 1 tab. 1 browser page can't be reopened" });
+
+      env.chrome.windows.create.mockRejectedValueOnce(new Error('Window limit reached'));
+      expect(await send({ action: 'restoreGroup', groupId: 5 })).toEqual({ status: 'error', message: 'Window limit reached' });
+      expect(env.mock.session.data.twotab_notice).toMatchObject({ type: 'error', text: 'Could not restore: Window limit reached' });
+    });
+
+    it('answers with an error for a collection that is gone', async () => {
+      expect(await send({ action: 'restoreGroup', groupId: 404 })).toEqual({ status: 'error', message: 'this collection no longer exists' });
+    });
+  });
+
   describe('alarms', () => {
     const group = { id: 1, date: '2026-08-18', name: 'G1', tabs: [{ title: 'T1', url: 'https://1.com' }] };
 

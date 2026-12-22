@@ -132,6 +132,7 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 | `saveTabs` | Popup and dashboard "Save Window" | `saveCurrentWindowTabs()` | `{status:'success', count}` / `{status:'no_tabs', reason}` / `{status:'error', message}` |
 | `saveAllWindows` | Popup and dashboard save menu | One group per window | same |
 | `saveActiveTab` | Popup "Save Tab", dashboard "Save Active Tab Only" | Validates the active tab, then `saveSpecificTabs([tab])` | same |
+| `restoreGroup` `{groupId}` | Popup "Restore" | `restoreSavedGroup()` → `restoreTabGroup`. Runs here because Chrome closes the popup when the new window takes focus, which would stop a restore part-way. A second request for the same collection answers `busy` | `{status:'success', result}` / `{status:'busy'}` / `{status:'error', message}` |
 | `startLinkHealthScan` | Link Health tool | Connectivity pre-flight, then a new `HealthScanController` over the unique checkable URLs of **active** groups | `{status:'started', total}` / `{status:'offline', message}` / `{status:'error', message}` |
 | `pauseLinkHealthScan` / `resumeLinkHealthScan` / `stopLinkHealthScan` | Link Health tool | Controls the running controller and persists state | `{status:'paused'\|'resumed'\|'stopped', state}` |
 
@@ -283,7 +284,7 @@ All three share `openTabsForRestore(tabs, destination, prefs)`.
 
 | Function | Used by | Behaviour |
 |---|---|---|
-| `restoreTabGroup(group, prefs, overrides?)` | Card "Restore", popup "Restore", Inspector restores | Honours `restoreDestination` and `restoreBehavior`. `overrides` can force the destination and behaviour (the Inspector always passes `behavior: 'keep'`). Removing after a restore works for archived groups too |
+| `restoreTabGroup(group, prefs, overrides?)` | Card "Restore", popup "Restore" (through the background), Inspector restores | Honours `restoreDestination` and `restoreBehavior`. `overrides` can force the destination and behaviour (the Inspector always passes `behavior: 'keep'`). Removing after a restore works for archived groups too |
 | `restoreAllTabGroups(groups, prefs)` | Header "Restore All" | Opens all tabs in one destination |
 | `restoreTabsAsChromeGroup(name, tabs, color, destination, prefs)` | Inspector "Restore as Chrome Tab Group" | Opens the tabs, then calls `chrome.tabs.group` and `chrome.tabGroups.update`. The group starts collapsed when it has 20 or more tabs |
 

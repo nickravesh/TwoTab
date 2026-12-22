@@ -62,8 +62,8 @@ The popup is a 360 px panel with:
 
 - **A header** with a theme picker (System, 5 dark and 4 light palettes) and a **Dashboard** button.
 - **Save Tab** and the **Save Window** split button.
-- **Recent Collections**: the 3 newest collections, each with 2 tab previews, **Delete** (asks for confirmation) and **Restore** (follows your restore preferences).
-- **A footer link** to the dashboard.
+- **Recent Collections**: the 3 newest collections, each with 2 tab previews, **Delete** (asks for confirmation) and **Restore** (follows your restore preferences). The restore runs in the background, so it finishes even though Chrome closes the popup when the new window appears.
+- **A footer link** to the dashboard. If the dashboard is already open, TwoTab switches to it.
 
 An error boundary catches crashes and offers **Retry** and **Open Dashboard**.
 

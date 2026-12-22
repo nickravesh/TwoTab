@@ -7,7 +7,6 @@ import {
   getSafeDomain,
   formatDisplayUrl,
   getFaviconUrl,
-  restoreTabGroup,
   describeRestore,
   getUserPreferences,
   type UserPreferences,
@@ -43,7 +42,10 @@ import {
   Bookmark,
   Monitor,
   Palette,
+  X,
 } from 'lucide-react';
+import { openDashboard } from '@/lib/dashboardTab';
+import { takeNotice, type Notice } from '@/lib/notices';
 import { useTheme } from '@/hooks/useTheme';
 import { useCommandShortcuts } from '@/hooks/useCommandShortcuts';
 import { THEME_PALETTES } from '@/lib/theme';
@@ -53,6 +55,13 @@ interface DeleteConfirmState {
   id: number;
   title: string;
 }
+
+/** Shows the dashboard and gets out of its way. */
+const handleOpenDashboard = () =>
+  openDashboard().then(
+    () => window.close(),
+    (e) => console.error('[TwoTab Popup] Could not open the dashboard:', e)
+  );
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -90,7 +99,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
             </Button>
             <Button
               size="sm"
-              onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('tabs.html') })}
+              onClick={handleOpenDashboard}
               className="text-xs bg-primary text-primary-foreground"
             >
               Open Dashboard
@@ -111,6 +120,10 @@ function PopupContent() {
   const [isSaving, setIsSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  /** The collection being restored, while the background opens its tabs. */
+  const [restoringId, setRestoringId] = useState<number | null>(null);
+  /** What happened while the popup was closed (the last save or restore). */
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const showMessage = (text: string, type: 'success' | 'error' = 'success') => {
     setMessage({ type, text });
@@ -148,11 +161,8 @@ function PopupContent() {
 
   useEffect(() => {
     loadData();
+    takeNotice().then((waiting) => waiting && setNotice(waiting));
   }, []);
-
-  const handleOpenDashboard = () => {
-    chrome.tabs.create({ url: chrome.runtime.getURL('tabs.html') });
-  };
 
   /**
    * All saves go through the background service worker so that one code path
@@ -221,17 +231,33 @@ function PopupContent() {
     }
   };
 
+  /**
+   * The background restores: Chrome closes this popup as soon as the new window
+   * takes focus, and a restore running here would stop part-way.
+   */
   const handleRestoreGroup = async (group: TabGroup) => {
+    if (restoringId !== null) return;
+    setRestoringId(group.id);
     try {
-      const res = await restoreTabGroup(group);
-      const { text, type } = describeRestore(res);
+      const response = await new Promise<any>((resolve, reject) => {
+        chrome.runtime.sendMessage({ action: 'restoreGroup', groupId: group.id }, (res) => {
+          if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+          else resolve(res);
+        });
+      });
+      if (response?.status === 'busy') return;
+      if (response?.status !== 'success') throw new Error(response?.message);
+      // Still open, so show the result here instead of the next time.
+      await takeNotice();
+      const { text, type } = describeRestore(response.result);
       showMessage(text, type);
-      if (res.removed) {
-        await loadData();
-      }
+      if (response.result.removed) await loadData();
     } catch (e: any) {
       console.error('Error restoring group:', e);
+      await takeNotice();
       showMessage(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
+    } finally {
+      setRestoringId(null);
     }
   };
 
@@ -380,6 +406,26 @@ function PopupContent() {
           </Button>
         </div>
       </header>
+
+      {/* The result of the last save or restore, when the popup was not open to show it */}
+      {notice && (
+        <div
+          role={notice.type === 'error' ? 'alert' : 'status'}
+          className={`mx-3.5 mt-3 px-3 py-2 rounded-lg border text-xs flex items-start gap-2 shrink-0 relative z-10 ${
+            notice.type === 'error' ? 'border-destructive/40 bg-destructive/10 text-foreground' : 'border-primary/30 bg-primary/10 text-foreground'
+          }`}
+        >
+          <span className="flex-1 leading-relaxed">{notice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="Dismiss"
+            className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       {/* 2. Primary Quick-Action Controls */}
       <section className="p-3.5 pb-2 shrink-0 relative z-10">
@@ -551,9 +597,11 @@ function PopupContent() {
                     variant="secondary"
                     size="sm"
                     onClick={() => handleRestoreGroup(group)}
+                    disabled={restoringId !== null}
+                    aria-busy={restoringId === group.id}
                     className="btn-spring h-6 px-2.5 text-[11px] font-semibold bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 rounded-md shadow-2xs flex items-center gap-1 transition-colors"
                   >
-                    <RotateCcw className="w-3 h-3 text-primary" /> Restore
+                    <RotateCcw className="w-3 h-3 text-primary" /> {restoringId === group.id ? 'Restoring…' : 'Restore'}
                   </Button>
                 </div>
               </div>

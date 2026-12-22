@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import App from './App';
+import { NOTICE_MAX_AGE_MS } from '@/lib/notices';
 import { DEFAULT_USER_PREFERENCES, PREFERENCES_STORAGE_KEY, type TabGroup, type UserPreferences } from '@/lib/storage';
 import { installChromeMock, type ChromeMock } from '../../../tests/helpers/chromeMock';
 
@@ -29,6 +30,8 @@ const SOCIAL: TabGroup = {
   color: 'purple',
   tabs: [{ title: 'GitHub TwoTab Repo', url: 'https://github.com/nickravesh/TwoTab' }],
 };
+
+const DASHBOARD_URL = 'chrome-extension://test-extension-id/tabs.html';
 
 let mock: ChromeMock;
 
@@ -296,45 +299,66 @@ describe('<PopupApp />', () => {
   // Restore
   // ===========================================================================
 
-  it('restores a stash into a new window and keeps it by default', async () => {
+  it('hands the restore to the background, once, and shows its result', async () => {
+    let answer!: (response: unknown) => void;
+    mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: unknown) => void) => (answer = cb));
     render(<App />);
 
-    fireEvent.click(within(await stashCard('Research Paper Tabs')).getByRole('button', { name: /Restore/i }));
+    const button = within(await stashCard('Research Paper Tabs')).getByRole('button', { name: /Restore/i }) as HTMLButtonElement;
+    fireEvent.click(button);
+    fireEvent.click(button); // a double click restores once
+    expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mock.chrome.runtime.sendMessage).toHaveBeenCalledWith({ action: 'restoreGroup', groupId: 101 }, expect.any(Function));
+    expect(button.textContent).toContain('Restoring…');
+    expect(button.disabled).toBe(true);
+    // The popup opens nothing itself: Chrome closes it when the window appears.
+    expect(mock.chrome.windows.create).not.toHaveBeenCalled();
 
-    await waitFor(() =>
-      expect(mock.chrome.windows.create).toHaveBeenCalledWith({
-        url: RESEARCH.tabs.map((t) => t.url),
-        focused: true,
-      })
-    );
-    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
-    screen.getByText('Research Paper Tabs');
+    answer({ status: 'success', result: { count: 3, skipped: 0, groupsCount: 1, removed: false } });
+    await screen.findByText('Restored 3 tabs');
+    expect(button.disabled).toBe(false);
   });
 
-  it('removes the stash after restoring when the preference is "remove"', async () => {
-    setupChrome({ prefs: { restoreBehavior: 'remove' } });
+  it('reloads the list when the restore took the collection out', async () => {
+    mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: unknown) => void) => {
+      mock.local.seed({ tabGroups: [RESEARCH] });
+      cb({ status: 'success', result: { count: 1, skipped: 0, groupsCount: 1, removed: true } });
+    });
     render(<App />);
-
     fireEvent.click(within(await stashCard('Social Media Feed')).getByRole('button', { name: /Restore/i }));
 
     await waitFor(() => expect(screen.queryByText('Social Media Feed')).toBeNull());
-    expect(mock.chrome.windows.create).toHaveBeenCalledWith({ url: [SOCIAL.tabs[0].url], focused: true });
-    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101]);
     screen.getByText('1 collection');
   });
 
-  it('keeps the stash when opening its tabs fails', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    setupChrome({ prefs: { restoreBehavior: 'remove' } });
-    mock.chrome.windows.create = vi.fn(() => Promise.reject(new Error('Window limit reached')));
+  it('shows why a restore failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mock.chrome.runtime.sendMessage = vi.fn((_msg: unknown, cb: (res: unknown) => void) => cb({ status: 'error', message: 'Window limit reached' }));
     render(<App />);
-
     fireEvent.click(within(await stashCard('Social Media Feed')).getByRole('button', { name: /Restore/i }));
 
-    await waitFor(() => expect(consoleError).toHaveBeenCalledWith('Error restoring group:', expect.any(Error)));
-    expect(mock.local.tabGroups.map((g) => g.id)).toEqual([101, 102]);
-    screen.getByText('Social Media Feed');
     expect((await screen.findByRole('alert')).textContent).toContain('Could not restore: Window limit reached');
+    screen.getByText('Social Media Feed');
+  });
+
+  it('shows the result left while it was closed, once', async () => {
+    mock.session.seed({ twotab_notice: { text: "Restored 4 tabs. 1 browser page can't be reopened", type: 'success', at: Date.now() } });
+    const { unmount } = render(<App />);
+    const notice = await screen.findByText(/1 browser page can't be reopened/);
+    fireEvent.click(within(notice.parentElement!).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/1 browser page/)).toBeNull();
+    unmount();
+
+    render(<App />);
+    await stashCard('Research Paper Tabs');
+    expect(screen.queryByText(/1 browser page/)).toBeNull();
+  });
+
+  it('does not show an old result', async () => {
+    mock.session.seed({ twotab_notice: { text: 'Saved 4 tabs', type: 'success', at: Date.now() - NOTICE_MAX_AGE_MS } });
+    render(<App />);
+    await stashCard('Research Paper Tabs');
+    expect(screen.queryByText('Saved 4 tabs')).toBeNull();
   });
 
   // ===========================================================================
@@ -389,19 +413,24 @@ describe('<PopupApp />', () => {
   // Navigation
   // ===========================================================================
 
-  it('opens the dashboard from the header button', () => {
+  it.each([
+    ['the header button', () => screen.getByTitle('Open Full Dashboard in new tab')],
+    ['the footer link', () => screen.getByRole('button', { name: /View All Saved Tabs in Dashboard/i })],
+  ])('opens the dashboard from %s', async (_name, button) => {
     render(<App />);
-
-    fireEvent.click(screen.getByTitle('Open Full Dashboard in new tab'));
-
-    expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test-extension-id/tabs.html' });
+    fireEvent.click(button());
+    await waitFor(() => expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: DASHBOARD_URL }));
   });
 
-  it('opens the dashboard from the footer link', () => {
+  it('switches to the dashboard when it is already open', async () => {
+    mock.chrome.tabs.query = vi.fn(async () => [{ id: 7, windowId: 3, url: DASHBOARD_URL }]);
+    mock.chrome.tabs.update = vi.fn(async () => ({}));
+    mock.chrome.windows.update = vi.fn(async () => ({}));
     render(<App />);
+    fireEvent.click(screen.getByTitle('Open Full Dashboard in new tab'));
 
-    fireEvent.click(screen.getByRole('button', { name: /View All Saved Tabs in Dashboard/i }));
-
-    expect(mock.chrome.tabs.create).toHaveBeenCalledWith({ url: 'chrome-extension://test-extension-id/tabs.html' });
+    await waitFor(() => expect(mock.chrome.windows.update).toHaveBeenCalledWith(3, { focused: true }));
+    expect(mock.chrome.tabs.update).toHaveBeenCalledWith(7, { active: true });
+    expect(mock.chrome.tabs.create).not.toHaveBeenCalled();
   });
 });
