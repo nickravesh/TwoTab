@@ -110,7 +110,7 @@ function matches(tab: FakeTab, info: chrome.tabs.QueryInfo, currentWindowId: num
  * until its startup work (migration, health check, tab cache, menus, alarm,
  * scan recovery) has finished, so it never overlaps the test body.
  */
-async function boot(options: { local?: Record<string, unknown>; session?: Record<string, unknown>; tabs?: FakeTab[] } = {}): Promise<Env> {
+async function boot(options: { alarm?: { name: string }; local?: Record<string, unknown>; session?: Record<string, unknown>; tabs?: FakeTab[] } = {}): Promise<Env> {
   const mock = installChromeMock({
     local: options.local ?? {
       tabGroups: [],
@@ -154,7 +154,7 @@ async function boot(options: { local?: Record<string, unknown>; session?: Record
       onClicked: state.events.menuClicked,
     },
     commands: { onCommand: state.events.command },
-    alarms: { create: vi.fn(), onAlarm: state.events.alarm },
+    alarms: { create: vi.fn(async () => {}), get: vi.fn(async () => options.alarm), onAlarm: state.events.alarm },
     tabs: {
       TAB_ID_NONE: -1,
       query: vi.fn(async (info: chrome.tabs.QueryInfo) =>
@@ -236,6 +236,14 @@ describe('background service worker', () => {
   // Startup and installation
   // ===========================================================================
   describe('startup and installation', () => {
+    it('leaves an existing autoBackup alarm alone, so its 6-hour countdown is not restarted', async () => {
+      env = await boot({ alarm: { name: 'autoBackup' } });
+      env.events.installed.emit({ reason: 'update' });
+      await flush();
+      expect(env.chrome.alarms.get).toHaveBeenCalledWith('autoBackup');
+      expect(env.chrome.alarms.create).not.toHaveBeenCalled();
+    });
+
     it('creates the autoBackup alarm and the full context menu tree on startup', () => {
       expect(env.chrome.alarms.create).toHaveBeenCalledWith('autoBackup', { periodInMinutes: 360 });
       expect(env.chrome.contextMenus.removeAll).toHaveBeenCalledTimes(1);

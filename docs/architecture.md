@@ -180,10 +180,10 @@ Feedback appears as a badge on the toolbar icon:
 2. `runHealthCheck()`: validates the storage shapes and logs the bytes in use.
 3. `initializeTabCache()`: writes `tab_<id> → {title, url}` into `chrome.storage.session`, falling back to `local`. Dormant URLs are unwrapped first.
 4. `setupContextMenus()`.
-5. `chrome.alarms.create('autoBackup', { periodInMinutes: 360 })`.
+5. `ensureBackupAlarm()`: creates the `autoBackup` alarm (every 360 minutes) only if there is none. The worker starts many times an hour, and creating the alarm again would restart its countdown.
 6. `recoverInterruptedLinkHealthScan()`: a freshly started worker cannot have a running scan, so a persisted `isScanning` / `isWaitingForNetwork` flag is cleared.
 
-`runtime.onInstalled` also re-creates the menus and the alarm, and takes an initial `createRollingBackup()`.
+`runtime.onInstalled` also re-creates the menus, makes sure the alarm exists, and takes an initial `createRollingBackup()`.
 
 ### Recently Closed tracking
 

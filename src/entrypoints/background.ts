@@ -25,6 +25,8 @@ export const SAVE_COMMANDS = {
   saveActiveTab: 'save-active-tab',
 } as const;
 
+const BACKUP_ALARM = 'autoBackup';
+
 const INTERNAL_URL_PREFIXES = ['chrome-extension://', 'chrome://', 'about:', 'edge:', 'data:'];
 
 function isInternalUrl(url: string): boolean {
@@ -94,12 +96,26 @@ export default defineBackground(() => {
     setupContextMenus();
 
     // 5. Set up rolling backup alarm (every 6 hours)
-    chrome.alarms.create('autoBackup', { periodInMinutes: 360 });
+    ensureBackupAlarm();
 
     // 6. A fresh service worker has no running scan: clear a stale "scanning"
     //    flag left behind if the previous worker was terminated mid-scan.
     await recoverInterruptedLinkHealthScan();
   };
+
+  /**
+   * Creates the 6-hourly backup alarm if there is none. Creating it again would
+   * restart its countdown, and this worker starts many times an hour, so the
+   * alarm would almost never fire.
+   */
+  async function ensureBackupAlarm() {
+    try {
+      if (await chrome.alarms.get(BACKUP_ALARM)) return;
+      await chrome.alarms.create(BACKUP_ALARM, { periodInMinutes: 360 });
+    } catch (e) {
+      console.error('[TwoTab] Could not schedule backups:', e);
+    }
+  }
 
   async function recoverInterruptedLinkHealthScan() {
     try {
@@ -123,7 +139,7 @@ export default defineBackground(() => {
 
   chrome.runtime.onInstalled.addListener(() => {
     setupContextMenus();
-    chrome.alarms.create('autoBackup', { periodInMinutes: 360 });
+    ensureBackupAlarm();
     createRollingBackup().catch((e) => console.error('[TwoTab] Initial backup failed:', e));
   });
 
@@ -280,7 +296,7 @@ export default defineBackground(() => {
   // ==========================================================================
 
   chrome.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name === 'autoBackup') {
+    if (alarm.name === BACKUP_ALARM) {
       try {
         await createRollingBackup();
       } catch (e) {
