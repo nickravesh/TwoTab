@@ -5,6 +5,7 @@
 > - **Part 1** summarises what was found and what to do first.
 > - **Part 2** lists every finding, most severe first, with steps to reproduce and a fix.
 > - **Part 3** records what works well, what could not be verified, and how the analysis was run.
+> - **Part 4** tracks the fixes: what changed for each finding, and in which commit.
 
 TwoTab's main action closes the user's tabs, so the product is really asking for trust: *close every tab, lose nothing*. This analysis weighs every problem by that standard. A missing loss is worse than a misaligned icon, and a misleading message is worse than a plain one.
 
@@ -793,3 +794,80 @@ Some things couldn't be tested here at all: real screen readers (VoiceOver/NVDA)
   - a keyboard-only pass through the dashboard;
   - layout at 1280 and 860 px.
 - **Code review:** four read-only passes, one per area (save/restore loop, dashboard and Settings, Inspector and AI, Tools and Help). Every finding they raised was then checked: by reproducing it, by reading the code, or by marking it Likely above. Findings that couldn't be confirmed were left out.
+
+---
+
+## Part 4 — Fix log
+
+Fixes started on 2026-12-21, on this branch. Each fix is one commit, and this table is updated after it.
+
+- **Fixed**: done, with tests where the behaviour can be tested.
+- **Partly**: the safe part is done; the last column says what is left and why.
+- **Needs a decision**: it changes how TwoTab behaves in a way only the maintainer should choose.
+
+<!-- fix-log:start -->
+| # | Finding | Status | What changed | Commit |
+|---|---|---|---|---|
+| R1 | Restore with Remove deletes tabs it could not open | Open | | |
+| R2 | Text import drops lines silently | Open | | |
+| R3 | Inspector: removing the last tab deletes the collection | Open | | |
+| R4 | Shift-click selects hidden tabs | Open | | |
+| R5 | Update Redirects overwrites saved URLs | Open | | |
+| R6 | Placeholder tabs disappear on update | Open | | |
+| O1 | Popup restore opens only part of a collection | Open | | |
+| O2 | Saves report almost nothing | Open | | |
+| O3 | Restore buttons don't say how much | Open | | |
+| O4 | Popup hides the third collection's buttons | Open | | |
+| O5 | First run | Open | | |
+| O6 | The 6-hour snapshot keeps being postponed | Open | | |
+| O7 | Undo is easy to lose | Open | | |
+| O8 | Bulk actions offer no Undo | Open | | |
+| O9 | Grouping Undo restores the whole library | Open | | |
+| O10 | Snapshots are hard to use | Open | | |
+| O11 | JSON import: duplicates and all-or-nothing | Open | | |
+| O12 | Search needs the exact phrase | Open | | |
+| O13 | Search results are hard to scan | Open | | |
+| O14 | Collections can't be told apart | Open | | |
+| O15 | Contrast of Restore and section labels | Open | | |
+| O16 | Small text; Interface Size misses most of it | Open | | |
+| O17 | Controls unusable from the keyboard | Open | | |
+| O18 | Backspace deletes the first Inspector tab | Open | | |
+| O19 | Screen-reader names and structure | Open | | |
+| O20 | Esc while renaming closes the Review | Open | | |
+| O21 | AI runs are easy to lose; Cancel doesn't cancel | Open | | |
+| O22 | AI messages misstate what is happening | Open | | |
+| O23 | Incognito tabs are recorded | Open | | |
+| O24 | Link Health goes online without saying so | Open | | |
+| O25 | Link Health results can't be reviewed one by one | Open | | |
+| O26 | Duplicates ignores timestamps and anchors | Open | | |
+| M1 | RAM estimate | Open | | |
+| M2 | Marketing copy and brand names | Open | | |
+| M3 | Leftover "group" wording | Open | | |
+| M4 | Link Health after a finished scan | Open | | |
+| M5 | Link Health wording | Open | | |
+| M6 | Save Active Tab Only on the dashboard | Open | | |
+| M7 | Shortcut with the setting off does nothing | Open | | |
+| M8 | Chrome tab groups are flattened | Open | | |
+| M9 | Save All Windows leaves New Tabs | Open | | |
+| M10 | Partial failure reported as a failed save | Open | | |
+| M11 | Save Selected Tabs and the right-clicked tab | Open | | |
+| M12 | "Selected Tabs (N)" counts as user-named | Open | | |
+| M13 | Empty state shown while loading or on error | Open | | |
+| M14 | Popup opens a new dashboard every time | Open | | |
+| M15 | Trash icon on the error screen | Open | | |
+| M16 | Placeholder page contrast and theme | Open | | |
+| M17 | Help "Launch" links | Open | | |
+| M18 | Wrong Help content | Open | | |
+| M19 | Auto-Organize resets dates | Open | | |
+| M20 | Stale Tabs description and preview | Open | | |
+| M21 | Domain Sorter merges unrelated sites | Open | | |
+| M22 | Sort banner keeps returning | Open | | |
+| M23 | Review: Dissolve and narrow control | Open | | |
+| M24 | Toasts under dialogs | Open | | |
+| M25 | Recently Closed limit | Open | | |
+| M26 | Inspector drag drops one row low | Open | | |
+| M27 | ⌘ shown on Windows and Linux | Open | | |
+| M28 | Right-to-left titles | Open | | |
+| M29 | Animations ignore reduced motion | Open | | |
+| M30 | Lists without virtualization | Open | | |
+<!-- fix-log:end -->
