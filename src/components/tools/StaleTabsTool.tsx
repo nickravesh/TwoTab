@@ -770,7 +770,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                       {group.topDomains.map((d) => (
                         <span
                           key={d.domain}
-                          className="text-[10px] text-muted-foreground/80 bg-muted/40 px-1.5 py-0.5 rounded border border-border/40 truncate max-w-[100px]"
+                          className="text-[10px] text-muted-foreground bg-muted/40 px-1.5 py-0.5 rounded border border-border/40 truncate max-w-[100px]"
                           title={`${d.count} tabs from ${d.domain}`}
                         >
                           {d.domain}
@@ -843,7 +843,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                             className="flex items-center justify-between gap-2.5 py-1.5 px-2 rounded-md hover:bg-muted/40 text-xs transition-colors group"
                           >
                             <div className="flex items-center gap-2 min-w-0 flex-1">
-                              <Globe className="w-3.5 h-3.5 text-muted-foreground/60 shrink-0" />
+                              <Globe className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                               <span dir="auto"
                                 className="font-medium text-foreground truncate"
                                 title={tab.title || tab.url}

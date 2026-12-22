@@ -79,6 +79,38 @@ export default {
   				foreground: 'hsl(var(--card-foreground))'
   			}
   		},
+  		// Coloured text uses a variant of each hue that passes WCAG AA in every
+  		// theme. The hue itself (bg-primary, border-primary…) stays as designed.
+  		textColor: {
+  			primary: {
+  				DEFAULT: 'hsl(var(--primary-text))',
+  				foreground: 'hsl(var(--primary-foreground))'
+  			},
+  			destructive: {
+  				DEFAULT: 'hsl(var(--destructive-text))',
+  				foreground: 'hsl(var(--destructive-foreground))'
+  			},
+  			success: {
+  				DEFAULT: 'hsl(var(--success-text))',
+  				foreground: 'hsl(var(--success-foreground))'
+  			},
+  			warning: {
+  				DEFAULT: 'hsl(var(--warning-text))',
+  				foreground: 'hsl(var(--warning-foreground))'
+  			},
+  			info: {
+  				DEFAULT: 'hsl(var(--info-text))',
+  				foreground: 'hsl(var(--info-foreground))'
+  			},
+  			archive: {
+  				DEFAULT: 'hsl(var(--archive-text))',
+  				foreground: 'hsl(var(--archive-foreground))'
+  			},
+  			highlight: {
+  				DEFAULT: 'hsl(var(--highlight-text))',
+  				foreground: 'hsl(var(--highlight-foreground))'
+  			}
+  		},
   		// Tailwind v4-style small shadows used across the UI (Tailwind 3 has no
   		// shadow-xs / shadow-2xs, so without these the classes were no-ops).
   		boxShadow: {

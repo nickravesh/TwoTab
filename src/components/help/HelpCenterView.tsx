@@ -555,7 +555,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                         {shortcut.macKey}
                       </kbd>
                     </div>
-                    <span className="text-muted-foreground/40 text-xs">/</span>
+                    <span className="text-muted-foreground text-xs">/</span>
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] text-muted-foreground font-mono">Win:</span>
                       <kbd className="px-2 py-0.5 rounded-md bg-muted text-foreground font-mono font-semibold text-xs border border-border shadow-2xs">
@@ -673,7 +673,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
             TwoTab is open source. Your collections stay on this device. It goes online only when you ask it to: Link Health contacts the saved websites, and the first use of an AI feature downloads a model.
           </span>
         </p>
-        <p className="text-[11px] text-muted-foreground/70">
+        <p className="text-[11px] text-muted-foreground">
           Running version {getAppVersion()} • Built with Manifest V3
         </p>
       </div>

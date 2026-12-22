@@ -685,12 +685,12 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
                     <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
                       <span>{cluster.totalTabs} {cluster.totalTabs === 1 ? 'tab' : 'tabs'}</span>
-                      <span className="text-muted-foreground/40">•</span>
+                      <span className="text-muted-foreground">•</span>
                       <span>Saved across {cluster.groupsCount} {cluster.groupsCount === 1 ? 'collection' : 'collections'}</span>
                       {cluster.subdomains.length > 1 && (
                         <>
-                          <span className="text-muted-foreground/40 hidden md:inline">•</span>
-                          <span className="hidden md:inline text-muted-foreground/80">{cluster.subdomains.length} subdomains</span>
+                          <span className="text-muted-foreground hidden md:inline">•</span>
+                          <span className="hidden md:inline text-muted-foreground">{cluster.subdomains.length} subdomains</span>
                         </>
                       )}
                     </div>

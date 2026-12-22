@@ -149,6 +149,8 @@ Supporting CSS lives at the end of `tailwind.css`:
 | Tool categories | `archive` (orange: archiving in Stale Tabs), `highlight` (violet: secondary emphasis such as small collections, "Largest Collection" and unreachable links) (with `-foreground`) |
 | Lines and focus | `border`, `input`, `ring` |
 
+**Coloured text.** Each hue has a second value for text and icons (`--primary-text`, `--warning-text`…), used by `text-primary`, `text-warning` and so on through `textColor` in `tailwind.config.js`. It has at least 4.5:1 contrast on every surface and on the hue's own tint (`bg-primary/15 text-primary`), which the hue itself does not. `bg-`, `border-` and `ring-` keep using the hue. Do not fade muted text (`text-muted-foreground/70`): it is already at the limit. `src/assets/designTokens.test.ts` checks all of this for the nine themes.
+
 Raw Tailwind palette classes (`text-blue-400`, `bg-orange-600`…) are not used: they ignore the theme and need `dark:` twins. `src/assets/designTokens.test.ts` fails on any new one, and checks that every theme defines every status and category token. If a colour has no token yet, add one to every theme block and to `tailwind.config.js`.
 
 **Theme selectors in `tailwind.css`**

@@ -421,7 +421,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
           >
             {tab.title || tab.url || 'Untitled Tab'}
           </span>
-          <span className="text-[10px] font-mono text-muted-foreground/70 shrink-0 px-1.5 py-0.5 rounded bg-muted/40">
+          <span className="text-[10px] font-mono text-muted-foreground shrink-0 px-1.5 py-0.5 rounded bg-muted/40">
             {host}
           </span>
         </div>
@@ -655,7 +655,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 space-y-6 bg-muted/40 dark:bg-background/40 border-y border-border/40 dark:border-border/40">
           {filteredClusters.length === 0 ? (
             <div className="py-20 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-muted/40 flex items-center justify-center mx-auto text-muted-foreground/50">
+              <div className="w-12 h-12 rounded-2xl bg-muted/40 flex items-center justify-center mx-auto text-muted-foreground">
                 <Sparkles className="w-6 h-6" />
               </div>
               <p className="text-sm font-semibold text-foreground">
@@ -837,7 +837,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                       </div>
 
                       {/* Where the tabs come from */}
-                      <div className="text-[11px] text-muted-foreground/80 font-mono pt-0.5 truncate">
+                      <div className="text-[11px] text-muted-foreground font-mono pt-0.5 truncate">
                         {topDomains.map(([d]) => d).join(' · ')}
                       </div>
                     </div>
@@ -876,7 +876,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             >
                               {tab.title || tab.url || 'Untitled Tab'}
                             </span>
-                            <span className="text-[10px] text-muted-foreground/70 shrink-0 font-mono px-1.5 py-0.5 rounded bg-muted/40">
+                            <span className="text-[10px] text-muted-foreground shrink-0 font-mono px-1.5 py-0.5 rounded bg-muted/40">
                               {host}
                             </span>
 
@@ -884,7 +884,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             <button
                               type="button"
                               onClick={() => handleExcludeTab(cluster.id, tab)}
-                              className="opacity-0 group-hover/item:opacity-100 p-1 rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition-all shrink-0 ml-1"
+                              className="opacity-0 group-hover/item:opacity-100 p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all shrink-0 ml-1"
                               title="Exclude from group"
                               aria-label="Exclude tab from group"
                             >
@@ -904,7 +904,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             ? `${visibleTabs.length} of ${tabCount} tabs match`
                             : `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'} included`}
                       </span>
-                      <span className="text-muted-foreground/60 text-[10px]">Hover ✕ to exclude</span>
+                      <span className="text-muted-foreground text-[10px]">Hover ✕ to exclude</span>
                     </div>
                   </div>
                 );
@@ -953,7 +953,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   </span>
                 </div>
                 <span className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                  <HelpCircle className="w-3.5 h-3.5 text-muted-foreground/70" />
+                  <HelpCircle className="w-3.5 h-3.5 text-muted-foreground" />
                   These stay in the collections they are in now
                 </span>
               </button>

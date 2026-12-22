@@ -64,6 +64,59 @@ describe('design tokens', () => {
     expect(offenders).toEqual([]);
   });
 
+  describe('text contrast (WCAG AA, 4.5:1)', () => {
+    type Rgb = [number, number, number];
+    const parse = (value: string): Rgb => {
+      const [h, s, l] = value.split(' ').map((x) => parseFloat(x));
+      const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
+      const f = (n: number) => l / 100 - a * Math.max(-1, Math.min(((n + h / 30) % 12) - 3, 9 - ((n + h / 30) % 12), 1));
+      return [f(0), f(8), f(4)];
+    };
+    const luminance = (c: Rgb) => {
+      const [r, g, b] = c.map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: Rgb, b: Rgb) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    const tint = (base: Rgb, top: Rgb, alpha: number) => base.map((b, i) => top[i] * alpha + b * (1 - alpha)) as Rgb;
+
+    const css = readFileSync(join(SRC, 'assets', 'tailwind.css'), 'utf8');
+    const themes = [...css.matchAll(/\[data-theme="(\w+)"\] \{([^}]*)\}/g)]
+      .map(([, name, body]) => ({
+        name,
+        color: Object.fromEntries([...body.matchAll(/--([\w-]+):\s*([\d.]+ [\d.]+% [\d.]+%)/g)].map((m) => [m[1], parse(m[2])])) as Record<string, Rgb>,
+      }))
+      .filter((t) => t.color.primary);
+
+    it('covers all nine themes', () => expect(themes).toHaveLength(9));
+
+    it.each(themes)('$name', ({ color }) => {
+      const surfaces = [color.card, color.background, color.popover, color.muted];
+      const failures: string[] = [];
+      const check = (what: string, text: Rgb, backgrounds: Rgb[]) => {
+        const worst = Math.min(...backgrounds.map((b) => contrast(text, b)));
+        if (worst < 4.5) failures.push(`${what}: ${worst.toFixed(2)}`);
+      };
+      check('muted text', color['muted-foreground'], surfaces);
+      for (const hue of ['primary', 'destructive', 'success', 'warning', 'info', 'archive', 'highlight']) {
+        // Also on the hue's own tint, as in "bg-primary/15 text-primary" (Restore) and its hover state.
+        const tints = [color.card, color.background].flatMap((b) => [tint(b, color[hue], 0.1), tint(b, color[hue], hue === 'primary' ? 0.25 : 0.15)]);
+        check(`text-${hue}`, color[`${hue}-text`], [...surfaces, ...tints]);
+      }
+      for (const fill of ['primary', 'destructive', 'success', 'warning', 'info', 'archive']) {
+        check(`text on bg-${fill}`, color[`${fill}-foreground`], [color[fill]]);
+      }
+      expect(failures).toEqual([]);
+    });
+
+    it('muted text is never faded further', () => {
+      const faded = sourceFiles(SRC).flatMap((file) => readFileSync(file, 'utf8').match(/(?<![\w-])text-muted-foreground\/\d+/g) ?? []);
+      expect(faded).toEqual([]);
+    });
+  });
+
   it('every theme defines every status and category token', () => {
     const css = readFileSync(join(SRC, 'assets', 'tailwind.css'), 'utf8');
     const blocks = themeBlocks(css);

@@ -1005,7 +1005,7 @@ export function TabGroupInspectorModal({
                   <div className="flex items-center gap-3 min-w-0 flex-1 pr-24">
                     {/* Drag Handle */}
                     <div
-                      className="cursor-grab active:cursor-grabbing text-muted-foreground/35 group-hover/row:text-muted-foreground transition-colors shrink-0"
+                      className="cursor-grab active:cursor-grabbing text-muted-foreground group-hover/row:text-muted-foreground transition-colors shrink-0"
                       onClick={(e) => e.stopPropagation()}
                       title="Drag to reorder (or focus the row and press Alt+↑ / Alt+↓)"
                       aria-hidden="true"
@@ -1068,7 +1068,7 @@ export function TabGroupInspectorModal({
                       <span dir="auto" className="text-xs font-medium text-foreground truncate">
                         <HighlightedText text={tab.title || tab.url} query={searchQuery} />
                       </span>
-                      <span className="text-[11px] text-muted-foreground/75 truncate font-mono">
+                      <span className="text-[11px] text-muted-foreground truncate font-mono">
                         <HighlightedText text={formatDisplayUrl(tab.url)} query={searchQuery} />
                       </span>
                     </div>

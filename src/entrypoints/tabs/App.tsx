@@ -3004,7 +3004,7 @@ function AppContent() {
                 <div className="my-2.5 mx-auto w-6 h-[1px] bg-border/60" />
               ) : (
                 <div className="pt-5 pb-1.5 px-3.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60">Preferences</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Preferences</p>
                 </div>
               )}
 
@@ -3067,7 +3067,7 @@ function AppContent() {
               {/* Workspace Stats Card */}
               <div className="p-2.5 rounded-xl border border-border/70 bg-muted/30 dark:bg-muted/20 backdrop-blur-xs shadow-xs">
                 <div className="flex items-center justify-between mb-2 px-0.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary ring-2 ring-primary/25 inline-block shrink-0" />
                     Workspace Stats
                   </span>
@@ -3087,7 +3087,7 @@ function AppContent() {
                   <div title={RAM_ESTIMATE_NOTE} className="bg-card/90 dark:bg-card/60 border border-border/70 rounded-lg p-2 flex flex-col shadow-[inset_0_1px_0_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08)]">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-foreground">{estRamSaved}</span>
-                      <Zap className="w-3 h-3 text-warning/90 dark:text-warning" />
+                      <Zap className="w-3 h-3 text-warning dark:text-warning" />
                     </div>
                     <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Est. RAM Saved</span>
                   </div>
@@ -3227,7 +3227,7 @@ function AppContent() {
                       <X className="w-3.5 h-3.5" />
                     </Button>
                   ) : (
-                    <kbd className="text-[10px] text-muted-foreground/60 bg-muted/60 dark:bg-muted/40 border border-border/40 px-1 py-0.2 rounded font-mono pointer-events-none hidden md:inline-block mr-1">
+                    <kbd className="text-[10px] text-muted-foreground bg-muted/60 dark:bg-muted/40 border border-border/40 px-1 py-0.2 rounded font-mono pointer-events-none hidden md:inline-block mr-1">
                       ⌘K
                     </kbd>
                   )}

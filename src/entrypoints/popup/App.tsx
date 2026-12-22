@@ -505,7 +505,7 @@ function PopupContent() {
       {/* 3. Recent Stashes Deck */}
       <section className="flex-1 flex flex-col min-h-0 px-3.5 pb-3">
         <div className="shrink-0 flex items-center justify-between py-1.5 px-0.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 flex items-center gap-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
             <Clock className="w-3 h-3 text-primary" /> Recent Collections
           </span>
           {groups.length > 0 && (
@@ -559,7 +559,7 @@ function PopupContent() {
                     <span dir="auto" className="font-semibold text-xs text-foreground truncate" title={collectionName(group)}>
                       {collectionName(group)}
                     </span>
-                    <span className="text-[10px] text-muted-foreground/70 shrink-0">
+                    <span className="text-[10px] text-muted-foreground shrink-0">
                       • {getRelativeTime(group.date)}
                     </span>
                   </div>
@@ -600,7 +600,7 @@ function PopupContent() {
                     );
                   })}
                   {group.tabs.length > 2 && (
-                    <div className="text-[10px] text-muted-foreground/70 font-medium pl-5 pt-0.5">
+                    <div className="text-[10px] text-muted-foreground font-medium pl-5 pt-0.5">
                       +{group.tabs.length - 2} more {group.tabs.length - 2 === 1 ? 'tab' : 'tabs'}
                     </div>
                   )}

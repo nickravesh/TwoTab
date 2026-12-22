@@ -26,14 +26,14 @@
     --accent: 220 14% 92%;
     --accent-foreground: 222.2 47% 11%;
 
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 36%;
-    --success-foreground: 0 0% 100%;
+    --success-foreground: 152 60% 7%;
 
     --warning: 38 92% 44%;
-    --warning-foreground: 0 0% 100%;
+    --warning-foreground: 38 60% 9%;
 
     --info: 212 90% 48%;
     --info-foreground: 0 0% 100%;
@@ -44,6 +44,16 @@
 
     --highlight: 262 65% 50%;
     --highlight-foreground: 0 0% 100%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 243 75% 55%;
+    --destructive-text: 0 84.2% 40.2%;
+    --success-text: 152 68% 26.5%;
+    --warning-text: 38 92% 29%;
+    --info-text: 212 90% 40%;
+    --archive-text: 24 90% 33.5%;
+    --highlight-text: 262 65% 50%;
 
     --border: 220 13% 86%;
     --input: 220 13% 86%;
@@ -69,19 +79,19 @@
     --secondary-foreground: 28 32% 14%;
 
     --muted: 38 22% 89%;
-    --muted-foreground: 30 12% 42%; /* #706054 */
+    --muted-foreground: 30 12% 39%;
 
     --accent: 38 22% 88%;
     --accent-foreground: 28 32% 14%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 36%;
-    --success-foreground: 0 0% 100%;
+    --success-foreground: 152 60% 7%;
 
     --warning: 38 92% 44%;
-    --warning-foreground: 0 0% 100%;
+    --warning-foreground: 38 60% 9%;
 
     --info: 212 90% 48%;
     --info-foreground: 0 0% 100%;
@@ -92,6 +102,16 @@
 
     --highlight: 262 65% 50%;
     --highlight-foreground: 0 0% 100%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 21 82% 31.5%;
+    --destructive-text: 0 84% 39.5%;
+    --success-text: 152 68% 26%;
+    --warning-text: 38 92% 28.5%;
+    --info-text: 212 90% 39%;
+    --archive-text: 24 90% 33%;
+    --highlight-text: 262 65% 50%;
 
     --border: 38 16% 82%;
     --input: 38 16% 82%;
@@ -115,19 +135,19 @@
     --secondary-foreground: 175 36% 12%;
 
     --muted: 170 16% 88%;
-    --muted-foreground: 172 14% 40%; /* #55726e */
+    --muted-foreground: 172 14% 36%;
 
     --accent: 170 16% 87%;
     --accent-foreground: 175 36% 12%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 36%;
-    --success-foreground: 0 0% 100%;
+    --success-foreground: 152 60% 7%;
 
     --warning: 38 92% 44%;
-    --warning-foreground: 0 0% 100%;
+    --warning-foreground: 38 60% 9%;
 
     --info: 212 90% 48%;
     --info-foreground: 0 0% 100%;
@@ -138,6 +158,16 @@
 
     --highlight: 262 65% 50%;
     --highlight-foreground: 0 0% 100%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 174 84% 21%;
+    --destructive-text: 0 84% 39.5%;
+    --success-text: 152 68% 26%;
+    --warning-text: 38 92% 28.5%;
+    --info-text: 212 90% 39%;
+    --archive-text: 24 90% 33%;
+    --highlight-text: 262 65% 50%;
 
     --border: 170 15% 82%;
     --input: 170 15% 82%;
@@ -161,19 +191,19 @@
     --secondary-foreground: 345 32% 14%;
 
     --muted: 345 20% 90%;
-    --muted-foreground: 345 12% 42%; /* #785863 */
+    --muted-foreground: 345 12% 41.5%;
 
     --accent: 345 20% 89%;
     --accent-foreground: 345 32% 14%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 36%;
-    --success-foreground: 0 0% 100%;
+    --success-foreground: 152 60% 7%;
 
     --warning: 38 92% 44%;
-    --warning-foreground: 0 0% 100%;
+    --warning-foreground: 38 60% 9%;
 
     --info: 212 90% 48%;
     --info-foreground: 0 0% 100%;
@@ -184,6 +214,16 @@
 
     --highlight: 262 65% 50%;
     --highlight-foreground: 0 0% 100%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 347 75% 36.5%;
+    --destructive-text: 0 84% 39.5%;
+    --success-text: 152 68% 26%;
+    --warning-text: 38 92% 28.5%;
+    --info-text: 212 90% 39%;
+    --archive-text: 24 90% 33%;
+    --highlight-text: 262 65% 50%;
 
     --border: 345 16% 83%;
     --input: 345 16% 83%;
@@ -213,7 +253,7 @@
     --accent: 240 4% 17%;
     --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 84% 65%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 46%;
@@ -231,6 +271,16 @@
 
     --highlight: 262 85% 74%;
     --highlight-foreground: 262 60% 10%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 239 84% 75.5%;
+    --destructive-text: 0 84% 67.5%;
+    --success-text: 152 68% 46%;
+    --warning-text: 38 92% 54%;
+    --info-text: 212 90% 62%;
+    --archive-text: 24 92% 58%;
+    --highlight-text: 262 85% 74%;
 
     --border: 240 4% 18%;
     --input: 240 4% 18%;
@@ -259,7 +309,7 @@
     --accent: 240 5% 14%;
     --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 84% 65%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 46%;
@@ -277,6 +327,16 @@
 
     --highlight: 262 85% 74%;
     --highlight-foreground: 262 60% 10%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 263 84% 71%;
+    --destructive-text: 0 84% 65%;
+    --success-text: 152 68% 46%;
+    --warning-text: 38 92% 54%;
+    --info-text: 212 90% 60%;
+    --archive-text: 24 92% 58%;
+    --highlight-text: 262 85% 74%;
 
     --border: 240 5% 16%;
     --input: 240 5% 16%;
@@ -305,7 +365,7 @@
     --accent: 165 10% 17%;
     --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 84% 65%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 46%;
@@ -323,6 +383,16 @@
 
     --highlight: 262 85% 74%;
     --highlight-foreground: 262 60% 10%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 160 84% 42%;
+    --destructive-text: 0 84% 67.5%;
+    --success-text: 152 68% 46%;
+    --warning-text: 38 92% 54%;
+    --info-text: 212 90% 62%;
+    --archive-text: 24 92% 58%;
+    --highlight-text: 262 85% 74%;
 
     --border: 165 10% 18%;
     --input: 165 10% 18%;
@@ -351,7 +421,7 @@
     --accent: 222 18% 18%;
     --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 84% 65%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 46%;
@@ -369,6 +439,16 @@
 
     --highlight: 262 85% 74%;
     --highlight-foreground: 262 60% 10%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 188 95% 44%;
+    --destructive-text: 0 84% 67%;
+    --success-text: 152 68% 46%;
+    --warning-text: 38 92% 54%;
+    --info-text: 212 90% 61.5%;
+    --archive-text: 24 92% 58%;
+    --highlight-text: 262 85% 74%;
 
     --border: 222 16% 20%;
     --input: 222 16% 20%;
@@ -397,7 +477,7 @@
     --accent: 28 10% 18%;
     --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 84% 65%;
+    --destructive: 0 84% 49.5%;
     --destructive-foreground: 0 0% 100%;
 
     --success: 152 68% 46%;
@@ -415,6 +495,16 @@
 
     --highlight: 262 85% 74%;
     --highlight-foreground: 262 60% 10%;
+
+    /* The same hues as text and icons: at least 4.5:1 on every surface and on
+       their own tints (bg-primary/15…). Used by text-primary, text-warning… */
+    --primary-text: 38 92% 50%;
+    --destructive-text: 0 84% 67.5%;
+    --success-text: 152 68% 46%;
+    --warning-text: 38 92% 54%;
+    --info-text: 212 90% 61.5%;
+    --archive-text: 24 92% 58%;
+    --highlight-text: 262 85% 74%;
 
     --border: 28 10% 19%;
     --input: 28 10% 19%;

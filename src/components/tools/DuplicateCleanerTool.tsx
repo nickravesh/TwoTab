@@ -635,7 +635,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                     </div>
                     <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground truncate">
                       <span className="font-mono truncate max-w-xs">{cluster.canonicalUrl}</span>
-                      <span className="text-muted-foreground/40 hidden sm:inline">•</span>
+                      <span className="text-muted-foreground hidden sm:inline">•</span>
                       <span className="truncate hidden sm:inline">Saved in {cluster.instances.length} {cluster.instances.length === 1 ? 'collection' : 'collections'}</span>
                     </div>
                   </div>
@@ -704,7 +704,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                                 <span className="text-xs font-semibold text-foreground truncate max-w-[200px] sm:max-w-xs">
                                   {instance.groupName}
                                 </span>
-                                <span className="text-[10px] text-muted-foreground/70">
+                                <span className="text-[10px] text-muted-foreground">
                                   ({groupTabCount} {groupTabCount === 1 ? 'tab' : 'tabs'})
                                 </span>
                                 {instance.isOldest && (
@@ -729,7 +729,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                               </div>
 
                               {instance.originalUrl !== cluster.canonicalUrl && (
-                                <span className="text-[10px] text-muted-foreground/80 font-mono truncate block max-w-sm sm:max-w-md">
+                                <span className="text-[10px] text-muted-foreground font-mono truncate block max-w-sm sm:max-w-md">
                                   Full URL: {instance.originalUrl}
                                 </span>
                               )}
