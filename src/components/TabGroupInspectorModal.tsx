@@ -103,6 +103,7 @@ function prefersReducedMotion(): boolean {
 }
 
 const COLOR_PALETTE = TAB_GROUP_COLORS;
+const NO_ROW = -1;
 
 export function TabGroupInspectorModal({
   isOpen,
@@ -145,7 +146,12 @@ export function TabGroupInspectorModal({
   // Selection State
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
-  const [focusedIndex, setFocusedIndex] = useState<number>(0);
+  /** Row (as shown) the keyboard is on; NO_ROW until an arrow key or focus picks one. */
+  const [focusedIndex, setFocusedIndex] = useState<number>(NO_ROW);
+  /** Set when a key moved to another row, so real focus follows once it is rendered. */
+  const moveFocus = useRef(false);
+  /** Read out by screen readers after a keyboard reorder. */
+  const [announcement, setAnnouncement] = useState('');
 
   // Manual Add Tab State
   const [isAddingTab, setIsAddingTab] = useState(false);
@@ -188,7 +194,8 @@ export function TabGroupInspectorModal({
       setTitleDraft(group.name || '');
       setSelectedIndices(new Set());
       setLastSelectedIndex(null);
-      setFocusedIndex(0);
+      setFocusedIndex(NO_ROW);
+      setAnnouncement('');
       setAddTabError(null);
       setSearchQuery('');
       setActiveDomainFilter(null);
@@ -312,7 +319,7 @@ export function TabGroupInspectorModal({
       const kept = new Set([...prev].filter((i) => visible.has(i)));
       return kept.size === prev.size ? prev : kept;
     });
-    setFocusedIndex(0);
+    setFocusedIndex(NO_ROW);
     // Only when the filter changes: after a removal the positions are shifted separately.
   }, [searchQuery, activeDomainFilter]);
 
@@ -565,12 +572,30 @@ export function TabGroupInspectorModal({
     }
   };
 
-  // Keep the keyboard-focused row visible.
+  // Keep the current row visible, and put real focus on it when a key moved
+  // there: its checkbox carries the tab's name, so screen readers announce it.
   useEffect(() => {
+    if (focusedIndex >= filteredIndexedTabs.length) {
+      // The last row was removed: step back to the one above it.
+      moveFocus.current = moveFocus.current || document.activeElement === document.body;
+      setFocusedIndex(filteredIndexedTabs.length - 1);
+      return;
+    }
     const entry = filteredIndexedTabs[focusedIndex];
     if (!entry) return;
-    rowRefs.current.get(entry.originalIndex)?.scrollIntoView?.({ block: 'nearest' });
+    const row = rowRefs.current.get(entry.originalIndex);
+    row?.scrollIntoView?.({ block: 'nearest' });
+    if (moveFocus.current) {
+      moveFocus.current = false;
+      row?.querySelector<HTMLElement>('[role="checkbox"]')?.focus({ preventScroll: true });
+    }
   }, [focusedIndex, filteredIndexedTabs]);
+
+  const goToRow = (index: number) => {
+    if (filteredIndexedTabs.length === 0) return;
+    moveFocus.current = true;
+    setFocusedIndex(Math.max(0, Math.min(index, filteredIndexedTabs.length - 1)));
+  };
 
   // Keyboard navigation & Shortcuts
   useEffect(() => {
@@ -614,11 +639,16 @@ export function TabGroupInspectorModal({
       }
 
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        if (e.key === 'Escape') target.blur();
+        if (e.key === 'Escape') container?.focus({ preventScroll: true });
+        else if (e.key === 'ArrowDown' && target === searchInputRef.current) {
+          e.preventDefault();
+          goToRow(0);
+        }
         return;
       }
 
-      const onInteractive = !!target?.closest?.(INTERACTIVE_SELECTOR);
+      // A row's checkbox stands for the row, so the row keys work on it.
+      const onInteractive = !!target?.closest?.(INTERACTIVE_SELECTOR) && target.getAttribute('role') !== 'checkbox';
       const isCmd = e.metaKey || e.ctrlKey;
       const focused = filteredIndexedTabs[focusedIndex];
 
@@ -633,15 +663,17 @@ export function TabGroupInspectorModal({
         e.preventDefault();
         const neighbour = filteredIndexedTabs[focusedIndex + (e.key === 'ArrowUp' ? -1 : 1)];
         if (neighbour) {
+          const to = focusedIndex + (e.key === 'ArrowUp' ? -1 : 1);
           moveTab(focused.originalIndex, neighbour.originalIndex);
-          setFocusedIndex((prev) => prev + (e.key === 'ArrowUp' ? -1 : 1));
+          goToRow(to);
+          setAnnouncement(`${focused.tab.title || focused.tab.url} moved to position ${to + 1} of ${filteredIndexedTabs.length}`);
         }
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setFocusedIndex((prev) => Math.min(prev + 1, filteredIndexedTabs.length - 1));
+        goToRow(focusedIndex + 1);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setFocusedIndex((prev) => Math.max(prev - 1, 0));
+        goToRow(focusedIndex - 1);
       } else if (onInteractive) {
         // Space / Enter / Delete on a focused button must keep their native meaning.
         return;
@@ -651,14 +683,13 @@ export function TabGroupInspectorModal({
       } else if (e.key === 'Enter' && focused) {
         e.preventDefault();
         window.open(focused.tab.url, '_blank');
-      } else if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedIndices.size > 0) {
-          e.preventDefault();
-          handleDeleteSelected();
-        } else if (focused) {
-          e.preventDefault();
-          handleDeleteTab(focused.originalIndex);
-        }
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedIndices.size > 0 || focused)) {
+        e.preventDefault();
+        if (selectedIndices.size > 0) handleDeleteSelected();
+        else handleDeleteTab(focused.originalIndex);
+      } else if (!isCmd && !e.altKey && ((e.key.length === 1 && e.key !== ' ') || e.key === 'Backspace')) {
+        // Typing filters: with focus in the box, the browser enters the key there.
+        searchInputRef.current?.focus();
       }
     };
 
@@ -708,6 +739,8 @@ export function TabGroupInspectorModal({
         }}
         className="fixed left-1/2 top-1/2 z-50 flex flex-col max-w-3xl w-[92vw] h-[82vh] max-h-[700px] min-h-[440px] p-0 overflow-hidden bg-card/90 dark:bg-card/95 backdrop-blur-2xl text-card-foreground border border-white/25 dark:border-white/10 select-none will-change-transform focus:outline-none"
       >
+        <div aria-live="polite" className="sr-only">{announcement}</div>
+
         {/* Specular Ambient Top Rim Light */}
         <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/40 dark:via-white/20 to-transparent pointer-events-none z-30" />
 
@@ -1004,19 +1037,21 @@ export function TabGroupInspectorModal({
                       role="checkbox"
                       aria-checked={isSelected}
                       aria-label={`Select ${tab.title || tab.url}`}
-                      tabIndex={0}
+                      // One row at a time is in the Tab order; the arrow keys reach the others.
+                      tabIndex={idx === Math.max(focusedIndex, 0) ? 0 : -1}
+                      onFocus={() => setFocusedIndex(idx)}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleToggleSelect(originalIndex, e);
                       }}
                       onKeyDown={(e) => {
-                        if (e.key === ' ' || e.key === 'Enter') {
+                        if (e.key === ' ') {
                           e.preventDefault();
                           e.stopPropagation();
                           handleToggleSelect(originalIndex);
                         }
                       }}
-                      className={`w-4 h-4 rounded-md border flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
+                      className={`w-4 h-4 rounded-md border flex items-center justify-center transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         isSelected
                           ? 'bg-primary border-primary text-primary-foreground'
                           : 'border-border/80 bg-background/80 group-hover/row:border-primary/50'
@@ -1060,7 +1095,7 @@ export function TabGroupInspectorModal({
 
                   {/* Right Hover Actions */}
                   <div
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 shrink-0 opacity-0 group-hover/row:opacity-100 transition-opacity bg-card/95 backdrop-blur-md p-0.5 rounded-lg border border-border/60 shadow-xs z-10"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 transition-opacity bg-card/95 backdrop-blur-md p-0.5 rounded-lg border border-border/60 shadow-xs z-10"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <Button
@@ -1068,6 +1103,7 @@ export function TabGroupInspectorModal({
                       size="icon"
                       className="h-6 w-6 text-muted-foreground hover:text-primary hover:bg-primary/20 rounded-md"
                       onClick={() => window.open(tab.url, '_blank')}
+                      tabIndex={idx === Math.max(focusedIndex, 0) ? 0 : -1}
                       title="Open tab"
                       aria-label={`Open ${tab.title || tab.url}`}
                     >
@@ -1078,6 +1114,7 @@ export function TabGroupInspectorModal({
                       size="icon"
                       className="h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md"
                       onClick={() => copyWithFeedback(tab.url, 'URL Copied!')}
+                      tabIndex={idx === Math.max(focusedIndex, 0) ? 0 : -1}
                       title="Copy URL"
                       aria-label={`Copy URL of ${tab.title || tab.url}`}
                     >
@@ -1088,6 +1125,7 @@ export function TabGroupInspectorModal({
                       size="icon"
                       className="h-6 w-6 text-muted-foreground hover:text-destructive hover:bg-destructive/20 rounded-md"
                       onClick={() => handleDeleteTab(originalIndex)}
+                      tabIndex={idx === Math.max(focusedIndex, 0) ? 0 : -1}
                       title="Delete tab"
                       aria-label={`Delete ${tab.title || tab.url}`}
                     >

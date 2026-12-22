@@ -190,12 +190,13 @@ These keys apply when focus is not in a text field, a button or a menu:
 | Key | Action |
 |---|---|
 | Esc | Close (or close the delete confirmation) |
-| ↑ / ↓ | Move focus (the list scrolls to follow) |
+| Any letter or digit | Goes to the filter box |
+| ↑ / ↓ | Move between tabs (↓ in the filter box goes to the first match) |
 | Alt+↑ / Alt+↓ | Move the focused tab |
 | Space | Toggle selection |
 | Enter | Open the focused tab |
 | ⌘/Ctrl+Z | Undo |
-| Delete / Backspace | Delete the selection, or the focused tab (undoable) |
+| Delete / Backspace | Delete the selection, or the focused tab (undoable). Nothing is deleted until a tab is selected or focused |
 
 Edits work the same for archived collections.
 

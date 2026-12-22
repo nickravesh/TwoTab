@@ -547,8 +547,44 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
 
     it('Alt+ArrowDown reorders the focused tab', async () => {
       renderInspector();
-      fireEvent.keyDown(window, { key: 'ArrowDown', altKey: true });
+      fireEvent.keyDown(window, { key: 'ArrowDown' });
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown', altKey: true });
       await waitFor(() => expect(storage.reorderTabsInGroup).toHaveBeenCalledWith(101, 0, 1));
+      screen.getByText('React Documentation moved to position 2 of 3');
+    });
+
+    it('Backspace or Delete right after opening removes nothing', () => {
+      renderInspector();
+      const writes = chromeMock.local.writeCount;
+      fireEvent.keyDown(window, { key: 'Delete' });
+      fireEvent.keyDown(window, { key: 'Backspace' });
+      expect(chromeMock.local.writeCount).toBe(writes);
+      expect(storedTabs()).toHaveLength(3);
+    });
+
+    it('typing goes to the filter, and the down arrow goes from there to the first match', () => {
+      renderInspector();
+      const filter = screen.getByLabelText('Filter tabs in this collection');
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'v' });
+      expect(document.activeElement).toBe(filter);
+
+      fireEvent.change(filter, { target: { value: 'github' } });
+      fireEvent.keyDown(filter, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select React GitHub Repo' }));
+    });
+
+    it('arrow keys move real focus between rows, and Delete removes the focused one', async () => {
+      renderInspector();
+      const row = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
+      fireEvent.keyDown(window, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(row('React Documentation'));
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(row('Vue.js Official Guide'));
+      // Only the current row is in the Tab order.
+      expect(screen.getAllByRole('checkbox').map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
+
+      fireEvent.keyDown(document.activeElement!, { key: 'Backspace' });
+      await waitFor(() => expect(storedTabs()).toEqual(['React Documentation', 'React GitHub Repo']));
     });
 
     // -------------------------------------------------------------------------
