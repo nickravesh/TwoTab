@@ -108,6 +108,7 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 | `oledBlack` | `false` | Advanced Display | Pure-black background in dark themes |
 | `enableFilmGrain` | `true` | Advanced Display | Noise overlay |
 | `sidebarCollapsed` | `false` | Sidebar toggle | Dashboard sidebar state |
+| `linkHealthOnlineConfirmed` | `false` | Asked before the first Link Health scan | Whether the user agreed that a scan contacts the saved websites |
 
 ---
 

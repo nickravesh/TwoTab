@@ -670,7 +670,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
         <p className="flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-primary" />
           <span>
-            TwoTab is 100% open-source, local-first software. Your tabs never leave your device.
+            TwoTab is open source. Your collections stay on this device. It goes online only when you ask it to: Link Health contacts the saved websites, and the first use of an AI feature downloads a model.
           </span>
         </p>
         <p className="text-[11px] text-muted-foreground/70">

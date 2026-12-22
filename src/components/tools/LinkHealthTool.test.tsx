@@ -79,6 +79,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
       local: {
         [LINK_HEALTH_CACHE_KEY]: cachedResults(),
         [LINK_HEALTH_SCAN_STATE_KEY]: scanState(),
+        twotab_user_preferences: { linkHealthOnlineConfirmed: true },
         ...local,
       },
     });
@@ -163,13 +164,32 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     const scanBtn = await screen.findByRole('button', { name: 'Scan Library (3)' });
     fireEvent.click(scanBtn);
 
-    expect(sendMessage).toHaveBeenCalledWith({ action: 'startLinkHealthScan', forceRefresh: false }, expect.any(Function));
+    await waitFor(() =>
+      expect(sendMessage).toHaveBeenCalledWith({ action: 'startLinkHealthScan', forceRefresh: false }, expect.any(Function))
+    );
     expect(screen.getByText('Checking 0 of 3 links (0%)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Scan Library/i })).toBeNull();
     // With no results yet there is nothing to re-scan, so only one scan button was ever shown.
     expect(screen.queryByRole('button', { name: /Re-scan All/i })).toBeNull();
+  });
+
+  it('explains once that a scan goes online, and contacts nothing until the user agrees', async () => {
+    setup({ [LINK_HEALTH_CACHE_KEY]: {}, [LINK_HEALTH_SCAN_STATE_KEY]: scanState({ total: 0, checked: 0 }), twotab_user_preferences: {} });
+    render(<LinkHealthTool tabGroups={mockTabGroups} />);
+    const scan = await screen.findByRole('button', { name: 'Scan Library (3)' });
+
+    fireEvent.click(scan);
+    const dialog = await screen.findByRole('dialog', { name: 'Contact your saved websites?' });
+    expect(dialog.textContent).toContain('google.com');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(sendMessage).not.toHaveBeenCalled();
+
+    fireEvent.click(scan);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Scan' }));
+    expect(sentActions()).toEqual([{ action: 'startLinkHealthScan', forceRefresh: false }]);
+    await waitFor(() => expect(mock.local.data.twotab_user_preferences.linkHealthOnlineConfirmed).toBe(true));
   });
 
   it('shows the offline banner and retries from it', async () => {
@@ -209,6 +229,7 @@ describe('<LinkHealthTool /> Power Tool Component Suite', () => {
     render(<LinkHealthTool tabGroups={mockTabGroups} />);
     fireEvent.click(await screen.findByRole('button', { name: /Re-scan All/i }));
 
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not start the scan');
     expect(warnSpy).toHaveBeenCalledWith(
       '[TwoTab LinkHealth] Start scan message failed:',
       'Could not establish connection.'

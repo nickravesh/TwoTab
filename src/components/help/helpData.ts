@@ -315,7 +315,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     badge: 'Power Tool',
     summary: 'Checks the links in your active collections for dead pages (404/410), redirects, sign-in walls and unreachable sites.',
     whatItDoes: 'Finds broken links before you need them and helps you update or remove them.',
-    howItWorks: 'Click "Scan Library". TwoTab asks each saved website whether the page still exists, at most 2 requests at a time per site. Results are Healthy, Redirected, Protected (sign-in required or rate limited), Broken (404/410) or Unreachable. This is the one feature that contacts the saved websites.',
+    howItWorks: 'Click "Scan Library". The first time, TwoTab explains what it contacts and asks before going online. It then asks each saved website whether the page still exists, at most 2 requests at a time per site, without cookies or sign-ins. Those sites see your IP address, and google.com or 1.1.1.1 is contacted to test your connection. Results are Healthy, Redirected, Protected (sign-in required or rate limited), Broken (404/410) or Unreachable. This is the one feature that contacts the saved websites.',
     whatToExpect: 'Live progress and a filterable list of results. Results are cached for 7 days (timeouts and rate limits for 6 hours). Scanning pauses automatically while you are offline.',
     steps: [
       'Open Tools → Link Health and click "Scan Library". After a scan, "Re-scan All" checks every link again; current results stay visible until each link is rechecked.',

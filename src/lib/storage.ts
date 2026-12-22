@@ -204,6 +204,8 @@ export interface UserPreferences {
   offerToSortNewTabs?: boolean;
   /** Search also finds tabs by meaning (on-device AI model). Off until turned on. */
   searchByMeaning?: boolean;
+  /** The user was told that a Link Health scan contacts every saved site, and agreed. */
+  linkHealthOnlineConfirmed?: boolean;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -223,6 +225,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   keyboardShortcutsEnabled: false,
   offerToSortNewTabs: true,
   searchByMeaning: false,
+  linkHealthOnlineConfirmed: false,
 };
 
 export const PREFERENCES_STORAGE_KEY = 'twotab_user_preferences';

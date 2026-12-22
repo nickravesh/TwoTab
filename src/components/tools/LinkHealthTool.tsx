@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { formatDisplayUrl, type TabGroup } from '@/lib/storage';
+import { formatDisplayUrl, getUserPreferences, setUserPreferences, type TabGroup } from '@/lib/storage';
 import {
   type LinkHealthResult,
   type HealthScanProgress,
@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardFooter } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   Activity,
   CheckCircle2,
@@ -202,6 +203,24 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     };
   }, [allLibraryTabs.length]);
 
+  /** A scan waiting for the user to agree that it goes online (asked once). */
+  const [scanToConfirm, setScanToConfirm] = useState<{ forceRefresh: boolean } | null>(null);
+
+  /** Starts a scan, after a one-time explanation of what it contacts. */
+  const requestScan = async (forceRefresh = false) => {
+    if ((await getUserPreferences()).linkHealthOnlineConfirmed) handleStartScan(forceRefresh);
+    else setScanToConfirm({ forceRefresh });
+  };
+
+  const confirmScan = () => {
+    const { forceRefresh } = scanToConfirm!;
+    setScanToConfirm(null);
+    setUserPreferences({ linkHealthOnlineConfirmed: true }).catch((e) =>
+      console.warn('[TwoTab LinkHealth] Could not remember the choice:', e)
+    );
+    handleStartScan(forceRefresh);
+  };
+
   // Background Control Actions via Service Worker
   const handleStartScan = (forceRefresh = false) => {
     setOfflineAlert(null);
@@ -210,6 +229,11 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
       (response) => {
         if (chrome.runtime.lastError) {
           console.warn('[TwoTab LinkHealth] Start scan message failed:', chrome.runtime.lastError.message);
+          show('Could not start the scan. Reload this page and try again.', 'error');
+          return;
+        }
+        if (response?.status === 'error') {
+          show(`Could not start the scan: ${response.message || 'unknown error'}`, 'error');
           return;
         }
         if (response && response.status === 'offline') {
@@ -256,9 +280,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
 
   // Re-checks every link. Existing results stay visible (and stay cached) until
   // each one is replaced, so stopping a re-scan midway never loses data.
-  const handleRescanAll = () => {
-    handleStartScan(true);
-  };
+  const handleRescanAll = () => requestScan(true);
 
   // Only links still in the library: a removed tab leaves its cached result
   // behind until it expires (so Undo can show it again).
@@ -432,6 +454,9 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 <p className="text-xs text-muted-foreground">
                   Finds saved links that are broken or now lead somewhere else, so you can update or remove them.
                 </p>
+                <p className="text-xs text-muted-foreground">
+                  Scanning goes online: each saved website sees a visit from your computer.
+                </p>
               </div>
             </div>
 
@@ -440,7 +465,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               {!progress.isScanning && uncheckedCount > 0 && (
                 <Button
                   size="sm"
-                  onClick={() => handleStartScan(false)}
+                  onClick={() => requestScan(false)}
                   className="text-xs h-8 gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 font-medium"
                 >
                   <Play className="w-3 h-3 fill-current" />
@@ -898,6 +923,25 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
           </div>
         </CardFooter>
       </Card>
+
+      <Dialog open={!!scanToConfirm} onOpenChange={(open) => !open && setScanToConfirm(null)}>
+        <DialogContent className="sm:max-w-md bg-card border-border">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-foreground">Contact your saved websites?</DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground leading-relaxed pt-1">
+              To check {linksLabel(allLibraryTabs.length)}, TwoTab requests each saved address from this computer. Those sites see your IP address, as when you open them, but no sign-in or cookies. TwoTab also contacts google.com, or 1.1.1.1, to test your connection. Your collections are not sent anywhere.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" size="sm" className="text-xs" onClick={() => setScanToConfirm(null)}>
+              Cancel
+            </Button>
+            <Button size="sm" className="text-xs" onClick={confirmScan}>
+              Start Scan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <LinkReviewDialog
         open={reviewing === 'redirects'}
