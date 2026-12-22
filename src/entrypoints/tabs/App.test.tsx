@@ -228,7 +228,7 @@ describe('<App /> dashboard', () => {
       expect(within(stats).getByText('Collections').previousElementSibling?.textContent).toBe('2');
       expect(within(stats).getByText('Archived').previousElementSibling?.textContent).toBe('1');
       // A count, not a guess about memory: collections older than a week are left out.
-      const week = within(stats).getByText('Saved This Week');
+      const week = within(stats).getByText('This Week');
       expect(week.previousElementSibling?.textContent).toBe('2');
       expect(week.parentElement?.getAttribute('title')).toMatch(/last 7 days/);
       expect(stats.textContent).not.toContain('RAM');

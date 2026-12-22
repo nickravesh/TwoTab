@@ -3163,7 +3163,7 @@ function AppContent() {
                       <span className="text-xs font-bold text-foreground">{savedThisWeek}</span>
                       <CalendarDays className="w-3 h-3 text-primary/80" />
                     </div>
-                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">Saved This Week</span>
+                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">This Week</span>
                   </div>
 
                   {/* Stat 3: Active Groups */}
