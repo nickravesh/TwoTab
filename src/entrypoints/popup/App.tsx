@@ -29,6 +29,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
+  AlertTriangle,
   Plus,
   Layers,
   ExternalLink,
@@ -85,7 +86,7 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { has
       return (
         <div className="w-[360px] p-6 text-center bg-card text-foreground flex flex-col items-center justify-center min-h-[300px] space-y-3">
           <div className="w-12 h-12 rounded-full bg-destructive/15 text-destructive flex items-center justify-center">
-            <Trash2 className="w-6 h-6" />
+            <AlertTriangle className="w-6 h-6" />
           </div>
           <h3 className="font-bold text-sm">Something went wrong</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
