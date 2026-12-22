@@ -70,6 +70,7 @@ import type { ClusterGroup, TopicSuggestion } from '@/lib/semantic/types';
 import { clusterTabsInBackground, ClusteringCancelledError } from '@/lib/semantic/clusteringClient';
 import { DEFAULT_SIMILARITY_THRESHOLD, GRANULARITY_LEVELS } from '@/lib/semantic/constants';
 import { cn } from '@/lib/utils';
+import { ProgressiveList } from '@/components/ProgressiveList';
 
 export interface GroupingPreviewDialogProps {
   open: boolean;
@@ -866,7 +867,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 
                     {/* Card Tier 2: Scrollable Tab List (AGENTS.md § 5) */}
                     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-2.5 space-y-1 scroll-fade-bottom">
-                      {visibleTabs.map((tab, idx) => {
+                      <ProgressiveList items={visibleTabs} step={100}>{(tab, idx) => {
                         const host = getSafeHost(tab.url);
                         const initial = getHostInitial(host);
 
@@ -914,7 +915,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             </button>
                           </div>
                         );
-                      })}
+                      }}</ProgressiveList>
                     </div>
 
                     {/* Card Tier 3: Fixed Footer */}
@@ -949,7 +950,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 </span>
               </div>
               <div className="px-4 pb-4 space-y-1.5 max-h-72 overflow-y-auto custom-scrollbar">
-                {needsALook.map((tab, idx) => renderUngroupedRow(tab, idx, suggestedGroup.get(suggestionKey(tab))))}
+                <ProgressiveList items={needsALook} step={100}>{(tab, idx) => renderUngroupedRow(tab, idx, suggestedGroup.get(suggestionKey(tab)))}</ProgressiveList>
               </div>
             </section>
           )}
@@ -982,7 +983,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 
               {isUngroupedExpanded && (
                 <div className="px-4 pb-4 pt-1 border-t border-border/40 space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar">
-                  {notGrouped.map((tab, idx) => renderUngroupedRow(tab, idx))}
+                  <ProgressiveList items={notGrouped} step={100}>{(tab, idx) => renderUngroupedRow(tab, idx)}</ProgressiveList>
                 </div>
               )}
             </div>

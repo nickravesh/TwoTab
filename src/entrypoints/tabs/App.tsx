@@ -195,6 +195,7 @@ import {
   type ModelDownloadProgress,
   MODEL_DOWNLOAD_SIZE_LABEL,
 } from '@/lib/semantic';
+import { ProgressiveList } from '@/components/ProgressiveList';
 
 interface DeleteConfirmState {
   type: 'group';
@@ -792,9 +793,9 @@ function ListCardItem({
         </div>
       </div>
       <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 bg-card/60">
-        {group.tabs.map((tab, i) => (
+        <ProgressiveList items={group.tabs} step={90} auto={false}>{(tab, i) => (
           <CardTabRow key={i} tab={tab} faviconStyle={faviconStyle} highlight={searchHighlight} onRemove={() => handleRemoveTab(group.id, tab)} />
-        ))}
+        )}</ProgressiveList>
       </div>
     </Card>
   );
@@ -942,9 +943,9 @@ function GridCardItem({
 
       {/* Card Body (flex-1 overflow-y-auto custom-scrollbar scroll-fade-bottom space-y-1) */}
       <CardContent className={`flex-1 min-h-0 overflow-y-auto custom-scrollbar scroll-fade-bottom ${isCompact ? 'p-2.5 space-y-0.5' : 'p-3.5 space-y-1'}`}>
-        {group.tabs.map((tab, i) => (
+        <ProgressiveList items={group.tabs} step={100}>{(tab, i) => (
           <CardTabRow key={i} tab={tab} compact={isCompact} faviconStyle={faviconStyle} highlight={searchHighlight} onRemove={() => handleRemoveTab(group.id, tab)} />
-        ))}
+        )}</ProgressiveList>
       </CardContent>
 
       {/* Card Footer */}
@@ -1180,7 +1181,7 @@ function VirtualizedCardGrid({
         ref={setParentRef} 
         className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-6 max-w-5xl mx-auto w-full space-y-3"
       >
-        {filteredGroups.map((group, groupIdx) => {
+        <ProgressiveList items={filteredGroups} step={20} noun="collections">{(group, groupIdx) => {
           const staggerIndex = Math.min(groupIdx, 12);
           return (
             <ListCardItem
@@ -1206,7 +1207,7 @@ function VirtualizedCardGrid({
               handleInspectGroup={handleInspectGroup}
             />
           );
-        })}
+        }}</ProgressiveList>
       </div>
     );
   }

@@ -46,6 +46,7 @@ import {
   ArrowRight,
   ArrowUpDown,
 } from 'lucide-react';
+import { ProgressiveList } from '@/components/ProgressiveList';
 
 interface DuplicateCleanerToolProps {
   tabGroups: TabGroup[];
@@ -596,7 +597,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
         )}
 
         {/* Duplicate Clusters List */}
-        {activeMode === 'duplicates' && filteredClusters.map((cluster) => {
+        {activeMode === 'duplicates' && <ProgressiveList items={filteredClusters} key={`${activeFilter}|${searchQuery}`} step={50} noun="pages">{(cluster) => {
           const isExpanded = expandedClusters[cluster.id] !== false; // Default: expanded
 
           // Same rule the cleaner uses, so the KEEP badge always matches the result
@@ -793,7 +794,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
               )}
             </Card>
           );
-        })}
+        }}</ProgressiveList>}
       </div>
 
       {/* Confirmation Modal: Clean All Duplicates */}

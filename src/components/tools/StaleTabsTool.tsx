@@ -47,6 +47,7 @@ import {
   Copy,
   Sparkles,
 } from 'lucide-react';
+import { ProgressiveList } from '@/components/ProgressiveList';
 
 interface StaleTabsToolProps {
   tabGroups: TabGroup[];
@@ -702,7 +703,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
             </div>
           </Card>
         ) : (
-          displayedGroups.map((group) => {
+          <ProgressiveList items={displayedGroups} key={`${selectedHorizon}|${sortBy}|${searchQuery}`} step={50} noun="collections">{(group) => {
             const isExpanded = !!expandedGroups[group.id];
             const isSelected = selectedGroupIds.has(group.id);
             const colorHue = GROUP_COLOR_MAP[group.color] || GROUP_COLOR_MAP.blue;
@@ -843,7 +844,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                 {isExpanded && (
                   <CardContent className="p-3 bg-card/60 divide-y divide-border/40">
                     <div className="space-y-1 max-h-[240px] overflow-y-auto custom-scrollbar pr-1">
-                      {group.tabs.map((tab, idx) => {
+                      <ProgressiveList items={group.tabs} step={100}>{(tab, idx) => {
                         const domain = (getSafeDomain(tab.url) || '').replace(/^www\./, '');
                         const isCopied = copiedUrl === tab.url;
 
@@ -900,13 +901,13 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                             </div>
                           </div>
                         );
-                      })}
+                      }}</ProgressiveList>
                     </div>
                   </CardContent>
                 )}
               </Card>
             );
-          })
+          }}</ProgressiveList>
         )}
       </div>
 

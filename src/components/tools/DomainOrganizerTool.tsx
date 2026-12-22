@@ -46,6 +46,7 @@ import {
   Copy,
   FolderPlus,
 } from 'lucide-react';
+import { ProgressiveList } from '@/components/ProgressiveList';
 
 interface DomainOrganizerToolProps {
   tabGroups: TabGroup[];
@@ -611,7 +612,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
           )}
 
         {/* Domain Cards List */}
-        {filteredClusters.map((cluster) => {
+        <ProgressiveList items={filteredClusters} key={`${activeFilter}|${searchQuery}`} step={50} noun="websites">{(cluster) => {
           const isExpanded = searchQuery.trim() ? true : expandedDomains[cluster.id] !== false;
           const isJustConsolidated = justConsolidatedDomain === cluster.rootDomain;
 
@@ -772,7 +773,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
                   {/* Tabs List */}
                   <div className="space-y-1.5">
-                    {cluster.instances.map((instance, instIdx) => (
+                    <ProgressiveList items={cluster.instances} step={100}>{(instance, instIdx) => (
                       <div
                         key={instIdx}
                         className="flex items-center justify-between gap-3 p-2 rounded-lg bg-card border border-border/60 hover:border-border text-xs transition-colors group"
@@ -848,13 +849,13 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                           </div>
                         </div>
                       </div>
-                    ))}
+                    )}</ProgressiveList>
                   </div>
                 </CardContent>
               )}
             </Card>
           );
-        })}
+        }}</ProgressiveList>
       </div>
 
       {/* Confirmation Modal: Consolidate Domain */}

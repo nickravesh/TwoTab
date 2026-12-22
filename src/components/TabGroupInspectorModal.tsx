@@ -68,6 +68,7 @@ import {
   Globe,
   Share2,
 } from 'lucide-react';
+import { ProgressiveList } from '@/components/ProgressiveList';
 
 export interface TabGroupInspectorModalProps {
   isOpen: boolean;
@@ -967,7 +968,7 @@ export function TabGroupInspectorModal({
               )}
             </div>
           ) : (
-            filteredIndexedTabs.map(({ tab, originalIndex }, idx) => {
+            <ProgressiveList items={filteredIndexedTabs} key={`${activeDomainFilter}|${searchQuery}`} step={200} minVisible={focusedIndex + 1}>{({ tab, originalIndex }, idx) => {
               const isSelected = selectedIndices.has(originalIndex);
               const isFocused = focusedIndex === idx;
               const domain = getSafeDomain(tab.url);
@@ -1114,7 +1115,7 @@ export function TabGroupInspectorModal({
                   </div>
                 </div>
               );
-            })
+            }}</ProgressiveList>
           )}
           {/* Bottom spacing buffer so the last tab item never gets masked by scroll-fade-bottom */}
           <div className="h-8 shrink-0 pointer-events-none" />

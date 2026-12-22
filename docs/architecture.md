@@ -327,6 +327,7 @@ The page uses TwoTab's theme and announces its status with `role="status"`.
 Sub-components:
 
 - `VirtualizedCardGrid`, which uses `@tanstack/react-virtual`
+- `ProgressiveList` (`src/components/ProgressiveList.tsx`), used for every other list that can hold thousands of rows: tabs in a card, the Inspector, Duplicates, Domain Sorter, Stale Tabs and the grouping Review. It draws the first rows and adds more when its end scrolls into view or its button is used
 - `GridCardItem` / `ListCardItem`
 - `MarqueeText`, which respects reduced motion
 - `TabGroupInspectorModal`, which receives `userPreferences` and `onNotify`

@@ -113,6 +113,7 @@ When the header is narrower than 1100 px, Color and Sort show only their icons, 
 ### Layouts and card contents
 
 - **Layouts.** Comfortable and Compact are virtualised grids; List shows full-width rows.
+- **Large collections.** A long list draws its first rows and adds more as you scroll, so a collection of thousands of tabs opens at once. In List view a collection shows 90 tabs, with **Show 90 more tabs** below them.
 - **Name.** Until you name a collection, it is called after its websites ("GitHub, YouTube & 3 more"), or after its tab when there is only one. Dates from earlier years show the year.
 - **Long names** scroll on hover; with reduced motion they are truncated instead, and the full name appears in the tooltip.
   - Rename with the pencil icon: **Enter** saves, **Esc** cancels.
