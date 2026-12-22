@@ -117,6 +117,16 @@ describe('design tokens', () => {
     });
   });
 
+  it('text sizes are rem steps, so UI Scale reaches all of them, and none is below 11px at Standard', () => {
+    const fixed = sourceFiles(SRC)
+      .filter((file) => file.endsWith('.tsx'))
+      .flatMap((file) => (readFileSync(file, 'utf8').match(/\btext-\[[\d.]+(?:px|rem|em)\]/g) ?? []).map((cls) => `${relative(ROOT, file)}  ${cls}`));
+    expect(fixed).toEqual([]);
+    const config = readFileSync(join(ROOT, 'tailwind.config.js'), 'utf8');
+    const smallest = Number(config.match(/'2xs': \['([\d.]+)rem'/)![1]);
+    expect(smallest * 14).toBeGreaterThanOrEqual(11);
+  });
+
   it('every theme defines every status and category token', () => {
     const css = readFileSync(join(SRC, 'assets', 'tailwind.css'), 'utf8');
     const blocks = themeBlocks(css);

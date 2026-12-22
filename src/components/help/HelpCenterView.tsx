@@ -230,10 +230,10 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-foreground">1-Click Window Capture</h4>
                     {commandShortcuts['save-window'] && (
-                      <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-mono">{commandShortcuts['save-window']}</Badge>
+                      <Badge variant="outline" className="text-2xs py-0 px-1.5 font-mono">{commandShortcuts['save-window']}</Badge>
                     )}
                   </div>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  <p className="text-2xs text-muted-foreground leading-relaxed">
                     Save the tabs of your current window into a collection and close them, freeing their memory. Pinned tabs are protected.
                   </p>
                 </div>
@@ -244,7 +244,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                     variant="ghost"
                     size="sm"
                     onClick={() => onNavigate('dashboard')}
-                    className="h-7 text-[11px] text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
+                    className="h-7 text-2xs text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
                   >
                     Go to Dashboard
                     <ArrowRight className="w-3 h-3" />
@@ -261,9 +261,9 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-foreground">Collection Inspector</h4>
-                    <Badge variant="outline" className="text-[10px] py-0 px-1.5">Modal Workspace</Badge>
+                    <Badge variant="outline" className="text-2xs py-0 px-1.5">Modal Workspace</Badge>
                   </div>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  <p className="text-2xs text-muted-foreground leading-relaxed">
                     Double-click any card to filter by domain chips, drag-to-reorder tabs, select tabs for batch deletion, or extract sub-groups into new collections.
                   </p>
                 </div>
@@ -274,7 +274,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                     variant="ghost"
                     size="sm"
                     onClick={() => onNavigate('dashboard')}
-                    className="h-7 text-[11px] text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
+                    className="h-7 text-2xs text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
                   >
                     Try Inspector
                     <ArrowRight className="w-3 h-3" />
@@ -291,9 +291,9 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-foreground">Power Tools Hub</h4>
-                    <Badge variant="outline" className="text-[10px] py-0 px-1.5">4 Tools</Badge>
+                    <Badge variant="outline" className="text-2xs py-0 px-1.5">4 Tools</Badge>
                   </div>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  <p className="text-2xs text-muted-foreground leading-relaxed">
                     Audit dead 404 links with Wayback recovery, purge marketing tracking duplicates, cluster library by domains, and review dormant stale tabs.
                   </p>
                 </div>
@@ -304,7 +304,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                     variant="ghost"
                     size="sm"
                     onClick={() => onNavigate('tools')}
-                    className="h-7 text-[11px] text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
+                    className="h-7 text-2xs text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
                   >
                     Open Power Tools
                     <ArrowRight className="w-3 h-3" />
@@ -321,9 +321,9 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
                     <h4 className="text-xs font-bold text-foreground">Zero-Bandwidth Restoration</h4>
-                    <Badge variant="outline" className="text-[10px] py-0 px-1.5">Memory Engine</Badge>
+                    <Badge variant="outline" className="text-2xs py-0 px-1.5">Memory Engine</Badge>
                   </div>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  <p className="text-2xs text-muted-foreground leading-relaxed">
                     Reopen 50+ tabs without crashing your browser or spiking CPU. Background tabs stay in lightweight dormant mode until you actively click them.
                   </p>
                 </div>
@@ -334,7 +334,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                     variant="ghost"
                     size="sm"
                     onClick={() => onNavigate('settings')}
-                    className="h-7 text-[11px] text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
+                    className="h-7 text-2xs text-primary hover:text-primary hover:bg-primary/10 gap-1 px-2.5"
                   >
                     View Settings
                     <ArrowRight className="w-3 h-3" />
@@ -381,7 +381,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                             {guide.badge && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] py-0 px-1.5 font-medium border-primary/30 text-primary bg-primary/5"
+                                className="text-2xs py-0 px-1.5 font-medium border-primary/30 text-primary bg-primary/5"
                               >
                                 {guide.badge}
                               </Badge>
@@ -412,7 +412,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                     {/* 3-Pillar Context Matrix (What it does -> How it works -> What to expect) */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                        <span className="text-2xs font-bold uppercase tracking-wider text-primary flex items-center gap-1">
                           <Info className="w-3 h-3" />
                           What is this?
                         </span>
@@ -422,7 +422,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                       </div>
 
                       <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                        <span className="text-2xs font-bold uppercase tracking-wider text-primary flex items-center gap-1">
                           <SlidersHorizontal className="w-3 h-3" />
                           How does it work?
                         </span>
@@ -432,7 +432,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                       </div>
 
                       <div className="p-3 rounded-lg bg-muted/20 border border-border/40 space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                        <span className="text-2xs font-bold uppercase tracking-wider text-primary flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" />
                           What to expect?
                         </span>
@@ -482,7 +482,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                             type="button"
                             onClick={() => toggleGuideExpand(guide.id)}
                             aria-expanded={isExpanded}
-                            className="text-[11px] font-medium text-primary hover:text-primary/80 flex items-center gap-1 transition-colors"
+                            className="text-2xs font-medium text-primary hover:text-primary/80 flex items-center gap-1 transition-colors"
                           >
                             {isExpanded ? (
                               <>
@@ -527,11 +527,11 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-foreground">{shortcut.action}</span>
-                      <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-muted-foreground">
+                      <Badge variant="outline" className="text-2xs py-0 px-1.5 text-muted-foreground">
                         {shortcut.category}
                       </Badge>
                     </div>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    <p className="text-2xs text-muted-foreground leading-relaxed">
                       {shortcut.description}
                     </p>
                   </div>
@@ -542,7 +542,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                           {commandShortcuts[shortcut.id as SaveCommandId]}
                         </kbd>
                       ) : (
-                        <span className="text-[11px] text-muted-foreground italic">
+                        <span className="text-2xs text-muted-foreground italic">
                           {keyboardShortcutsEnabled ? 'No key set' : 'Off'}
                         </span>
                       )}
@@ -550,14 +550,14 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
                   ) : (
                   <div className="flex items-center gap-2 shrink-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-muted-foreground font-mono">Mac:</span>
+                      <span className="text-2xs text-muted-foreground font-mono">Mac:</span>
                       <kbd className="px-2 py-0.5 rounded-md bg-muted text-foreground font-mono font-semibold text-xs border border-border shadow-2xs">
                         {shortcut.macKey}
                       </kbd>
                     </div>
                     <span className="text-muted-foreground text-xs">/</span>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-muted-foreground font-mono">Win:</span>
+                      <span className="text-2xs text-muted-foreground font-mono">Win:</span>
                       <kbd className="px-2 py-0.5 rounded-md bg-muted text-foreground font-mono font-semibold text-xs border border-border shadow-2xs">
                         {shortcut.winKey}
                       </kbd>
@@ -586,17 +586,17 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
               <Card key={ctx.id} className="p-3.5 border-border bg-card shadow-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="text-xs font-bold text-foreground">{ctx.title}</h4>
-                  <Badge variant="outline" className="text-[10px] py-0 px-1.5 text-primary border-primary/30 bg-primary/5">
+                  <Badge variant="outline" className="text-2xs py-0 px-1.5 text-primary border-primary/30 bg-primary/5">
                     Context Action
                   </Badge>
                 </div>
-                <p className="text-[11px] font-mono text-muted-foreground bg-muted/30 p-1.5 rounded border border-border/40">
+                <p className="text-2xs font-mono text-muted-foreground bg-muted/30 p-1.5 rounded border border-border/40">
                   {ctx.trigger}
                 </p>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   {ctx.behavior}
                 </p>
-                <div className="text-[11px] text-primary/90 font-medium flex items-center gap-1 pt-0.5">
+                <div className="text-2xs text-primary/90 font-medium flex items-center gap-1 pt-0.5">
                   <Check className="w-3 h-3 shrink-0" />
                   {ctx.benefit}
                 </div>
@@ -673,7 +673,7 @@ export const HelpCenterView: React.FC<HelpCenterViewProps> = ({ onNavigate, keyb
             TwoTab is open source. Your collections stay on this device. It goes online only when you ask it to: Link Health contacts the saved websites, and the first use of an AI feature downloads a model.
           </span>
         </p>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-2xs text-muted-foreground">
           Running version {getAppVersion()} • Built with Manifest V3
         </p>
       </div>

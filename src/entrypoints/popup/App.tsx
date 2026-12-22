@@ -341,7 +341,7 @@ function PopupContent() {
 
               <Separator className="my-1 bg-border/60" />
 
-              <div className="px-2 py-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
+              <div className="px-2 py-0.5 text-2xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Dark Palettes
               </div>
               {THEME_PALETTES.filter(p => p.category === 'dark').map((palette) => (
@@ -369,7 +369,7 @@ function PopupContent() {
 
               <Separator className="my-1 bg-border/60" />
 
-              <div className="px-2 py-0.5 text-[9px] font-semibold text-muted-foreground uppercase tracking-wider">
+              <div className="px-2 py-0.5 text-2xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Light Palettes
               </div>
               {THEME_PALETTES.filter(p => p.category === 'light').map((palette) => (
@@ -404,7 +404,7 @@ function PopupContent() {
             className="h-7 px-2.5 text-xs font-medium text-foreground hover:text-primary rounded-lg border border-border/70 bg-card hover:bg-muted/70 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.7),0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_0_0_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.3)] flex items-center gap-1.5 transition-colors"
             title="Open Full Dashboard in new tab"
           >
-            <span className="text-[11px]">Dashboard</span>
+            <span className="text-2xs">Dashboard</span>
             <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
           </Button>
         </div>
@@ -480,7 +480,7 @@ function PopupContent() {
                     <span>Save Current Window</span>
                   </div>
                   {shortcuts['save-window'] && (
-                    <kbd className="text-[9px] bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-window']}</kbd>
+                    <kbd className="text-2xs bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-window']}</kbd>
                   )}
                 </DropdownMenuItem>
 
@@ -493,7 +493,7 @@ function PopupContent() {
                     <span>Save All Windows</span>
                   </div>
                   {shortcuts['save-all-windows'] && (
-                    <kbd className="text-[9px] bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-all-windows']}</kbd>
+                    <kbd className="text-2xs bg-muted/80 px-1 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-all-windows']}</kbd>
                   )}
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -505,11 +505,11 @@ function PopupContent() {
       {/* 3. Recent Stashes Deck */}
       <section className="flex-1 flex flex-col min-h-0 px-3.5 pb-3">
         <div className="shrink-0 flex items-center justify-between py-1.5 px-0.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+          <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
             <Clock className="w-3 h-3 text-primary" /> Recent Collections
           </span>
           {groups.length > 0 && (
-            <span className="text-[10px] font-semibold text-muted-foreground bg-card px-2 py-0.5 rounded-full border border-border/60 shadow-2xs">
+            <span className="text-2xs font-semibold text-muted-foreground bg-card px-2 py-0.5 rounded-full border border-border/60 shadow-2xs">
               {groups.length} {groups.length === 1 ? 'collection' : 'collections'}
             </span>
           )}
@@ -559,11 +559,11 @@ function PopupContent() {
                     <span dir="auto" className="font-semibold text-xs text-foreground truncate" title={collectionName(group)}>
                       {collectionName(group)}
                     </span>
-                    <span className="text-[10px] text-muted-foreground shrink-0">
+                    <span className="text-2xs text-muted-foreground shrink-0">
                       • {getRelativeTime(group.date)}
                     </span>
                   </div>
-                  <Badge variant="indigo" className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-medium">
+                  <Badge variant="indigo" className="text-2xs px-1.5 py-0 h-4 shrink-0 font-medium">
                     {group.tabs.length} {group.tabs.length === 1 ? 'tab' : 'tabs'}
                   </Badge>
                 </div>
@@ -592,7 +592,7 @@ function PopupContent() {
                           href={tab.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="truncate flex-1 text-[11px] font-medium hover:text-primary transition-colors"
+                          className="truncate flex-1 text-2xs font-medium hover:text-primary transition-colors"
                         >
                           {tab.title || formatDisplayUrl(tab.url)}
                         </a>
@@ -600,7 +600,7 @@ function PopupContent() {
                     );
                   })}
                   {group.tabs.length > 2 && (
-                    <div className="text-[10px] text-muted-foreground font-medium pl-5 pt-0.5">
+                    <div className="text-2xs text-muted-foreground font-medium pl-5 pt-0.5">
                       +{group.tabs.length - 2} more {group.tabs.length - 2 === 1 ? 'tab' : 'tabs'}
                     </div>
                   )}
@@ -612,7 +612,7 @@ function PopupContent() {
                     variant="ghost"
                     size="sm"
                     onClick={() => setDeleteConfirm({ id: group.id, title: collectionName(group) })}
-                    className="btn-spring h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors"
+                    className="btn-spring h-6 px-2 text-2xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors"
                   >
                     <Trash2 className="w-3 h-3 mr-1" /> Delete
                   </Button>
@@ -622,7 +622,7 @@ function PopupContent() {
                     onClick={() => handleRestoreGroup(group)}
                     disabled={restoringId !== null}
                     aria-busy={restoringId === group.id}
-                    className="btn-spring h-6 px-2.5 text-[11px] font-semibold bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 rounded-md shadow-2xs flex items-center gap-1 transition-colors"
+                    className="btn-spring h-6 px-2.5 text-2xs font-semibold bg-primary/15 hover:bg-primary/25 text-primary border border-primary/25 rounded-md shadow-2xs flex items-center gap-1 transition-colors"
                   >
                     <RotateCcw className="w-3 h-3 text-primary" /> {restoringId === group.id ? 'Restoring…' : 'Restore'}
                   </Button>
@@ -647,7 +647,7 @@ function PopupContent() {
 
       {/* Toast Notification Alert */}
       {message && (
-        <div role={message.type === 'error' ? 'alert' : 'status'} className={`fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-xl shadow-xl backdrop-blur-xl border text-[11px] font-semibold flex items-center gap-1.5 animate-toast ${
+        <div role={message.type === 'error' ? 'alert' : 'status'} className={`fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-xl shadow-xl backdrop-blur-xl border text-2xs font-semibold flex items-center gap-1.5 animate-toast ${
           message.type === 'success' ? 'bg-card/95 border-primary/40 text-foreground' : 'bg-card/95 border-destructive/40 text-destructive'
         }`}>
           <span>{message.type === 'success' ? '✓' : '⚠'}</span>

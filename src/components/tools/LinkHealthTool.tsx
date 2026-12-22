@@ -498,7 +498,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 size="sm"
                 variant="outline"
                 onClick={() => handleStartScan(false)}
-                className="h-6 text-[11px] border-warning/40 text-warning hover:bg-warning/20"
+                className="h-6 text-2xs border-warning/40 text-warning hover:bg-warning/20"
               >
                 Retry Connection
               </Button>
@@ -549,7 +549,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                 )}
 
                 {progress.velocity > 0 && progress.isScanning && !progress.isPaused && !progress.isWaitingForNetwork && (
-                  <span className="text-muted-foreground text-[11px]">
+                  <span className="text-muted-foreground text-2xs">
                     • {progress.velocity} links/sec
                   </span>
                 )}
@@ -562,7 +562,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                     variant="ghost"
                     size="sm"
                     onClick={handleTogglePause}
-                    className="h-6 px-2 text-[11px] gap-1"
+                    className="h-6 px-2 text-2xs gap-1"
                   >
                     {progress.isPaused ? (
                       <>
@@ -578,7 +578,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                     variant="ghost"
                     size="sm"
                     onClick={handleStopScan}
-                    className="h-6 px-2 text-[11px] text-destructive hover:bg-destructive/15"
+                    className="h-6 px-2 text-2xs text-destructive hover:bg-destructive/15"
                   >
                     Stop
                   </Button>
@@ -610,10 +610,10 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+                <span className="text-2xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-success" /> Healthy
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-success/30 text-success bg-success/10 font-bold">
+                <Badge variant="outline" className="text-2xs px-1.5 py-0 h-4 border-success/30 text-success bg-success/10 font-bold">
                   {healthyItems.length}
                 </Badge>
               </div>
@@ -631,10 +631,10 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+                <span className="text-2xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <ArrowRight className="w-3.5 h-3.5 text-info" /> Redirects
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-info/30 text-info bg-info/10 font-bold">
+                <Badge variant="outline" className="text-2xs px-1.5 py-0 h-4 border-info/30 text-info bg-info/10 font-bold">
                   {redirectItems.length}
                 </Badge>
               </div>
@@ -652,10 +652,10 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+                <span className="text-2xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-warning" /> Protected
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-warning/30 text-warning bg-warning/10 font-bold">
+                <Badge variant="outline" className="text-2xs px-1.5 py-0 h-4 border-warning/30 text-warning bg-warning/10 font-bold">
                   {protectedItems.length}
                 </Badge>
               </div>
@@ -673,10 +673,10 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+                <span className="text-2xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <XCircle className="w-3.5 h-3.5 text-destructive" /> Broken
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-destructive/30 text-destructive bg-destructive/10 font-bold">
+                <Badge variant="outline" className="text-2xs px-1.5 py-0 h-4 border-destructive/30 text-destructive bg-destructive/10 font-bold">
                   {brokenItems.length}
                 </Badge>
               </div>
@@ -694,10 +694,10 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+                <span className="text-2xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 text-highlight" /> Unreachable
                 </span>
-                <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-highlight/30 text-highlight bg-highlight/10 font-bold">
+                <Badge variant="outline" className="text-2xs px-1.5 py-0 h-4 border-highlight/30 text-highlight bg-highlight/10 font-bold">
                   {unreachableItems.length}
                 </Badge>
               </div>
@@ -819,7 +819,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                       </p>
                       {/* Redirect Diff / Target URL */}
                       {item.status === 'redirected' && item.finalUrl && (
-                        <div className="flex items-center gap-1.5 text-info font-mono text-[11px] truncate">
+                        <div className="flex items-center gap-1.5 text-info font-mono text-2xs truncate">
                           <span>Now at</span>
                           <a
                             href={item.finalUrl}
@@ -849,7 +849,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                     {item.statusCode && (
                       <Badge
                         variant="outline"
-                        className={`text-[10px] px-1.5 py-0 font-mono ${
+                        className={`text-2xs px-1.5 py-0 font-mono ${
                           item.status === 'healthy'
                             ? 'border-success/30 text-success bg-success/10'
                             : item.status === 'redirected'
@@ -869,7 +869,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         size="sm"
                         variant="outline"
                         onClick={() => chrome.tabs.create({ url: waybackUrl })}
-                        className="h-7 px-2 text-[11px] gap-1 border-muted-foreground/30 hover:bg-muted"
+                        className="h-7 px-2 text-2xs gap-1 border-muted-foreground/30 hover:bg-muted"
                         title="Search for historical cached snapshot on Internet Archive"
                       >
                         <History className="w-3 h-3 text-primary" />
@@ -884,7 +884,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
                         disabled={isPerformingAction}
                         onClick={() => updateRedirects([item.url])}
                         title={`Replace the saved address with ${withOriginalFragment(item.url, item.finalUrl)}`}
-                        className="h-7 px-2 text-[11px] gap-1 bg-info hover:bg-info/90 text-info-foreground font-medium"
+                        className="h-7 px-2 text-2xs gap-1 bg-info hover:bg-info/90 text-info-foreground font-medium"
                       >
                         Update
                       </Button>
@@ -915,7 +915,7 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-2xs text-muted-foreground">
               Results are kept for 7 days (6 hours for sites that did not answer)
             </span>
           </div>

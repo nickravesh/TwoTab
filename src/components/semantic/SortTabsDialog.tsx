@@ -120,7 +120,7 @@ export const SortTabsDialog: React.FC<SortTabsDialogProps> = ({ open, onOpenChan
                   <button
                     type="button"
                     onClick={() => toggleAll(keys, !allTicked)}
-                    className="shrink-0 text-[11px] font-medium text-primary hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="shrink-0 text-2xs font-medium text-primary hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {allTicked ? 'Select none' : 'Select all'}
                   </button>
@@ -137,7 +137,7 @@ export const SortTabsDialog: React.FC<SortTabsDialogProps> = ({ open, onOpenChan
                         />
                         <span className="min-w-0 flex-1">
                           <span dir="auto" className="block font-medium text-foreground truncate">{m.tab.title || m.tab.url}</span>
-                          <span className="block text-[11px] text-muted-foreground truncate">
+                          <span className="block text-2xs text-muted-foreground truncate">
                             {formatDisplayUrl(m.tab.url)} · from {nameOf.get(m.fromGroupId) ?? 'a saved window'}
                           </span>
                         </span>
@@ -175,7 +175,7 @@ export const SortTabsDialog: React.FC<SortTabsDialogProps> = ({ open, onOpenChan
         </div>
 
         <DialogFooter className="shrink-0 bg-card border-t border-border px-6 py-4 relative z-10 flex sm:justify-between items-center gap-2">
-          <p className="text-[11px] text-muted-foreground" aria-live="polite">
+          <p className="text-2xs text-muted-foreground" aria-live="polite">
             {moves.length > 0 ? `${chosen.length} of ${tabsLabel(moves.length)} selected` : ''}
           </p>
           <div className="flex items-center gap-2">

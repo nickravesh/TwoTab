@@ -391,7 +391,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                   </h2>
                   <Badge
                     variant="outline"
-                    className="text-[10px] px-2 py-0.5 h-4.5 text-success border-success/30 bg-success/10 flex items-center gap-1 font-medium"
+                    className="text-2xs px-2 py-0.5 h-4.5 text-success border-success/30 bg-success/10 flex items-center gap-1 font-medium"
                   >
                     <ShieldCheck className="w-3 h-3 text-success" />
                     <span>Snapshot before every change</span>
@@ -438,7 +438,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                   }`}
                 >
                   <span>3 Months ago</span>
-                  <span className="text-[9px] px-1 py-0 rounded bg-primary/15 text-primary border border-primary/25 font-bold">
+                  <span className="text-2xs px-1 py-0 rounded bg-primary/15 text-primary border border-primary/25 font-bold">
                     Recommended
                   </span>
                 </button>
@@ -476,7 +476,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
             </div>
 
             {/* Quick Status / Cutoff Date indicator */}
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-2xs text-muted-foreground">
               Collections saved before <span className="font-semibold text-foreground">{impactSummary.cutoffFormatted}</span>
             </div>
           </div>
@@ -501,7 +501,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                   Saved before {impactSummary.cutoffFormatted}
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
+              <p className="text-2xs text-muted-foreground leading-relaxed">
                 Moving them to Archive will reduce your active dashboard from{' '}
                 <strong className="text-foreground">{impactSummary.totalActiveGroups} collections</strong> down to{' '}
                 <strong className="text-foreground font-semibold text-success">
@@ -514,12 +514,12 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
             {/* Visual Before & After comparison badge */}
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-card border border-border/80 shadow-xs shrink-0 text-xs">
               <div className="text-center px-1">
-                <div className="text-[10px] text-muted-foreground uppercase font-medium">Current</div>
+                <div className="text-2xs text-muted-foreground uppercase font-medium">Current</div>
                 <div className="font-bold text-foreground">{impactSummary.totalActiveGroups} {impactSummary.totalActiveGroups === 1 ? 'collection' : 'collections'}</div>
               </div>
               <span className="text-muted-foreground font-light text-sm">→</span>
               <div className="text-center px-1">
-                <div className="text-[10px] text-success uppercase font-medium">After Clean</div>
+                <div className="text-2xs text-success uppercase font-medium">After Clean</div>
                 <div className="font-bold text-success">
                   {impactSummary.remainingActiveGroups} {impactSummary.remainingActiveGroups === 1 ? 'collection' : 'collections'}
                 </div>
@@ -529,7 +529,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
           {/* Helper tip for scattered small groups */}
           {impactSummary.scatteredSmallGroupsCount >= 2 && (
-            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-highlight/10 border border-highlight/20 text-[11px] text-highlight">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-highlight/10 border border-highlight/20 text-2xs text-highlight">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 shrink-0" />
                 <span>
@@ -551,7 +551,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                   );
                   setBundleModalOpen(true);
                 }}
-                className="h-6 px-2 text-[10px] gap-1 text-highlight border-highlight/30 hover:bg-highlight/20 font-medium shrink-0"
+                className="h-6 px-2 text-2xs gap-1 text-highlight border-highlight/30 hover:bg-highlight/20 font-medium shrink-0"
               >
                 <Layers className="w-3 h-3" />
                 <span>Bundle Small Collections</span>
@@ -589,7 +589,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
           <span className="text-muted-foreground text-xs">•</span>
 
-          <Badge variant="secondary" className="text-[11px] font-normal px-2 py-0.5">
+          <Badge variant="secondary" className="text-2xs font-normal px-2 py-0.5">
             {selectedGroupsList.length} of {displayedGroups.length} selected ({selectedTabsCount} {selectedTabsCount === 1 ? 'tab' : 'tabs'})
           </Badge>
         </div>
@@ -746,12 +746,12 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                     </div>
 
                     {/* Human relative age & saved date */}
-                    <span className="text-[11px] text-muted-foreground shrink-0 hidden sm:inline">
+                    <span className="text-2xs text-muted-foreground shrink-0 hidden sm:inline">
                       Saved {formattedDate(group.date)} ({group.ageLabel})
                     </span>
 
                     {/* Tab count pill */}
-                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-normal">
+                    <Badge variant="secondary" className="text-2xs px-1.5 py-0 h-4 shrink-0 font-normal">
                       {group.tabCount} {group.tabCount === 1 ? 'tab' : 'tabs'}
                     </Badge>
 
@@ -759,7 +759,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                     {group.tabCount <= 2 && (
                       <Badge
                         variant="outline"
-                        className="text-[9px] px-1.5 py-0 h-4 text-highlight border-highlight/30 bg-highlight/10 font-medium shrink-0 hidden md:inline-flex"
+                        className="text-2xs px-1.5 py-0 h-4 text-highlight border-highlight/30 bg-highlight/10 font-medium shrink-0 hidden md:inline-flex"
                       >
                         Small (1–2 tabs)
                       </Badge>
@@ -770,7 +770,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                       {group.topDomains.map((d) => (
                         <span
                           key={d.domain}
-                          className="text-[10px] text-muted-foreground bg-muted/40 px-1.5 py-0.5 rounded border border-border/40 truncate max-w-[100px]"
+                          className="text-2xs text-muted-foreground bg-muted/40 px-1.5 py-0.5 rounded border border-border/40 truncate max-w-[100px]"
                           title={`${d.count} tabs from ${d.domain}`}
                         >
                           {d.domain}
@@ -787,7 +787,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                         variant="ghost"
                         size="sm"
                         onClick={() => toggleSelectGroup(group.id)}
-                        className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                        className="h-6 px-2 text-2xs text-muted-foreground hover:text-foreground"
                         title="Keep this collection on your active dashboard"
                       >
                         Keep Active
@@ -797,7 +797,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                         variant="ghost"
                         size="sm"
                         onClick={() => toggleSelectGroup(group.id)}
-                        className="h-6 px-2 text-[11px] text-primary hover:text-primary font-medium"
+                        className="h-6 px-2 text-2xs text-primary hover:text-primary font-medium"
                         title="Include in Move to Archive"
                       >
                         Mark to Archive
@@ -809,7 +809,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                       variant="outline"
                       size="sm"
                       onClick={() => setArchiveModalTarget([group])}
-                      className="h-6 px-2 text-[11px] gap-1 text-archive border-archive/30 hover:bg-archive/10"
+                      className="h-6 px-2 text-2xs gap-1 text-archive border-archive/30 hover:bg-archive/10"
                       title="Move this collection to Archive"
                     >
                       <Archive className="w-3 h-3" />
@@ -851,7 +851,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                                 {tab.title || tab.url}
                               </span>
                               {domain && (
-                                <span className="text-[10px] text-muted-foreground font-mono shrink-0 px-1 py-0.2 rounded bg-muted/50 border border-border/40">
+                                <span className="text-2xs text-muted-foreground font-mono shrink-0 px-1 py-0.2 rounded bg-muted/50 border border-border/40">
                                   {domain}
                                 </span>
                               )}
@@ -929,7 +929,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
                 <ShieldCheck className="w-4 h-4 text-success" />
                 <span>What will happen:</span>
               </div>
-              <ul className="space-y-1.5 text-[11px] text-muted-foreground pl-5 list-disc">
+              <ul className="space-y-1.5 text-2xs text-muted-foreground pl-5 list-disc">
                 <li>
                   <strong className="text-foreground">
                     {archiveModalTarget?.length}{' '}
@@ -985,7 +985,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
           <div className="py-2 space-y-3 text-xs">
             <div className="space-y-1">
-              <label className="font-medium text-foreground text-[11px]">Consolidated Collection Name</label>
+              <label className="font-medium text-foreground text-2xs">Consolidated Collection Name</label>
               <Input
                 value={bundleCustomName}
                 onChange={(e) => setBundleCustomName(e.target.value)}
@@ -995,7 +995,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-medium text-foreground text-[11px]">Collection Color Tag</label>
+              <label className="font-medium text-foreground text-2xs">Collection Color Tag</label>
               <div className="flex items-center gap-1.5 flex-wrap">
                 {COLOR_OPTIONS.map((c) => (
                   <button
@@ -1016,7 +1016,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
               </div>
             </div>
 
-            <div className="rounded-lg bg-highlight/10 border border-highlight/20 p-2.5 text-[11px] text-muted-foreground space-y-1">
+            <div className="rounded-lg bg-highlight/10 border border-highlight/20 p-2.5 text-2xs text-muted-foreground space-y-1">
               <p className="font-medium text-highlight">
                 Safe consolidation guarantee:
               </p>

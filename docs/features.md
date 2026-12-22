@@ -104,7 +104,7 @@ The page title is the name of the sidebar item you chose (Dashboard, Archive, Re
 
 The current view, search, filters and sort are not persisted.
 
-When the header is narrower than 900 px, Color, Sort, **Restore All** and **Group Intelligently** show only their icons (the name stays in the tooltip and for screen readers), below 760 px the search box narrows, and below 640 px the page title is kept for screen readers only (the sidebar rail still marks the current view). **Save Window** always keeps its label. The card grid fits as many columns as the space allows (cards at least 280 px wide, 240 px in Compact).
+When the header is narrower than 1100 px, Color and Sort show only their icons, and below 900 px **Restore All** and **Group Intelligently** do too (the name stays in the tooltip and for screen readers), below 760 px the search box narrows, and below 640 px the page title is kept for screen readers only (the sidebar rail still marks the current view). **Save Window** always keeps its label. The card grid fits as many columns as the space allows (cards at least 280 px wide, 240 px in Compact).
 
 ---
 

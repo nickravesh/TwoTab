@@ -890,7 +890,7 @@ export function TabGroupInspectorModal({
             </form>
           )}
           {isAddingTab && addTabError && (
-            <p id="inspector-add-error" role="alert" className="text-[11px] text-destructive px-1">
+            <p id="inspector-add-error" role="alert" className="text-2xs text-destructive px-1">
               {addTabError}
             </p>
           )}
@@ -940,7 +940,7 @@ export function TabGroupInspectorModal({
                       }}
                     />
                     <span>{domain}</span>
-                    <span className="text-[10px] opacity-75">({count})</span>
+                    <span className="text-2xs opacity-75">({count})</span>
                   </button>
                 ))}
               {/* Spacer so the last chip can scroll past the fade mask */}
@@ -1068,7 +1068,7 @@ export function TabGroupInspectorModal({
                       <span dir="auto" className="text-xs font-medium text-foreground truncate">
                         <HighlightedText text={tab.title || tab.url} query={searchQuery} />
                       </span>
-                      <span className="text-[11px] text-muted-foreground truncate font-mono">
+                      <span className="text-2xs text-muted-foreground truncate font-mono">
                         <HighlightedText text={formatDisplayUrl(tab.url)} query={searchQuery} />
                       </span>
                     </div>

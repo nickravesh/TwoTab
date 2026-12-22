@@ -703,7 +703,7 @@ function ListCardItem({
               </button>
             </div>
           )}
-          <Badge variant="outline" className="text-[11px] font-medium border-border/40 dark:border-border/60 bg-card/80 dark:bg-muted/60 text-muted-foreground shrink-0 whitespace-nowrap shadow-2xs">
+          <Badge variant="outline" className="text-2xs font-medium border-border/40 dark:border-border/60 bg-card/80 dark:bg-muted/60 text-muted-foreground shrink-0 whitespace-nowrap shadow-2xs">
             {tabCountLabel(group.tabs.length, fullTabCount(group.id))} • {getRelativeTime(group.date)}
           </Badge>
         </div>
@@ -1395,6 +1395,8 @@ function AppContent() {
   // (small window or open sidebar), so Save Window always stays visible.
   const [headerRef, headerWidth] = useElementWidth<HTMLElement>();
   const compactToolbar = headerWidth < 900;
+  // Color and Sort give up their labels first: their icons and tooltips are enough.
+  const denseToolbar = headerWidth < 1100;
   const tightToolbar = headerWidth < 760;
   // Below this, the page title has no room left; the collapsed sidebar rail
   // already highlights the current view, so the title stays for screen readers only.
@@ -3004,7 +3006,7 @@ function AppContent() {
                 <div className="my-2.5 mx-auto w-6 h-[1px] bg-border/60" />
               ) : (
                 <div className="pt-5 pb-1.5 px-3.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Preferences</p>
+                  <p className="text-2xs font-bold uppercase tracking-wider text-muted-foreground">Preferences</p>
                 </div>
               )}
 
@@ -3044,8 +3046,8 @@ function AppContent() {
                 title={`Workspace Stats: ${totalSavedTabs} saved tabs, ${estRamSaved} RAM saved (rough estimate), ${allDashboardGroups.length} collections, ${archivedGroups.length} archived`}
                 aria-label={`Workspace Stats: ${totalSavedTabs} saved tabs`}
               >
-                <span className="text-[11px] font-bold text-foreground leading-none">{totalSavedTabs}</span>
-                <span className="text-[8px] text-muted-foreground font-semibold uppercase leading-none mt-0.5">tabs</span>
+                <span className="text-2xs font-bold text-foreground leading-none">{totalSavedTabs}</span>
+                <span className="text-2xs text-muted-foreground font-semibold uppercase leading-none mt-0.5">tabs</span>
               </div>
 
               {/* Collapsed GitHub Icon Button */}
@@ -3067,7 +3069,7 @@ function AppContent() {
               {/* Workspace Stats Card */}
               <div className="p-2.5 rounded-xl border border-border/70 bg-muted/30 dark:bg-muted/20 backdrop-blur-xs shadow-xs">
                 <div className="flex items-center justify-between mb-2 px-0.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary ring-2 ring-primary/25 inline-block shrink-0" />
                     Workspace Stats
                   </span>
@@ -3080,7 +3082,7 @@ function AppContent() {
                       <span className="text-xs font-bold text-foreground">{totalSavedTabs}</span>
                       <Bookmark className="w-3 h-3 text-primary/80" />
                     </div>
-                    <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Saved Tabs</span>
+                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">Saved Tabs</span>
                   </div>
 
                   {/* Stat 2: RAM Saved */}
@@ -3089,7 +3091,7 @@ function AppContent() {
                       <span className="text-xs font-bold text-foreground">{estRamSaved}</span>
                       <Zap className="w-3 h-3 text-warning dark:text-warning" />
                     </div>
-                    <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Est. RAM Saved</span>
+                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">Est. RAM Saved</span>
                   </div>
 
                   {/* Stat 3: Active Groups */}
@@ -3098,7 +3100,7 @@ function AppContent() {
                       <span className="text-xs font-bold text-foreground">{allDashboardGroups.length}</span>
                       <Folder className="w-3 h-3 text-primary/80" />
                     </div>
-                    <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Collections</span>
+                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">Collections</span>
                   </div>
 
                   {/* Stat 4: Archived Groups */}
@@ -3107,7 +3109,7 @@ function AppContent() {
                       <span className="text-xs font-bold text-foreground">{archivedGroups.length}</span>
                       <Archive className="w-3 h-3 text-primary/80" />
                     </div>
-                    <span className="text-[9px] text-muted-foreground font-medium mt-0.5">Archived</span>
+                    <span className="text-2xs text-muted-foreground font-medium mt-0.5">Archived</span>
                   </div>
                 </div>
               </div>
@@ -3127,11 +3129,11 @@ function AppContent() {
                     </svg>
                     <span>TwoTab</span>
                   </div>
-                  <Badge variant="outline" className="text-[10px] font-medium px-1.5 py-0 h-4 border-border/80 bg-background/80 text-muted-foreground shadow-2xs">
+                  <Badge variant="outline" className="text-2xs font-medium px-1.5 py-0 h-4 border-border/80 bg-background/80 text-muted-foreground shadow-2xs">
                     {getAppVersion()}
                   </Badge>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-muted-foreground group-hover:text-foreground transition-colors">
+                <div className="flex items-center justify-between text-2xs text-muted-foreground group-hover:text-foreground transition-colors">
                   <span>Open Source on GitHub</span>
                   <ExternalLink className="w-3 h-3 text-muted-foreground group-hover:text-primary transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </div>
@@ -3176,7 +3178,7 @@ function AppContent() {
                   {ctx.badge && !compactToolbar && (
                     <Badge
                       variant={ctx.badgeVariant}
-                      className="hidden sm:inline-flex text-[11px] font-medium px-2 py-0.5 h-5 bg-background/80 dark:bg-background/60 border-border/80 text-muted-foreground shadow-2xs"
+                      className="hidden sm:inline-flex text-2xs font-medium px-2 py-0.5 h-5 bg-background/80 dark:bg-background/60 border-border/80 text-muted-foreground shadow-2xs"
                     >
                       {ctx.badge}
                     </Badge>
@@ -3227,7 +3229,7 @@ function AppContent() {
                       <X className="w-3.5 h-3.5" />
                     </Button>
                   ) : (
-                    <kbd className="text-[10px] text-muted-foreground bg-muted/60 dark:bg-muted/40 border border-border/40 px-1 py-0.2 rounded font-mono pointer-events-none hidden md:inline-block mr-1">
+                    <kbd className="text-2xs text-muted-foreground bg-muted/60 dark:bg-muted/40 border border-border/40 px-1 py-0.2 rounded font-mono pointer-events-none hidden md:inline-block mr-1">
                       ⌘K
                     </kbd>
                   )}
@@ -3251,9 +3253,9 @@ function AppContent() {
                     aria-label="Filter by color tag"
                   >
                     <Tag className="w-3.5 h-3.5" />
-                    {!compactToolbar && <span>Color</span>}
+                    {!denseToolbar && <span>Color</span>}
                     {selectedColorFilters.size > 0 && (
-                      <span className="w-4 h-4 rounded-full bg-primary text-primary-foreground text-[10px] flex items-center justify-center font-bold">
+                      <span className="w-4 h-4 rounded-full bg-primary text-primary-foreground text-2xs flex items-center justify-center font-bold">
                         {selectedColorFilters.size}
                       </span>
                     )}
@@ -3265,7 +3267,7 @@ function AppContent() {
                     {selectedColorFilters.size > 0 && (
                       <button
                         onClick={() => setSelectedColorFilters(new Set())}
-                        className="text-[11px] text-primary hover:underline cursor-pointer font-medium"
+                        className="text-2xs text-primary hover:underline cursor-pointer font-medium"
                       >
                         Clear all
                       </button>
@@ -3302,7 +3304,7 @@ function AppContent() {
                             <span>{item.label}</span>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] text-muted-foreground">({count})</span>
+                            <span className="text-2xs text-muted-foreground">({count})</span>
                             <div
                               className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center ${
                                 isSelected ? 'bg-primary border-primary text-primary-foreground' : 'border-border bg-background'
@@ -3335,7 +3337,7 @@ function AppContent() {
                     aria-label={`Sort: ${SORT_OPTIONS.find((s) => s.id === sortOption)?.label || 'Sort'}`}
                   >
                     <ArrowUpDown className="w-3.5 h-3.5" />
-                    {!compactToolbar && <span>{SORT_OPTIONS.find((s) => s.id === sortOption)?.label || 'Sort'}</span>}
+                    {!denseToolbar && <span>{SORT_OPTIONS.find((s) => s.id === sortOption)?.label || 'Sort'}</span>}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56 p-1.5 bg-popover border-border shadow-apple-popover rounded-xl text-popover-foreground">
@@ -3353,7 +3355,7 @@ function AppContent() {
                         <span className={`font-medium ${sortOption === opt.id ? 'text-primary' : 'text-foreground group-hover/sort:text-primary group-focus/sort:text-primary transition-colors'}`}>
                           {opt.label}
                         </span>
-                        <span className={`text-[10px] font-normal transition-colors ${
+                        <span className={`text-2xs font-normal transition-colors ${
                           sortOption === opt.id ? 'text-primary/80' : 'text-muted-foreground group-hover/sort:text-foreground/90 group-focus/sort:text-foreground/90'
                         }`}>
                           {opt.description}
@@ -3426,7 +3428,7 @@ function AppContent() {
                     <Monitor className="w-4 h-4 text-muted-foreground" />
                     <div className="flex flex-col text-left">
                       <span>System Preference</span>
-                      <span className="text-[10px] text-muted-foreground font-normal">Auto match OS theme</span>
+                      <span className="text-2xs text-muted-foreground font-normal">Auto match OS theme</span>
                     </div>
                   </div>
                   {themeMode === 'system' && <span className="text-xs text-primary">✓</span>}
@@ -3434,7 +3436,7 @@ function AppContent() {
 
                 <Separator className="my-1.5 bg-border/60" />
 
-                <div className="px-2 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider text-left">
+                <div className="px-2 py-1 text-2xs font-semibold text-muted-foreground uppercase tracking-wider text-left">
                   Dark Themes
                 </div>
                 {THEME_PALETTES.filter(p => p.category === 'dark').map((palette) => (
@@ -3456,7 +3458,7 @@ function AppContent() {
                       </div>
                       <div className="flex flex-col min-w-0 text-left">
                         <span className="truncate font-medium text-foreground group-hover/theme:text-primary transition-colors">{palette.name}</span>
-                        <span className="text-[10px] text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal leading-snug whitespace-normal">{palette.description}</span>
+                        <span className="text-2xs text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal leading-snug whitespace-normal">{palette.description}</span>
                       </div>
                     </div>
                     {themeMode === palette.id && <span className="text-xs text-primary shrink-0 ml-1">✓</span>}
@@ -3465,7 +3467,7 @@ function AppContent() {
 
                 <Separator className="my-1.5 bg-border/60" />
 
-                <div className="px-2 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider text-left">
+                <div className="px-2 py-1 text-2xs font-semibold text-muted-foreground uppercase tracking-wider text-left">
                   Light Themes
                 </div>
                 {THEME_PALETTES.filter(p => p.category === 'light').map((palette) => (
@@ -3487,7 +3489,7 @@ function AppContent() {
                       </div>
                       <div className="flex flex-col min-w-0 text-left">
                         <span className="truncate font-medium text-foreground group-hover/theme:text-primary transition-colors">{palette.name}</span>
-                        <span className="text-[10px] text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal leading-snug whitespace-normal">{palette.description}</span>
+                        <span className="text-2xs text-muted-foreground group-hover/theme:text-foreground/90 transition-colors font-normal leading-snug whitespace-normal">{palette.description}</span>
                       </div>
                     </div>
                     {themeMode === palette.id && <span className="text-xs text-primary shrink-0 ml-1">✓</span>}
@@ -3526,7 +3528,7 @@ function AppContent() {
                       <LayoutDashboard className="w-4 h-4 text-primary" />
                       <span className="text-xs font-medium">Save Current Window</span>
                     </div>
-                    {shortcuts['save-window'] && <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-window']}</kbd>}
+                    {shortcuts['save-window'] && <kbd className="text-2xs bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-window']}</kbd>}
                   </DropdownMenuItem>
 
                   <DropdownMenuItem onClick={handleSaveAllWindows} className="cursor-pointer py-2 px-2.5 rounded-lg flex items-center justify-between hover:bg-muted focus:bg-muted">
@@ -3534,7 +3536,7 @@ function AppContent() {
                       <Layers className="w-4 h-4 text-primary" />
                       <span className="text-xs font-medium">Save All Windows</span>
                     </div>
-                    {shortcuts['save-all-windows'] && <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-all-windows']}</kbd>}
+                    {shortcuts['save-all-windows'] && <kbd className="text-2xs bg-muted/70 px-1.5 py-0.5 rounded font-mono text-muted-foreground">{shortcuts['save-all-windows']}</kbd>}
                   </DropdownMenuItem>
 
                   <div role="separator" className="my-1 h-px bg-border/60" />
@@ -3775,7 +3777,7 @@ function AppContent() {
                       </div>
                       <div className="text-left">
                         <div className="text-xs font-semibold">System Preference</div>
-                        <div className="text-[11px] text-muted-foreground font-normal">Automatically adapt to OS theme (Currently: {resolvedTheme})</div>
+                        <div className="text-2xs text-muted-foreground font-normal">Automatically adapt to OS theme (Currently: {resolvedTheme})</div>
                       </div>
                     </div>
                     {themeMode === 'system' && <span className="text-sm text-primary font-bold mr-2">✓ Active</span>}
@@ -3808,7 +3810,7 @@ function AppContent() {
                               <span className="text-xs font-semibold text-foreground truncate">{palette.name}</span>
                               {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                             </div>
-                            <span className="text-[10px] text-muted-foreground font-normal leading-snug whitespace-normal">{palette.description}</span>
+                            <span className="text-2xs text-muted-foreground font-normal leading-snug whitespace-normal">{palette.description}</span>
                           </div>
                         </button>
                       );
@@ -3829,11 +3831,11 @@ function AppContent() {
                         <div className="text-left">
                           <div className="text-xs font-semibold text-foreground flex items-center gap-2">
                             Advanced Display & Interface Settings
-                            <Badge variant="outline" className="text-[10px] font-normal border-border bg-background/80 text-muted-foreground">
+                            <Badge variant="outline" className="text-2xs font-normal border-border bg-background/80 text-muted-foreground">
                               {showAdvancedAppearance ? 'Expanded' : 'Custom'}
                             </Badge>
                           </div>
-                          <div className="text-[10px] text-muted-foreground mt-0.5">
+                          <div className="text-2xs text-muted-foreground mt-0.5">
                             Card density, ambient glow, favicons, typography scaling, OLED mode & film grain
                           </div>
                         </div>
@@ -3886,7 +3888,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
+                                    <div className="text-2xs text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -3930,7 +3932,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
+                                    <div className="text-2xs text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -3974,7 +3976,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
+                                    <div className="text-2xs text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -4018,7 +4020,7 @@ function AppContent() {
                                       {item.name}
                                       {isSelected && <span className="text-xs text-primary font-bold">✓</span>}
                                     </div>
-                                    <div className="text-[10px] text-muted-foreground leading-snug">{item.desc}</div>
+                                    <div className="text-2xs text-muted-foreground leading-snug">{item.desc}</div>
                                   </div>
                                 </button>
                               );
@@ -4102,7 +4104,7 @@ function AppContent() {
                       <div>
                         <div className="text-sm font-semibold text-foreground flex items-center gap-2">
                           Protect Pinned Tabs
-                          <Badge variant="outline" className="text-[10px] font-medium border text-muted-foreground border-border">
+                          <Badge variant="outline" className="text-2xs font-medium border text-muted-foreground border-border">
                             Recommended
                           </Badge>
                         </div>
@@ -4156,7 +4158,7 @@ function AppContent() {
                               <span key={id} className="flex items-center gap-1.5">
                                 {label}
                                 {shortcuts[id] ? (
-                                  <kbd className="text-[10px] bg-muted/70 px-1.5 py-0.5 rounded font-mono">{shortcuts[id]}</kbd>
+                                  <kbd className="text-2xs bg-muted/70 px-1.5 py-0.5 rounded font-mono">{shortcuts[id]}</kbd>
                                 ) : (
                                   <span className="italic">no key set</span>
                                 )}
@@ -4224,7 +4226,7 @@ function AppContent() {
                             <span className="text-xs font-semibold text-foreground">Dedicated New Window</span>
                             {userPreferences.restoreDestination === 'new_window' && <span className="text-xs text-primary font-bold">✓</span>}
                           </div>
-                          <p className="text-[11px] text-muted-foreground font-normal mt-0.5 leading-snug">
+                          <p className="text-2xs text-muted-foreground font-normal mt-0.5 leading-snug">
                             Opens the collection cleanly in its own new browser window (Default).
                           </p>
                         </div>
@@ -4247,7 +4249,7 @@ function AppContent() {
                             <span className="text-xs font-semibold text-foreground">Current Active Window</span>
                             {userPreferences.restoreDestination === 'current_window' && <span className="text-xs text-primary font-bold">✓</span>}
                           </div>
-                          <p className="text-[11px] text-muted-foreground font-normal mt-0.5 leading-snug">
+                          <p className="text-2xs text-muted-foreground font-normal mt-0.5 leading-snug">
                             Appends the restored tabs directly alongside your current open tabs.
                           </p>
                         </div>
@@ -4284,7 +4286,7 @@ function AppContent() {
                             <span className="text-xs font-semibold text-foreground">Keep in TwoTab</span>
                             {userPreferences.restoreBehavior === 'keep' && <span className="text-xs text-primary font-bold">✓</span>}
                           </div>
-                          <p className="text-[11px] text-muted-foreground font-normal mt-0.5 leading-snug">
+                          <p className="text-2xs text-muted-foreground font-normal mt-0.5 leading-snug">
                             Keeps the collection in your dashboard so you can restore it again (Bookmark style).
                           </p>
                         </div>
@@ -4307,7 +4309,7 @@ function AppContent() {
                             <span className="text-xs font-semibold text-foreground">Remove from TwoTab</span>
                             {userPreferences.restoreBehavior === 'remove' && <span className="text-xs text-primary font-bold">✓</span>}
                           </div>
-                          <p className="text-[11px] text-muted-foreground font-normal mt-0.5 leading-snug">
+                          <p className="text-2xs text-muted-foreground font-normal mt-0.5 leading-snug">
                             Automatically removes the collection once restored (Clean-slate style).
                           </p>
                         </div>
@@ -4383,7 +4385,7 @@ function AppContent() {
                             }`}
                           >
                             <div className="text-xs font-semibold">{opt.label}</div>
-                            <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
+                            <div className="text-2xs text-muted-foreground">{opt.desc}</div>
                           </button>
                         );
                       })}
@@ -4466,11 +4468,11 @@ function AppContent() {
                           >
                             <div className="flex items-center justify-between w-full">
                               <Icon className={`w-4 h-4 ${isSelected ? 'text-primary' : 'text-muted-foreground'}`} />
-                              {isSelected && <span className="text-[10px] text-primary font-bold">✓</span>}
+                              {isSelected && <span className="text-2xs text-primary font-bold">✓</span>}
                             </div>
                             <div>
                               <div className="text-xs font-semibold">{fmt.label}</div>
-                              <div className="text-[10px] text-muted-foreground leading-snug">{fmt.desc}</div>
+                              <div className="text-2xs text-muted-foreground leading-snug">{fmt.desc}</div>
                             </div>
                           </button>
                         );
@@ -4539,7 +4541,7 @@ function AppContent() {
                         </div>
                         <div>
                           <div className="text-xs font-semibold text-foreground">Upload Backup / OneTab File</div>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">TwoTab JSON backups, HTML bookmarks, CSV, Markdown or OneTab .txt</p>
+                          <p className="text-2xs text-muted-foreground mt-0.5">TwoTab JSON backups, HTML bookmarks, CSV, Markdown or OneTab .txt</p>
                         </div>
                         <input
                           type="file"
@@ -4563,7 +4565,7 @@ function AppContent() {
                         <div className="space-y-1">
                           <div className="text-xs font-semibold text-foreground flex items-center justify-between">
                             <span>Paste OneTab / URL List</span>
-                            <span className="text-[10px] text-muted-foreground font-normal">url | title or plain URLs</span>
+                            <span className="text-2xs text-muted-foreground font-normal">url | title or plain URLs</span>
                           </div>
                           <textarea
                             ref={importBoxRef}
@@ -4571,7 +4573,7 @@ function AppContent() {
                             value={importText}
                             onChange={(e) => setImportText(e.target.value)}
                             placeholder="Paste OneTab text export here...&#10;https://example.com | Example Title&#10;https://github.com | GitHub"
-                            className="w-full h-20 text-[11px] font-mono p-2 rounded-lg bg-muted/40 border border-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary resize-none custom-scrollbar"
+                            className="w-full h-20 text-2xs font-mono p-2 rounded-lg bg-muted/40 border border-input text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary resize-none custom-scrollbar"
                           />
                         </div>
                         <Button
@@ -4607,7 +4609,7 @@ function AppContent() {
                         <div className="flex items-center gap-2">
                           <RefreshCw className="w-4 h-4 text-primary" />
                           <span className="text-sm font-semibold text-foreground">Backups</span>
-                          <Badge variant="outline" className="text-[10px] font-semibold text-success border-success/30 bg-success/10 flex items-center gap-1.5">
+                          <Badge variant="outline" className="text-2xs font-semibold text-success border-success/30 bg-success/10 flex items-center gap-1.5">
                             <span className="w-1.5 h-1.5 rounded-full bg-success ring-2 ring-success/25 inline-block shrink-0" /> Active (Every 6h)
                           </Badge>
                         </div>
@@ -4636,7 +4638,7 @@ function AppContent() {
                       <div className="space-y-2">
                         <div className="text-xs font-semibold text-foreground flex items-center justify-between">
                           <span>Snapshots</span>
-                          <span className="text-[10px] text-muted-foreground">{backupSnapshots.length} of {MAX_BACKUP_SNAPSHOTS} kept</span>
+                          <span className="text-2xs text-muted-foreground">{backupSnapshots.length} of {MAX_BACKUP_SNAPSHOTS} kept</span>
                         </div>
                         <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
                           {backupSnapshots.map((snap) => {
@@ -4784,36 +4786,36 @@ function AppContent() {
                 <CardContent className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="p-3 rounded-xl bg-muted/40 border border-border/60">
-                      <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                      <div className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">
                         Stored In
                       </div>
                       <div className="text-sm font-bold text-foreground flex items-center gap-1.5">
                         <Database className="w-4 h-4 text-primary" />
                         <span>This browser</span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">No size limit</div>
+                      <div className="text-2xs text-muted-foreground mt-0.5">No size limit</div>
                     </div>
 
                     <div className="p-3 rounded-xl bg-muted/40 border border-border/60">
-                      <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                      <div className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">
                         Space Utilized
                       </div>
                       <div className="text-sm font-bold text-foreground flex items-center gap-1.5">
                         <HardDrive className="w-4 h-4 text-primary" />
                         <span>{healthStatus ? `${(healthStatus.bytesUsed / 1024).toFixed(1)} KB` : 'Checking...'}</span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">On this device only</div>
+                      <div className="text-2xs text-muted-foreground mt-0.5">On this device only</div>
                     </div>
 
                     <div className="p-3 rounded-xl bg-muted/40 border border-border/60">
-                      <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mb-1">
+                      <div className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider mb-1">
                         Data Check
                       </div>
                       <div className="text-sm font-bold text-foreground flex items-center gap-1.5">
                         <ShieldCheck className="w-4 h-4 text-success" />
                         <span>{healthStatus === null ? 'Checking…' : healthStatus.valid ? 'All good' : 'Needs attention'}</span>
                       </div>
-                      <div className="text-[10px] text-muted-foreground mt-0.5">{healthStatus === null || healthStatus.valid ? 'Every collection is readable' : 'See the problems below'}</div>
+                      <div className="text-2xs text-muted-foreground mt-0.5">{healthStatus === null || healthStatus.valid ? 'Every collection is readable' : 'See the problems below'}</div>
                     </div>
                   </div>
 
@@ -4822,7 +4824,7 @@ function AppContent() {
                       <div className="font-bold flex items-center gap-1.5">
                         <ShieldAlert className="w-4 h-4" /> Detected Issues:
                       </div>
-                      <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+                      <ul className="list-disc pl-5 space-y-0.5 text-2xs">
                         {healthStatus.errors.map((err, i) => (
                           <li key={i}>{err}</li>
                         ))}

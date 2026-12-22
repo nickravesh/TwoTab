@@ -184,7 +184,7 @@ export const ProgressDialog: React.FC<ProgressDialogProps> = ({
                 {timeLeft !== 'Less than a minute left' && ' · keep this TwoTab tab open until it finishes'}
               </p>
             )}
-            <p className="text-[11px] text-muted-foreground text-center font-mono">
+            <p className="text-2xs text-muted-foreground text-center font-mono">
               {stage === 'downloading'
                 ? 'Downloading model files from Hugging Face • your tabs are not sent'
                 : 'Running on this device • your tabs are not sent anywhere'}

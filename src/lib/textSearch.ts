@@ -49,7 +49,8 @@ export function excerptFromMatch(text: string, query: string, lead = 28): string
   const first = query ? findMatches(text, query)[0] : undefined;
   if (!first || first[0] <= lead) return text;
   const cut = text.lastIndexOf(' ', first[0] - 8);
-  return `…${text.slice(cut > 0 ? cut + 1 : first[0])}`;
+  // An address has no spaces: show a little of what comes before instead.
+  return `…${text.slice(cut > 0 && first[0] - cut < 40 ? cut + 1 : first[0] - 12)}`;
 }
 
 /** Where the words of `query` appear in `text`, as [start, end) ranges in order, without overlaps. */

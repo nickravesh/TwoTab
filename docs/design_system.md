@@ -67,7 +67,7 @@ These are stored in `twotab_user_preferences`; see [data_schema.md](data_schema.
 | Preference | Effect |
 |---|---|
 | `oledBlack` | Adds `html.oled-true-black`. Dark backgrounds become `#000` and surfaces become neutral grey, which also neutralises the tinted dark themes |
-| `uiScale` | `data-ui-scale` sets the root font size: 13 / 14 / 15.5 px |
+| `uiScale` | `data-ui-scale` sets the root font size: 13 / 14 / 15.5 px. Every text size is a rem step (`text-2xs` 11 px, `text-xs` 12 px, `text-sm` 13 px at Standard), so it reaches all text. Fixed sizes such as `text-[10px]` fail `designTokens.test.ts` |
 | `enableFilmGrain` | Toggles the noise overlay |
 | `ambientGlow` | Background glow intensity |
 | `faviconStyle` | Favicon rendering |

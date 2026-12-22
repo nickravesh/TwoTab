@@ -409,7 +409,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
               }}
             />
           ) : (
-            <span className="w-4 h-4 shrink-0 rounded-full bg-muted/80 text-[8px] font-bold font-mono flex items-center justify-center text-foreground/80">
+            <span className="w-4 h-4 shrink-0 rounded-full bg-muted/80 text-2xs font-bold font-mono flex items-center justify-center text-foreground/80">
               {initial}
             </span>
           )}
@@ -421,7 +421,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
           >
             {tab.title || tab.url || 'Untitled Tab'}
           </span>
-          <span className="text-[10px] font-mono text-muted-foreground shrink-0 px-1.5 py-0.5 rounded bg-muted/40">
+          <span className="text-2xs font-mono text-muted-foreground shrink-0 px-1.5 py-0.5 rounded bg-muted/40">
             {host}
           </span>
         </div>
@@ -432,7 +432,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
               variant="outline"
               size="sm"
               onClick={() => handleAssignTabToGroup(tab, suggested.id)}
-              className="h-6 px-2 text-[11px] gap-1 rounded-md font-medium max-w-[220px]"
+              className="h-6 px-2 text-2xs gap-1 rounded-md font-medium max-w-[220px]"
               title={`Add to ${suggested.name}`}
             >
               <Plus className="w-3 h-3 shrink-0" />
@@ -445,7 +445,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-6 px-2 text-[11px] gap-1 text-primary hover:bg-primary/10 rounded-md font-medium"
+                  className="h-6 px-2 text-2xs gap-1 text-primary hover:bg-primary/10 rounded-md font-medium"
                 >
                   <span>Move to</span>
                   <ChevronDown className="w-2.5 h-2.5" />
@@ -501,7 +501,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   {cachedTimestamp && (
                     <Badge
                       variant="outline"
-                      className="h-5 px-2 text-[10px] font-medium bg-success/10 text-success border-success/20 gap-1 rounded-full shrink-0"
+                      className="h-5 px-2 text-2xs font-medium bg-success/10 text-success border-success/20 gap-1 rounded-full shrink-0"
                       title={`Scanned ${new Date(cachedTimestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
                     >
                       <Clock className="w-2.5 h-2.5 text-success" />
@@ -526,7 +526,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   aria-busy={isRegrouping}
                   className="hidden md:flex items-center gap-1 p-0.5 rounded-full bg-muted/60 border border-border/50 text-xs shadow-sm"
                 >
-                  <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider pl-2 pr-1 flex items-center gap-1">
+                  <span className="text-2xs font-semibold text-muted-foreground uppercase tracking-wider pl-2 pr-1 flex items-center gap-1">
                     {isRegrouping && <Loader2 className="w-3 h-3 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                     {isRegrouping && regroupProgress > 0 ? `Regrouping ${Math.round(regroupProgress * 100)}%` : 'Groups:'}
                   </span>
@@ -541,7 +541,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                         disabled={isRegrouping}
                         onClick={() => handleGranularitySelect(level.threshold)}
                         className={cn(
-                          'px-2.5 py-1 rounded-full text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait',
+                          'px-2.5 py-1 rounded-full text-2xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait',
                           active
                             ? 'bg-card text-foreground font-semibold shadow-sm'
                             : 'text-muted-foreground hover:text-foreground'
@@ -606,14 +606,14 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   size="sm"
                   variant="ghost"
                   onClick={() => setPendingGranularity(null)}
-                  className="h-6 text-[11px] px-2.5 rounded-lg"
+                  className="h-6 text-2xs px-2.5 rounded-lg"
                 >
                   Cancel
                 </Button>
                 <Button
                   size="sm"
                   onClick={() => applyGranularity(pendingGranularity)}
-                  className="h-6 text-[11px] px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
+                  className="h-6 text-2xs px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
                 >
                   Re-cluster
                 </Button>
@@ -632,7 +632,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   size="sm"
                   variant="ghost"
                   onClick={() => setConfirmRescan(false)}
-                  className="h-6 text-[11px] px-2.5 rounded-lg"
+                  className="h-6 text-2xs px-2.5 rounded-lg"
                 >
                   Cancel
                 </Button>
@@ -642,7 +642,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     setConfirmRescan(false);
                     onRescan?.();
                   }}
-                  className="h-6 text-[11px] px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
+                  className="h-6 text-2xs px-3 rounded-lg bg-warning hover:bg-warning/90 text-white font-medium"
                 >
                   Re-scan
                 </Button>
@@ -785,7 +785,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <Badge
                             variant="outline"
-                            className="text-[11px] font-medium shrink-0 rounded-full px-2 py-0.5 bg-card/80 dark:bg-muted/60 border-border/40 dark:border-border/60 shadow-2xs"
+                            className="text-2xs font-medium shrink-0 rounded-full px-2 py-0.5 bg-card/80 dark:bg-muted/60 border-border/40 dark:border-border/60 shadow-2xs"
                           >
                             {tabCount} {tabCount === 1 ? 'tab' : 'tabs'}
                           </Badge>
@@ -803,7 +803,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                               </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="p-2 min-w-[160px]">
-                              <DropdownMenuLabel className="text-[10px] uppercase font-bold text-muted-foreground px-1 pb-1.5">
+                              <DropdownMenuLabel className="text-2xs uppercase font-bold text-muted-foreground px-1 pb-1.5">
                                 Group Color
                               </DropdownMenuLabel>
                               <div className="grid grid-cols-5 gap-2 p-1">
@@ -837,7 +837,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                       </div>
 
                       {/* Where the tabs come from */}
-                      <div className="text-[11px] text-muted-foreground font-mono pt-0.5 truncate">
+                      <div className="text-2xs text-muted-foreground font-mono pt-0.5 truncate">
                         {topDomains.map(([d]) => d).join(' · ')}
                       </div>
                     </div>
@@ -864,7 +864,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                                 }}
                               />
                             ) : (
-                              <span className="w-4 h-4 shrink-0 rounded-full bg-muted/80 text-[8px] font-bold font-mono flex items-center justify-center text-foreground/80">
+                              <span className="w-4 h-4 shrink-0 rounded-full bg-muted/80 text-2xs font-bold font-mono flex items-center justify-center text-foreground/80">
                                 {initial}
                               </span>
                             )}
@@ -876,7 +876,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             >
                               {tab.title || tab.url || 'Untitled Tab'}
                             </span>
-                            <span className="text-[10px] text-muted-foreground shrink-0 font-mono px-1.5 py-0.5 rounded bg-muted/40">
+                            <span className="text-2xs text-muted-foreground shrink-0 font-mono px-1.5 py-0.5 rounded bg-muted/40">
                               {host}
                             </span>
 
@@ -896,7 +896,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     </div>
 
                     {/* Card Tier 3: Fixed Footer */}
-                    <div className="shrink-0 bg-muted/15 dark:bg-card/95 border-t border-border/30 dark:border-border/30 px-3.5 py-2.5 flex justify-between items-center text-[11px] text-muted-foreground backdrop-blur-xs">
+                    <div className="shrink-0 bg-muted/15 dark:bg-card/95 border-t border-border/30 dark:border-border/30 px-3.5 py-2.5 flex justify-between items-center text-2xs text-muted-foreground backdrop-blur-xs">
                       <span>
                         {!kept
                           ? 'Skipped: these tabs stay where they are'
@@ -904,7 +904,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                             ? `${visibleTabs.length} of ${tabCount} tabs match`
                             : `${tabCount} ${tabCount === 1 ? 'tab' : 'tabs'} included`}
                       </span>
-                      <span className="text-muted-foreground text-[10px]">Hover ✕ to exclude</span>
+                      <span className="text-muted-foreground text-2xs">Hover ✕ to exclude</span>
                     </div>
                   </div>
                 );
@@ -922,7 +922,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                 <h3 id="needs-a-look-heading" className="font-semibold text-foreground/90">
                   Needs a look ({needsALook.length} {needsALook.length === 1 ? 'tab' : 'tabs'})
                 </h3>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-2xs text-muted-foreground">
                   These might belong to a group. Add the ones that fit; the rest stay where they are.
                 </span>
               </div>
@@ -952,7 +952,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                     Not grouped ({notGrouped.length} {notGrouped.length === 1 ? 'tab' : 'tabs'})
                   </span>
                 </div>
-                <span className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                <span className="text-2xs text-muted-foreground flex items-center gap-1.5">
                   <HelpCircle className="w-3.5 h-3.5 text-muted-foreground" />
                   These stay in the collections they are in now
                 </span>
@@ -969,7 +969,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
 
         {/* Tier 3: Fixed Footer */}
         <DialogFooter className="shrink-0 bg-card border-t border-border px-6 py-4 relative z-10 flex sm:justify-between items-center">
-          <p className="text-[11px] text-muted-foreground hidden sm:flex items-center gap-1.5">
+          <p className="text-2xs text-muted-foreground hidden sm:flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-success shrink-0" />
             <span>A safety snapshot is automatically created before applying.</span>
           </p>

@@ -667,23 +667,23 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         {cluster.rootDomain}
                       </span>
                       {cluster.groupsCount >= 2 ? (
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-warning/40 text-warning bg-warning/10 font-medium shrink-0">
+                        <Badge variant="outline" className="text-2xs px-1.5 py-0 h-4 border-warning/40 text-warning bg-warning/10 font-medium shrink-0">
                           Scattered in {cluster.groupsCount} collections
                         </Badge>
                       ) : isJustConsolidated ? (
-                        <Badge variant="outline" className="text-[9px] px-2 py-0 h-4 border-success/60 text-success bg-success/10 font-bold gap-1 animate-pulse shrink-0">
+                        <Badge variant="outline" className="text-2xs px-2 py-0 h-4 border-success/60 text-success bg-success/10 font-bold gap-1 animate-pulse shrink-0">
                           <Sparkles className="w-2.5 h-2.5 text-success" />
                           Just Consolidated!
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0 h-4 border-success/40 text-success bg-success/10 font-medium gap-1 shrink-0">
+                        <Badge variant="outline" className="text-2xs px-1.5 py-0 h-4 border-success/40 text-success bg-success/10 font-medium gap-1 shrink-0">
                           <Check className="w-2.5 h-2.5 text-success" />
                           Organized (1 collection)
                         </Badge>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
+                    <div className="flex items-center gap-2 text-2xs text-muted-foreground truncate">
                       <span>{cluster.totalTabs} {cluster.totalTabs === 1 ? 'tab' : 'tabs'}</span>
                       <span className="text-muted-foreground">•</span>
                       <span>Saved across {cluster.groupsCount} {cluster.groupsCount === 1 ? 'collection' : 'collections'}</span>
@@ -755,12 +755,12 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                 <CardContent className="p-3.5 sm:p-4 space-y-3 bg-background/20 animate-in fade-in-50 duration-150">
                   {/* Subdomain Breakdown Chips */}
                   {cluster.subdomains.length > 1 && (
-                    <div className="flex items-center gap-1.5 flex-wrap pb-1 border-b border-border/50 text-[11px]">
+                    <div className="flex items-center gap-1.5 flex-wrap pb-1 border-b border-border/50 text-2xs">
                       <span className="text-muted-foreground font-medium">Subdomains:</span>
                       {cluster.subdomains.map((sub, sIdx) => (
                         <span
                           key={sIdx}
-                          className="px-2 py-0.5 rounded-md bg-muted/60 text-muted-foreground border border-border/60 text-[10px] font-mono"
+                          className="px-2 py-0.5 rounded-md bg-muted/60 text-muted-foreground border border-border/60 text-2xs font-mono"
                         >
                           {sub.subdomain} <strong className="text-foreground">({sub.count})</strong>
                         </span>
@@ -781,7 +781,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                             <span dir="auto" className="font-medium text-foreground truncate block">
                               {instance.title}
                             </span>
-                            <span className="text-[10px] text-muted-foreground font-mono truncate block">
+                            <span className="text-2xs text-muted-foreground font-mono truncate block">
                               {instance.url}
                             </span>
                           </div>
@@ -789,7 +789,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
                         <div className="flex items-center gap-1.5 shrink-0 ml-2">
                           {/* Source Group Tag */}
-                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground bg-muted/40 px-2 py-0.5 rounded-md border border-border/50 max-w-[120px] sm:max-w-[160px]">
+                          <div className="flex items-center gap-1.5 text-2xs text-muted-foreground bg-muted/40 px-2 py-0.5 rounded-md border border-border/50 max-w-[120px] sm:max-w-[160px]">
                             {instance.groupColor && GROUP_COLOR_MAP[instance.groupColor] && (
                               <span
                                 className="w-2 h-2 rounded-full shrink-0 shadow-2xs"
@@ -884,7 +884,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         />
                         <div>
                           <strong className="text-foreground font-semibold">Move tabs to new collection</strong>
-                          <span className="text-[11px] text-muted-foreground block">
+                          <span className="text-2xs text-muted-foreground block">
                             Moves the tabs out of their old collections and removes any left empty. (Recommended)
                           </span>
                         </div>
@@ -900,7 +900,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         />
                         <div>
                           <strong className="text-foreground font-semibold">Copy tabs to new collection</strong>
-                          <span className="text-[11px] text-muted-foreground block">
+                          <span className="text-2xs text-muted-foreground block">
                             Copies tabs into the new collection, leaving the original collections untouched.
                           </span>
                         </div>
@@ -1055,7 +1055,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                       </button>
                     ))}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-2xs text-muted-foreground">
                     Websites with at least {minThreshold} tabs will get their own dedicated collection. Smaller, single-link sites will be neatly stored in a <em>"Miscellaneous & Single Links"</em> collection.
                   </p>
                 </div>
@@ -1064,11 +1064,11 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                   <div className="p-3 bg-muted/40 rounded-xl border border-border/70 space-y-2 text-xs animate-in fade-in duration-150">
                     <div className="flex items-center justify-between text-xs font-semibold text-foreground">
                       <span>Organization Preview:</span>
-                      <span className="text-[11px] text-primary font-bold">
+                      <span className="text-2xs text-primary font-bold">
                         {autoOrganizePreview.totalGroups} new {autoOrganizePreview.totalGroups === 1 ? 'collection' : 'collections'}
                       </span>
                     </div>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-2xs text-muted-foreground">
                       Creates <strong>{autoOrganizePreview.qualified.length} dedicated {autoOrganizePreview.qualified.length === 1 ? 'collection' : 'collections'}</strong> ({autoOrganizePreview.qualifiedTabsCount} {autoOrganizePreview.qualifiedTabsCount === 1 ? 'tab' : 'tabs'})
                       {autoOrganizePreview.hasMisc ? ` and 1 miscellaneous collection (${autoOrganizePreview.miscTabsCount} ${autoOrganizePreview.miscTabsCount === 1 ? 'tab' : 'tabs'}).` : '.'}
                       {autoOrganizePreview.duplicatesRemoved > 0 && ` ${autoOrganizePreview.duplicatesRemoved} duplicate ${autoOrganizePreview.duplicatesRemoved === 1 ? 'link is' : 'links are'} merged.`}
@@ -1078,14 +1078,14 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                         {autoOrganizePreview.qualified.slice(0, 5).map((q) => (
                           <span
                             key={q.rootDomain}
-                            className="px-2 py-0.5 rounded-md bg-card border border-border/80 text-[10px] font-medium text-foreground flex items-center gap-1 shadow-xs"
+                            className="px-2 py-0.5 rounded-md bg-card border border-border/80 text-2xs font-medium text-foreground flex items-center gap-1 shadow-xs"
                           >
                             <span>{q.displayName}</span>
                             <span className="text-muted-foreground font-mono">({q.count})</span>
                           </span>
                         ))}
                         {autoOrganizePreview.qualified.length > 5 && (
-                          <span className="text-[10px] text-muted-foreground font-medium">
+                          <span className="text-2xs text-muted-foreground font-medium">
                             +{autoOrganizePreview.qualified.length - 5} more
                           </span>
                         )}

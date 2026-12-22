@@ -35,6 +35,7 @@ describe('excerptFromMatch', () => {
   it('starts near a match that would be cut off, and leaves other text alone', () => {
     const long = 'The complete and unabridged guide to planning a trip to Kyoto in spring';
     expect(excerptFromMatch(long, 'kyoto')).toBe('…trip to Kyoto in spring');
+    expect(excerptFromMatch('https://travel.example.com/search?q=ryokan+kyoto', 'kyoto')).toBe('…ch?q=ryokan+kyoto');
     expect(excerptFromMatch(long, 'complete')).toBe(long);
     expect(excerptFromMatch(long, 'osaka')).toBe(long);
     expect(excerptFromMatch(long, '')).toBe(long);

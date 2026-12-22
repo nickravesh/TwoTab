@@ -56,12 +56,12 @@ const ScopeSection: React.FC<SectionProps> = ({ title, hint, groups, selected, o
           <h3 id={headingId} className="text-xs font-semibold text-foreground">
             {title}
           </h3>
-          <p className="text-[11px] text-muted-foreground">{hint}</p>
+          <p className="text-2xs text-muted-foreground">{hint}</p>
         </div>
         <button
           type="button"
           onClick={() => onToggleAll(ids, !allSelected)}
-          className="shrink-0 text-[11px] font-medium text-primary hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="shrink-0 text-2xs font-medium text-primary hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {allSelected ? 'Select none' : 'Select all'}
         </button>
@@ -159,7 +159,7 @@ export const GroupingScopeDialog: React.FC<GroupingScopeDialogProps> = ({ open, 
         </div>
 
         <DialogFooter className="shrink-0 bg-card border-t border-border px-6 py-4 relative z-10 flex sm:justify-between items-center gap-2">
-          <p className="text-[11px] text-muted-foreground" aria-live="polite">
+          <p className="text-2xs text-muted-foreground" aria-live="polite">
             {chosen.length === 0
               ? 'Select at least one collection.'
               : chosenTabs < 2

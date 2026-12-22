@@ -54,8 +54,8 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
             <HardDrive className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">{MODEL_DOWNLOAD_SIZE_LABEL} One-Time Download</span>
-              <p className="text-muted-foreground text-[11px] leading-normal">
-                Downloads the compact (8-bit) ONNX model (<code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-[10px] border border-border/60">Xenova/all-MiniLM-L6-v2</code>) from <strong>huggingface.co</strong> into your browser&apos;s local cache. You can remove it later in Settings.
+              <p className="text-muted-foreground text-2xs leading-normal">
+                Downloads the compact (8-bit) ONNX model (<code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-2xs border border-border/60">Xenova/all-MiniLM-L6-v2</code>) from <strong>huggingface.co</strong> into your browser&apos;s local cache. You can remove it later in Settings.
               </p>
             </div>
           </div>
@@ -64,7 +64,7 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
             <ShieldCheck className="w-4 h-4 text-success shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">100% Local &amp; Private</span>
-              <p className="text-muted-foreground text-[11px] leading-normal">
+              <p className="text-muted-foreground text-2xs leading-normal">
                 All inference runs completely inside your browser. Your tabs, titles, and URLs are <strong>never</strong> transmitted to external servers, cloud APIs, or telemetry services.
               </p>
             </div>
@@ -74,7 +74,7 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({
             <Wifi className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground text-xs">Works Offline</span>
-              <p className="text-muted-foreground text-[11px] leading-normal">
+              <p className="text-muted-foreground text-2xs leading-normal">
                 Once downloaded and cached, the AI features work entirely offline without an active internet connection.
               </p>
             </div>

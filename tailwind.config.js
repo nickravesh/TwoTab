@@ -24,6 +24,13 @@ export default {
   				'sans-serif'
   			]
   		},
+  		// Text steps in rem, so Settings → UI Scale (which sets the root size: 13,
+  		// 14 or 15.5 px) reaches all of them. At Standard: 11, 12 and 13 px.
+  		fontSize: {
+  			'2xs': ['0.786rem', { lineHeight: '1.071rem' }],
+  			xs: ['0.857rem', { lineHeight: '1.143rem' }],
+  			sm: ['0.929rem', { lineHeight: '1.357rem' }]
+  		},
   		colors: {
   			border: 'hsl(var(--border))',
   			input: 'hsl(var(--input))',
