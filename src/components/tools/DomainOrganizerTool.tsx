@@ -5,6 +5,7 @@ import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { collectionName } from '@/lib/collectionName';
 import { createMatcher } from '@/lib/textSearch';
 import { useToast } from '@/components/Toaster';
+import { SnapshotNote } from './SnapshotNote';
 import {
   getLibraryDomainClusters,
   getDomainOrganizerSummary,
@@ -39,7 +40,6 @@ import {
   Check,
   CheckCircle2,
   AlertCircle,
-  ShieldCheck,
   Trash2,
   Layers,
   Globe,
@@ -997,15 +997,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                       </div>
                     )}
 
-                    <div className="p-2.5 bg-muted/40 rounded-xl border border-border/70 space-y-1">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                        Rolling Backup Protection
-                      </div>
-                      <p className="text-[10px] text-muted-foreground">
-                        An automatic restore snapshot is captured before modifying storage. You can revert anytime in Settings.
-                      </p>
-                    </div>
+                    <SnapshotNote />
                   </>
                 )}
               </div>
@@ -1102,15 +1094,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                   </div>
                 )}
 
-                <div className="p-2.5 bg-muted/40 rounded-xl border border-border/70 space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                    Automatic Rolling Backup Snapshot
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    A snapshot is created first, so you can restore your previous collections from Settings → Rolling Backups.
-                  </p>
-                </div>
+                <SnapshotNote />
               </div>
             </DialogDescription>
           </DialogHeader>
@@ -1140,15 +1124,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
                     Are you sure you want to permanently delete all <strong className="text-foreground">{confirmDeleteCluster.totalTabs} tabs</strong> from <strong className="text-foreground">{confirmDeleteCluster.displayName}</strong> ({confirmDeleteCluster.rootDomain}) across all {confirmDeleteCluster.groupsCount} groups?
                   </p>
                 )}
-                <div className="p-2.5 bg-muted/40 rounded-xl border border-border/70 space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                    Automatic Rolling Backup
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    A snapshot will be created before deletion, allowing you to undo this in Settings.
-                  </p>
-                </div>
+                <SnapshotNote />
               </div>
             </DialogDescription>
           </DialogHeader>

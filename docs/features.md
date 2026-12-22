@@ -45,7 +45,7 @@ Every save runs in the background service worker, so the same rules always apply
 The save shortcuts close tabs, so they are **off by default**, and they have **no default keys**: TwoTab reserves nothing, so websites, Chrome and other extensions keep every key.
 
 To use them:
-1. Turn on **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts** (or use the dashboard save menu → **Turn on keyboard shortcuts…**).
+1. Turn on **Settings → Saving & Restoring → Keyboard Shortcuts** (or use the dashboard save menu → **Turn on keyboard shortcuts…**).
 2. Choose **Choose keys…** and pick a key for each action at `chrome://extensions/shortcuts`. Chrome only lets you set extension keys on that page.
 
 Once they are on:
@@ -142,7 +142,7 @@ While you search, a card shows only the tabs that match, its count reads like "1
 
 ### Restoring
 
-Restores follow **Settings → Tab Workflow & Restoration Rules**:
+Restores follow **Settings → Saving & Restoring**:
 
 - **Destination:** a new window (default) or the current window.
 - **After restoring:** keep the collection (default) or remove it. Remove also works for archived collections. It takes out only the tabs that were opened: browser pages (`chrome://` and similar) can't be reopened by an extension, so they stay saved and the message says so.
@@ -244,20 +244,20 @@ The list is capped by **Recently Closed Retention Limit** (default 50).
 
 Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, Film Grain, Search by meaning, Offer to sort new tabs) is the same switch, announced to screen readers as on or off.
 
-1. **Appearance & Curated Themes**
+1. **Appearance**
    - System, plus 9 palettes.
    - **Advanced Display:** Card Density, Ambient Glow, Favicon Style, UI Scale, OLED True Black, Film Grain.
-2. **Tab Workflow & Restoration Rules**
+2. **Saving & Restoring**
    - Protect Pinned Tabs
    - Keyboard Shortcuts (off by default)
    - Restore Destination
    - After-Restore Behavior
    - Recently Closed Retention Limit
    - **Dormant Tab Restoration**
-3. **Multi-Format Data Hub & Backup**
+3. **Import, Export & Backups**
    - **Export:** JSON, Markdown, OneTab TXT, HTML Bookmarks or CSV. Download a file, or copy to the clipboard.
    - **Import:** from a file or pasted text. **Merge (Safe)** adds to your library. **Replace All** asks for confirmation and takes a snapshot first. If a list holds lines with no address, the result says how many were not imported, and **Show** lists them. Suspended tabs are imported as the page they stand for.
-   - **Automated Rolling Backups:** a snapshot every 6 hours and before every bulk change; the 10 most recent are kept. **Backup Now**; **Restore** asks for confirmation.
+   - **Backups:** a snapshot every 6 hours and before every bulk change; the 10 most recent are kept. **Backup Now**; **Restore** asks for confirmation.
 4. **On-device AI**
    - **AI model** status, with **Remove Model**.
    - **Search by meaning** (the same setting as the sparkles button in the search box; turning it on asks before the model is downloaded).

@@ -131,7 +131,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         text = await toast.undo();
       } catch (e: any) {
         console.error('[TwoTab] Undo failed:', e);
-        text = `Could not undo: ${e?.message || 'unknown error'}. A backup is in Settings → Rolling Backups.`;
+        text = `Could not undo: ${e?.message || 'unknown error'}. A backup is in Settings → Backups.`;
         type = 'error';
       }
       undoingRef.current.delete(toast.id);

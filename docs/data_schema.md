@@ -98,7 +98,7 @@ A collection with no name is shown by its tabs (`collectionName()` in `src/lib/c
 
 | Key | Default | Settings UI | Effect |
 |---|---|---|---|
-| `protectPinnedTabs` | `true` | Tab Workflow & Restoration Rules | Pinned tabs are neither saved nor closed |
+| `protectPinnedTabs` | `true` | Saving & Restoring | Pinned tabs are neither saved nor closed |
 | `restoreDestination` | `'new_window'` | same | Destination for card, popup and Restore All restores |
 | `restoreBehavior` | `'keep'` | same | `remove` takes the opened tabs out of the library (either list) after restoring; tabs that can't be opened stay |
 | `recentlyClosedLimit` | `50` | same (10 / 25 / 50 / 100 / 250 / 500) | Recently Closed cap |
@@ -144,7 +144,7 @@ All snapshot writes go through one internal function, called inside the storage 
 
 ### Restoring
 
-`restoreFromRollingBackup(ts)` overwrites both lists. It is available in Settings → Automated Rolling Backups, behind a confirmation.
+`restoreFromRollingBackup(ts)` overwrites both lists. It is available in Settings → Backups, behind a confirmation.
 
 ### Clear All Data (`clearAllData()`)
 
@@ -197,7 +197,7 @@ It is deleted when:
 
 ---
 
-## 6. Export formats (Settings → Multi-Format Data Hub & Backup)
+## 6. Export formats (Settings → Import, Export & Backups)
 
 - Every exporter includes **active and archived** groups.
 - Download names follow `twotab-export-YYYY-MM-DD.<ext>`.

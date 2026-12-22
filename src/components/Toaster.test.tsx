@@ -102,7 +102,7 @@ describe('Toaster', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('Could not undo: disk full');
-    expect(alert.textContent).toContain('Rolling Backups');
+    expect(alert.textContent).toContain('Settings → Backups');
   });
 
   it('a plain message replaces the last plain message but never an Undo', () => {

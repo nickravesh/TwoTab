@@ -1790,7 +1790,7 @@ const LEGACY_EMERGENCY_BACKUP_KEY = '_emergencyBackup';
  * Removes saved tab data: active groups, archived groups, Recently Closed and
  * derived caches, including the stored AI analysis of every tab (IndexedDB).
  * A rolling snapshot is taken first, so the library can be restored from
- * Settings → Rolling Backups. Preferences, theme and the snapshots themselves
+ * Settings → Backups. Preferences, theme and the snapshots themselves
  * are kept.
  */
 export async function clearAllData(): Promise<void> {

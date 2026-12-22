@@ -106,7 +106,7 @@ Then pin TwoTab from the puzzle-piece menu, so Save Window is one click away. It
 Bring your whole library across. Each OneTab group becomes a TwoTab collection, titles included.
 
 1. In OneTab, open **Export / Import URLs** and copy the text under **Export URLs**.
-2. In TwoTab, open **Settings**, then **Multi-Format Data Hub & Backup**.
+2. In TwoTab, open **Settings**, then **Import, Export & Backups**.
 3. Keep **Merge (Safe)** selected, paste the text into **Paste OneTab / URL List** and click **Parse & Import**.
 
 ## Everything else
@@ -158,7 +158,7 @@ Bring your whole library across. Each OneTab group becomes a TwoTab collection, 
 | <kbd>⌥</kbd> <kbd>↑</kbd> / <kbd>↓</kbd> | <kbd>Alt</kbd> <kbd>↑</kbd> / <kbd>↓</kbd> | Inspector | Move the focused tab |
 | <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>Delete</kbd> <kbd>Esc</kbd> | same | Inspector | Move focus, select, open, delete, close |
 
-The save shortcuts close tabs, so they are off until you turn them on in **Settings → Tab Workflow & Restoration Rules → Keyboard Shortcuts**. They come with no keys: TwoTab reserves nothing until you pick keys with **Choose keys…**, so websites, Chrome and your other extensions keep every key.
+The save shortcuts close tabs, so they are off until you turn them on in **Settings → Saving & Restoring → Keyboard Shortcuts**. They come with no keys: TwoTab reserves nothing until you pick keys with **Choose keys…**, so websites, Chrome and your other extensions keep every key.
 
 </details>
 

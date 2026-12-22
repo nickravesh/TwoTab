@@ -29,19 +29,19 @@ export interface ThemeOption {
 export const THEME_PALETTES: ThemeOption[] = [
   {
     id: 'midnight',
-    name: 'macOS Midnight',
+    name: 'Midnight',
     category: 'dark',
     bgHex: '#131316',
     accentHex: '#585bf0',
-    description: 'Titanium graphite & Apple system indigo',
+    description: 'Dark graphite with indigo',
   },
   {
     id: 'obsidian',
-    name: 'Raycast Obsidian',
+    name: 'Obsidian',
     category: 'dark',
     bgHex: '#0a0a0d',
     accentHex: '#7c4deb',
-    description: 'Pitch-black OLED & electric violet',
+    description: 'Near-black with violet',
   },
   {
     id: 'nord',
@@ -49,7 +49,7 @@ export const THEME_PALETTES: ThemeOption[] = [
     category: 'dark',
     bgHex: '#0f1513',
     accentHex: '#10b981',
-    description: 'Sub-arctic pine & emerald aurora mint',
+    description: 'Dark pine with emerald',
   },
   {
     id: 'ocean',
@@ -57,7 +57,7 @@ export const THEME_PALETTES: ThemeOption[] = [
     category: 'dark',
     bgHex: '#0f141c',
     accentHex: '#06b6d4',
-    description: 'Abyssal deep navy & electric cyan glow',
+    description: 'Deep navy with cyan',
   },
   {
     id: 'amber',
@@ -65,15 +65,15 @@ export const THEME_PALETTES: ThemeOption[] = [
     category: 'dark',
     bgHex: '#141210',
     accentHex: '#f59e0b',
-    description: 'Basalt charcoal & golden amber glow',
+    description: 'Warm charcoal with amber',
   },
   {
     id: 'light',
-    name: 'macOS Studio',
+    name: 'Studio',
     category: 'light',
     bgHex: '#f3f4f7',
     accentHex: '#4b42e4',
-    description: 'Frosted gallery canvas & studio indigo',
+    description: 'Light grey with indigo',
   },
   {
     id: 'paper',
@@ -81,7 +81,7 @@ export const THEME_PALETTES: ThemeOption[] = [
     category: 'light',
     bgHex: '#f5f1ea',
     accentHex: '#bf4908',
-    description: 'Cozy linen paper & terracotta accent',
+    description: 'Warm paper with terracotta',
   },
   {
     id: 'frost',
@@ -89,7 +89,7 @@ export const THEME_PALETTES: ThemeOption[] = [
     category: 'light',
     bgHex: '#edf4f3',
     accentHex: '#0c7a70',
-    description: 'Sub-zero arctic mist & pine teal',
+    description: 'Cool mist with teal',
   },
   {
     id: 'rose',
@@ -97,7 +97,7 @@ export const THEME_PALETTES: ThemeOption[] = [
     category: 'light',
     bgHex: '#f7eff1',
     accentHex: '#db1440',
-    description: 'Blushing silk & vibrant raspberry',
+    description: 'Soft blush with raspberry',
   },
 ];
 

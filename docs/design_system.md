@@ -23,12 +23,12 @@ The design principles every change should follow are set out in the project's ag
 
 | id | Name | Category | Background | Accent |
 |---|---|---|---|---|
-| `midnight` | macOS Midnight | dark | `#131316` | `#585bf0` |
-| `obsidian` | Raycast Obsidian | dark | `#0a0a0d` | `#7c4deb` |
+| `midnight` | Midnight | dark | `#131316` | `#585bf0` |
+| `obsidian` | Obsidian | dark | `#0a0a0d` | `#7c4deb` |
 | `nord` | Nordic Aurora | dark | `#0f1513` | `#10b981` |
 | `ocean` | Cyber Ocean | dark | `#0f141c` | `#06b6d4` |
 | `amber` | Sunset Charcoal | dark | `#141210` | `#f59e0b` |
-| `light` | macOS Studio | light | `#f3f4f7` | `#4b42e4` |
+| `light` | Studio | light | `#f3f4f7` | `#4b42e4` |
 | `paper` | Warm Linen | light | `#f5f1ea` | `#bf4908` |
 | `frost` | Glacial Mist | light | `#edf4f3` | `#0c7a70` |
 | `rose` | Porcelain Rosé | light | `#f7eff1` | `#db1440` |
@@ -44,7 +44,7 @@ The design principles every change should follow are set out in the project's ag
 
 - the popup header dropdown;
 - the dashboard header dropdown;
-- the grid in Settings → Appearance & Curated Themes.
+- the grid in Settings → Appearance.
 
 ### How a theme is applied
 

@@ -4,6 +4,7 @@ import { type TabGroup } from '@/lib/storage';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { createMatcher } from '@/lib/textSearch';
 import { useToast } from '@/components/Toaster';
+import { SnapshotNote } from './SnapshotNote';
 import {
   findDuplicateClusters,
   findDuplicateGroups,
@@ -810,15 +811,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
                     {hiddenFuzzyCount} same-title {hiddenFuzzyCount === 1 ? 'match is' : 'matches are'} not included because {hiddenFuzzyCount === 1 ? 'it has' : 'they have'} different URLs. Review them under <strong className="text-foreground">Similar Titles</strong>.
                   </p>
                 )}
-                <div className="p-3 bg-muted/40 rounded-xl border border-border/70 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                    <ShieldCheck className="w-3.5 h-3.5 text-success" />
-                    Automatic Rolling Backup Snapshot
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    A snapshot is created before anything is removed. You can restore it from Settings → Rolling Backups.
-                  </p>
-                </div>
+                <SnapshotNote />
               </div>
             </DialogDescription>
           </DialogHeader>

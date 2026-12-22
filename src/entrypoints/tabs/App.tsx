@@ -1952,7 +1952,7 @@ function AppContent() {
       const snapshots = await getRollingBackupSnapshots();
       setBackupSnapshots(snapshots);
       if (created) {
-        showMessage('Rolling snapshot created successfully!');
+        showMessage('Snapshot saved');
       } else {
         showMessage('Snapshot up to date (no new changes detected)');
       }
@@ -2104,7 +2104,7 @@ function AppContent() {
     setClearAllConfirm(false);
     try {
       await clearAllData();
-      showMessage('All saved tabs cleared. A snapshot was kept in Rolling Backups.');
+      showMessage('All saved tabs cleared. A snapshot was kept in Settings → Backups.');
     } catch (e: any) {
       console.error('Error clearing data:', e);
       showMessage(`Could not clear data: ${e?.message || 'unknown error'}`, 'error');
@@ -2727,7 +2727,7 @@ function AppContent() {
             <AlertDialogDescription className="text-muted-foreground pt-1.5 text-sm leading-relaxed">
               Importing <strong className="text-foreground font-medium">{pendingReplaceImport?.label}</strong> in Replace mode removes all{' '}
               {allDashboardGroups.length} active and {archivedGroups.length} archived {allDashboardGroups.length + archivedGroups.length === 1 ? 'group' : 'groups'} and keeps only what is imported.
-              A snapshot of your current library is saved first, so you can undo this from Rolling Backups.
+              A snapshot of your current library is saved first, so you can go back to it from Settings → Backups.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:gap-0 pt-4">
@@ -3723,10 +3723,10 @@ function AppContent() {
                 <CardHeader>
                   <CardTitle className="text-foreground text-xl flex items-center gap-2">
                     <Palette className="w-5 h-5 text-primary" />
-                    Appearance & Curated Themes
+                    Appearance
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
-                    Choose how TwoTab looks on your device. Every theme dynamically harmonizes surfaces, accents, and borders in real time.
+                    Theme, card layout and text size.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-2 space-y-4">
@@ -3753,7 +3753,7 @@ function AppContent() {
                     {themeMode === 'system' && <span className="text-sm text-primary font-bold mr-2">✓ Active</span>}
                   </button>
 
-                  {/* 9 Curated Theme Palettes */}
+                  {/* 9 theme palettes */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {THEME_PALETTES.map((palette) => {
                       const isSelected = themeMode === palette.id;
@@ -4058,10 +4058,10 @@ function AppContent() {
                 <CardHeader>
                   <CardTitle className="text-foreground text-xl flex items-center gap-2">
                     <Sliders className="w-5 h-5 text-primary" />
-                    Tab Workflow & Restoration Rules
+                    Saving & Restoring
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
-                    Customize how TwoTab captures active tabs and where collections are restored.
+                    What a save closes, and where and how collections open again.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-2 space-y-6">
@@ -4397,10 +4397,10 @@ function AppContent() {
               <Card style={{ '--stagger-index': 2 } as React.CSSProperties} className="animate-card-cascade card-interactive card-surface-elevated border-border/50 dark:border-border/70 shadow-apple-card hover:shadow-apple-card-hover">
                 <CardHeader>
                   <CardTitle className="text-foreground text-xl flex items-center gap-2">
-                    <Download className="w-5 h-5 text-primary" /> Multi-Format Data Hub & Backup
+                    <Download className="w-5 h-5 text-primary" /> Import, Export & Backups
                   </CardTitle>
                   <CardDescription className="text-muted-foreground">
-                    Export your collections in versatile formats (Markdown, OneTab Text, Bookmarks, CSV, JSON) or seamlessly import tab files.
+                    Save your collections to a file, bring them in from OneTab or a browser, and restore an earlier snapshot.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-2 space-y-6">
@@ -4473,7 +4473,7 @@ function AppContent() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Upload className="w-4 h-4 text-primary" />
-                        <span className="text-sm font-semibold text-foreground">Import & Migration Hub</span>
+                        <span className="text-sm font-semibold text-foreground">Import</span>
                       </div>
                       
                       {/* Merge vs Replace Mode Toggle */}
@@ -4572,13 +4572,13 @@ function AppContent() {
                     )}
                   </div>
 
-                  {/* Automated Rolling Backups & Snapshot Timeline */}
+                  {/* Backups & Snapshot Timeline */}
                   <div className="p-4 rounded-xl border border-border bg-muted/20 space-y-3.5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
                           <RefreshCw className="w-4 h-4 text-primary" />
-                          <span className="text-sm font-semibold text-foreground">Automated Rolling Backups</span>
+                          <span className="text-sm font-semibold text-foreground">Backups</span>
                           <Badge variant="outline" className="text-[10px] font-semibold text-success border-success/30 bg-success/10 flex items-center gap-1.5">
                             <span className="w-1.5 h-1.5 rounded-full bg-success ring-2 ring-success/25 inline-block shrink-0" /> Active (Every 6h)
                           </Badge>
@@ -4607,7 +4607,7 @@ function AppContent() {
                     ) : (
                       <div className="space-y-2">
                         <div className="text-xs font-semibold text-foreground flex items-center justify-between">
-                          <span>Stored Rolling Snapshots:</span>
+                          <span>Snapshots</span>
                           <span className="text-[10px] text-muted-foreground">{backupSnapshots.length} of {MAX_BACKUP_SNAPSHOTS} kept</span>
                         </div>
                         <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar pr-1">
@@ -4645,7 +4645,7 @@ function AppContent() {
                                     <AlertDialogHeader>
                                       <AlertDialogTitle className="text-foreground flex items-center gap-2">
                                         <RotateCcw className="w-5 h-5 text-primary" />
-                                        Restore Rolling Snapshot?
+                                        Restore this snapshot?
                                       </AlertDialogTitle>
                                       <AlertDialogDescription className="text-muted-foreground pt-2 text-xs leading-relaxed">
                                         This will restore your workspace with the snapshot captured on <strong className="text-foreground">{new Date(snap.timestamp).toLocaleString()}</strong> ({groupCount} {groupCount === 1 ? 'collection' : 'collections'}, {totalTabs} {totalTabs === 1 ? 'tab' : 'tabs'}).
@@ -4852,7 +4852,7 @@ function AppContent() {
                         </AlertDialogTitle>
                         <AlertDialogDescription className="text-muted-foreground pt-2">
                           This deletes <strong className="text-destructive font-semibold">all {allDashboardGroups.length} active and {archivedGroups.length} archived groups</strong>, your Recently Closed history and cached Link Health and Intelligent Grouping results.
-                          Preferences and themes are kept. A snapshot of your collections is saved to Rolling Backups first, so you can restore them later.
+                          Preferences and themes are kept. A snapshot of your collections is saved first, so you can restore them from Backups.
                         </AlertDialogDescription>
                       </AlertDialogHeader>
                       <AlertDialogFooter className="pt-4">

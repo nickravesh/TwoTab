@@ -5,6 +5,7 @@ import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { collectionName } from '@/lib/collectionName';
 import { createMatcher } from '@/lib/textSearch';
 import { useToast } from '@/components/Toaster';
+import { SnapshotNote } from './SnapshotNote';
 import {
   calculateAgeInDays,
   formatAgeLabel,
@@ -1076,13 +1077,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
           </DialogHeader>
 
           <div className="py-2">
-            <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive space-y-1">
-              <p className="font-semibold">Guarded by Automatic Rolling Backup</p>
-              <p className="text-[11px] text-muted-foreground">
-                TwoTab will automatically record a snapshot in your Backup History before deleting these
-                tabs. You can revert this action in Settings &gt; Backups if needed.
-              </p>
-            </div>
+            <SnapshotNote />
           </div>
 
           <DialogFooter className="gap-2 sm:gap-0">

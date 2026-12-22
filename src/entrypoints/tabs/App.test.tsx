@@ -170,7 +170,7 @@ const nav = (label: string) => within(screen.getByRole('navigation')).getByRole(
 
 const openSettings = async () => {
   fireEvent.click(nav('Settings'));
-  await screen.findByText('Appearance & Curated Themes');
+  await screen.findByText('Appearance');
 };
 
 const openSaveMenu = async () => {
@@ -860,7 +860,7 @@ describe('<App /> dashboard', () => {
       expect(screen.queryByText('Customize keyboard shortcuts…')).toBeNull();
 
       fireEvent.click(screen.getByText('Turn on keyboard shortcuts…'));
-      await screen.findByText('Tab Workflow & Restoration Rules');
+      await screen.findByText('Saving & Restoring');
       expect(screen.getByRole('switch', { name: 'Keyboard shortcuts' }).getAttribute('aria-checked')).toBe('false');
     });
 
@@ -1081,7 +1081,7 @@ describe('<App /> dashboard', () => {
     it('toggles workflow and display preferences and stores them', async () => {
       render(<App />);
       await openSettings();
-      screen.getByText('Tab Workflow & Restoration Rules');
+      screen.getByText('Saving & Restoring');
 
       const pinned = screen.getByRole('switch', { name: 'Protect pinned tabs' });
       expect(pinned.getAttribute('aria-checked')).toBe('true');
@@ -1269,7 +1269,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /Backup Now/i }));
 
-      await screen.findByText('Rolling snapshot created successfully!');
+      await screen.findByText('Snapshot saved');
       expect(mock.local.snapshots).toHaveLength(1);
       expect(ids(mock.local.snapshots[0].data.tabGroups ?? [])).toEqual([1, 2]);
       screen.getByText('3 collections • 4 tabs');
@@ -1284,7 +1284,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
       const dialog = await screen.findByRole('alertdialog');
-      within(dialog).getByText('Restore Rolling Snapshot?');
+      within(dialog).getByText('Restore this snapshot?');
       expect(dialog.textContent).toContain('(1 collection, 1 tab)');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Restore Snapshot' }));
 
@@ -1352,7 +1352,7 @@ describe('<App /> dashboard', () => {
       const dialog = await screen.findByRole('alertdialog');
       fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Clear All Data' }));
 
-      await screen.findByText('All saved tabs cleared. A snapshot was kept in Rolling Backups.');
+      await screen.findByText('All saved tabs cleared. A snapshot was kept in Settings → Backups.');
       const data = mock.local.data;
       expect(data.tabGroups).toBeUndefined();
       expect(data.archivedGroups).toBeUndefined();
