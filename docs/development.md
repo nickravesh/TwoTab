@@ -101,7 +101,7 @@ npx vitest run --sequence.shuffle               # check for order-dependent test
 
 ### Browser tests (Playwright)
 
-Some behaviour exists only in a real Chrome: shortcut bindings, Web Locks shared between the service worker and pages, the pre-paint theme script, the `_favicon` endpoint, the extension CSP and real layout (the dashboard at narrow window widths). `tests/e2e/` checks these against the built extension.
+Some behaviour exists only in a real Chrome: shortcut bindings, Web Locks shared between the service worker and pages, the pre-paint theme script, the `_favicon` endpoint, Chrome's tab groups, the extension CSP and real layout (the dashboard at narrow window widths). `tests/e2e/` checks these against the built extension.
 
 ```bash
 npx playwright install chromium      # once: downloads Playwright's Chromium

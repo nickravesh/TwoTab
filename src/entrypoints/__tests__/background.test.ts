@@ -62,12 +62,21 @@ interface FakeTab {
   highlighted?: boolean;
   incognito?: boolean;
   windowType?: 'normal' | 'popup' | 'app';
+  groupId?: number;
+}
+
+interface FakeTabGroup {
+  id: number;
+  windowId: number;
+  title?: string;
+  color: string;
 }
 
 interface Env {
   mock: ChromeMock;
   chrome: any;
   tabs: FakeTab[];
+  tabGroups: FakeTabGroup[];
   currentWindowId: number;
   badge: { text: string; color: string };
   events: {
@@ -128,6 +137,7 @@ async function boot(options: { alarm?: { name: string }; local?: Record<string, 
     mock,
     chrome: mock.chrome,
     tabs: options.tabs ? [...options.tabs] : [],
+    tabGroups: [],
     currentWindowId: 1,
     badge: { text: '', color: '' },
     events: {
@@ -178,6 +188,7 @@ async function boot(options: { alarm?: { name: string }; local?: Record<string, 
       onCreated: state.events.tabCreated,
       onRemoved: state.events.tabRemoved,
     },
+    tabGroups: { query: vi.fn(async ({ windowId }: { windowId: number }) => state.tabGroups.filter((g) => g.windowId === windowId)) },
     windows: { update: vi.fn(async () => ({})), create: vi.fn(async () => ({ id: 77, tabs: [{ id: 700 }] })) },
   });
 
@@ -594,6 +605,78 @@ describe('background service worker', () => {
       expect(notice()).toMatchObject({ type: 'error', text: 'Nothing was saved: pinned tabs are protected.' });
       expect(env.chrome.tabs.remove).not.toHaveBeenCalled();
       expect(savedGroups()).toEqual([]);
+    });
+
+    describe('Chrome tab groups', () => {
+      const urls = () => savedGroups().map((g) => g.tabs.map((t) => t.url));
+
+      beforeEach(() => {
+        env.tabGroups = [
+          { id: 7, windowId: 1, title: ' Work ', color: 'blue' },
+          { id: 8, windowId: 1, title: '', color: 'pink' },
+          { id: 9, windowId: 2, title: 'Trip', color: 'green' },
+        ];
+        env.tabs = [
+          tab(1, 'https://loose.com/1'),
+          tab(2, 'https://work.com/1', { groupId: 7 }),
+          tab(3, 'https://work.com/2', { groupId: 7 }),
+          tab(4, 'https://loose.com/2', { groupId: -1 }),
+          tab(5, 'https://shop.com/1', { groupId: 8 }),
+        ];
+      });
+
+      it('each become a collection with their title and colour, and the other tabs one more', async () => {
+        await expect(send({ action: 'saveTabs' })).resolves.toEqual(report({ status: 'success', count: 5, collections: 3 }));
+
+        expect(urls()).toEqual([
+          ['https://loose.com/1', 'https://loose.com/2'],
+          ['https://work.com/1', 'https://work.com/2'],
+          ['https://shop.com/1'],
+        ]);
+        expect(savedGroups().map((g) => [g.name, g.color])).toEqual([
+          [undefined, undefined],
+          ['Work', 'blue'],
+          [undefined, 'pink'], // no title: named by its tabs, like any unnamed save
+        ]);
+        expect(new Set(savedGroups().map((g) => g.id)).size).toBe(3);
+        expect(env.tabs.map((t) => t.url)).toEqual(['chrome://newtab']);
+        expect(notice()?.text).toBe('Saved 5 tabs in 3 collections');
+      });
+
+      it('are saved for every window by Save All Windows', async () => {
+        env.tabs.push(tab(6, 'https://trip.com', { windowId: 2, groupId: 9 }));
+        await expect(send({ action: 'saveAllWindows' })).resolves.toMatchObject({ count: 6, collections: 4 });
+        expect(savedGroups().map((g) => g.name).filter(Boolean).sort()).toEqual(['Trip', 'Work']);
+      });
+
+      it('leave out what cannot be saved, and a group with nothing to save makes no collection', async () => {
+        env.tabs = [tab(1, 'https://work.com/1', { groupId: 7 }), tab(2, 'chrome://settings', { groupId: 7 }), tab(3, 'chrome://flags', { groupId: 8 })];
+        await expect(send({ action: 'saveTabs' })).resolves.toEqual(report({ status: 'success', count: 1, collections: 1, browserPages: 2 }));
+        expect(savedGroups()).toEqual([expect.objectContaining({ name: 'Work', color: 'blue' })]);
+        expect(env.tabs.map((t) => t.id)).toEqual([2, 3]);
+      });
+
+      it('are still saved apart when their titles cannot be read', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        env.chrome.tabGroups.query.mockRejectedValueOnce(new Error('no tab groups here'));
+        await expect(send({ action: 'saveTabs' })).resolves.toMatchObject({ status: 'success', count: 5, collections: 3 });
+        expect(savedGroups().every((g) => g.name === undefined)).toBe(true);
+      });
+
+      it('are saved all together or not at all, and the tabs stay open when saving fails', async () => {
+        env.mock.local.failWritesWith = 'disk full';
+        await expect(send({ action: 'saveTabs' })).resolves.toMatchObject({ status: 'error' });
+        env.mock.local.failWritesWith = null;
+        expect(savedGroups()).toEqual([]);
+        expect(env.tabs).toHaveLength(5);
+      });
+
+      it('do not split tabs the user picked: Save Selected Tabs makes one collection', async () => {
+        env.tabs = env.tabs.map((t) => ({ ...t, highlighted: true }));
+        await clickMenu({ menuItemId: 'twotab_save_selected' }, env.tabs[0]);
+        expect(savedGroups()).toHaveLength(1);
+        expect(savedGroups()[0].tabs).toHaveLength(5);
+      });
     });
 
     it('saveAllWindows saves one group per window', async () => {

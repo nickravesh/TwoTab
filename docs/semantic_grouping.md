@@ -376,6 +376,8 @@ When windows were saved since the last sort, the dashboard offers to sort their 
 - at least one collection without a name of the user's own was saved after the marker `twotab_sorted_through`;
 - at least one named collection with 2 or more tabs exists to sort into.
 
+A collection saved from a titled Chrome tab group has a name (the group's title), so its tabs are not offered for sorting, and it can be a destination.
+
 The marker is set to the current time the first time it is read, so collections saved before the feature existed never count as new. It moves forward after sorting, after **Not now**, after Intelligent Grouping is applied, and when nothing fitted.
 
 **How tabs are matched**

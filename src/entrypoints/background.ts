@@ -10,9 +10,12 @@ import {
   getUserPreferences,
   unwrapDormantUrl,
   unwrapDormantTitle,
-  appendTabGroup,
+  appendTabGroups,
   addRecentlyClosedItem,
+  type Tab,
+  type TabGroup,
 } from '@/lib/storage';
+import { getTabGroupColorOption } from '@/lib/colors';
 import { placeholdersAmong, readOpenPlaceholders, recoverLostPlaceholders, saveOpenPlaceholders } from '@/lib/placeholders';
 import { openDashboard } from '@/lib/dashboardTab';
 import { leaveNotice } from '@/lib/notices';
@@ -40,6 +43,18 @@ const INTERNAL_URL_PREFIXES = ['chrome-extension://', 'chrome://', 'about:', 'ed
 function isInternalUrl(url: string): boolean {
   const lower = url.toLowerCase();
   return INTERNAL_URL_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+/** `tab.groupId` of a tab outside any Chrome tab group (chrome.tabGroups.TAB_GROUP_ID_NONE). */
+const NOT_IN_A_GROUP = -1;
+
+/** A collection before it gets its id and date. */
+type CollectionDraft = Pick<TabGroup, 'name' | 'color' | 'tabs'>;
+
+/** An open tab that can be saved, and what is saved of it. */
+interface EligibleTab {
+  tab: chrome.tabs.Tab;
+  saved: Tab;
 }
 
 /** Pages with nothing on them. They stay open, and a save doesn't mention them. */
@@ -397,8 +412,8 @@ export default defineBackground(() => {
    * reasons in `report`. Blank pages and TwoTab's own pages are not counted:
    * nobody wonders why those stayed.
    */
-  function sortOutTabs(tabs: chrome.tabs.Tab[], protectPinned: boolean, report: SaveReport) {
-    const eligible: Array<{ tab: chrome.tabs.Tab; saved: { url: string; title: string } }> = [];
+  function sortOutTabs(tabs: chrome.tabs.Tab[], protectPinned: boolean, report: SaveReport): EligibleTab[] {
+    const eligible: EligibleTab[] = [];
     for (const tab of tabs) {
       if (!tab?.url) continue;
       const url = unwrapDormantUrl(tab.url);
@@ -688,8 +703,8 @@ export default defineBackground(() => {
   }
 
   /**
-   * Saves every window as its own collection. One window failing doesn't stop
-   * the others, and is reported instead of hiding what was saved.
+   * Saves every window on its own. One window failing doesn't stop the others,
+   * and is reported instead of hiding what was saved.
    */
   async function saveAllWindowsTabs(): Promise<SaveReport> {
     const byWindow = new Map<number, chrome.tabs.Tab[]>();
@@ -724,34 +739,64 @@ export default defineBackground(() => {
   }
 
   /**
-   * Saves the eligible tabs of one window as a collection and closes exactly
-   * those tabs. Protected pinned tabs and internal pages (chrome://, the TwoTab
-   * dashboard, ...) are neither saved nor closed.
+   * Saves the eligible tabs of one window and closes exactly those tabs. Each
+   * Chrome tab group becomes its own collection. Protected pinned tabs and
+   * internal pages (chrome://, the TwoTab dashboard, ...) are neither saved nor
+   * closed.
    */
   async function saveWindow(tabs: chrome.tabs.Tab[]): Promise<SaveReport> {
-    return saveSpecificTabs(tabs, true);
+    return saveSpecificTabs(tabs, true, splitByChromeGroup);
   }
 
   /**
-   * Saves the given tabs as one collection, and closes them when `closeTabs` is
-   * set. It gets no name: collectionName() describes it by its tabs until the
-   * user names it.
+   * One collection per Chrome tab group, with its title and colour, and one for
+   * the tabs outside any group, in the order of the window.
    */
-  async function saveSpecificTabs(tabs: chrome.tabs.Tab[], closeTabs: boolean): Promise<SaveReport> {
+  async function splitByChromeGroup(eligible: EligibleTab[]): Promise<CollectionDraft[]> {
+    const parts = new Map<number, Tab[]>();
+    for (const { tab, saved } of eligible) {
+      const groupId = tab.groupId ?? NOT_IN_A_GROUP;
+      parts.set(groupId, [...(parts.get(groupId) ?? []), saved]);
+    }
+    const windowId = eligible[0].tab.windowId;
+    const inGroups = [...parts.keys()].some((id) => id !== NOT_IN_A_GROUP);
+    // The titles are worth having, but not worth failing a save for.
+    const chromeGroups = inGroups
+      ? await chrome.tabGroups.query({ windowId }).catch((e) => {
+          console.warn('[TwoTab] Could not read the tab groups:', e);
+          return [];
+        })
+      : [];
+    return [...parts].map(([groupId, saved]) => {
+      const group = chromeGroups.find((g) => g.id === groupId);
+      const name = group?.title?.trim();
+      const color = getTabGroupColorOption(group?.color)?.id;
+      return { ...(name && { name }), ...(color && { color }), tabs: saved };
+    });
+  }
+
+  /**
+   * Saves the given tabs, as one collection unless `split` says otherwise, and
+   * closes them when `closeTabs` is set. A collection without a name is
+   * described by its tabs (collectionName()) until the user names it.
+   */
+  async function saveSpecificTabs(
+    tabs: chrome.tabs.Tab[],
+    closeTabs: boolean,
+    split: (eligible: EligibleTab[]) => CollectionDraft[] | Promise<CollectionDraft[]> = (eligible) => [{ tabs: eligible.map((e) => e.saved) }]
+  ): Promise<SaveReport> {
     const prefs = await getUserPreferences();
     const report = emptyReport();
     const eligible = sortOutTabs(tabs, prefs.protectPinnedTabs, report);
     if (eligible.length === 0) return report;
 
-    const saved = eligible.map((e) => e.saved);
-    await appendTabGroup({
-      id: Date.now() + Math.floor(Math.random() * 1000),
-      date: new Date().toISOString(),
-      tabs: saved,
-    });
+    const drafts = await split(eligible);
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    const date = new Date().toISOString();
+    await appendTabGroups(drafts.map((draft, i) => ({ id: id + i, date, ...draft })));
     report.status = 'success';
-    report.count = saved.length;
-    report.collections = 1;
+    report.count = eligible.length;
+    report.collections = drafts.length;
 
     if (closeTabs) {
       // The tabs are saved from here on. A tab that can't be closed (it is being

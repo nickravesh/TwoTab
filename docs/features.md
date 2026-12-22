@@ -18,8 +18,8 @@ Related deep dives:
 | Where | Action |
 |---|---|
 | Popup → **Save Tab** | Saves and closes the active tab |
-| Popup → **Save Window** (split button) | Saves the window's eligible tabs into a new collection and closes them |
-| Popup → ▾ → **Save All Windows** | One collection per browser window. Pop-up windows, installed apps and incognito windows are left alone |
+| Popup → **Save Window** (split button) | Saves the window's eligible tabs and closes them. Each Chrome tab group becomes its own collection, and the other tabs one more |
+| Popup → ▾ → **Save All Windows** | The same for every browser window. Each window stays open with a New Tab page. Pop-up windows, installed apps and incognito windows are left alone |
 | Dashboard header → **Save Window** split button | **Save Window**, **Save All Windows** |
 | Keyboard (anywhere in Chrome) | Save window · save all windows · save active tab, with keys you choose. **Off by default, and no keys are reserved**; see below |
 | Right-click → **TwoTab** | Save Tab · Save Selected Tabs · Save Link to TwoTab · Save Current Window · Open Dashboard |
@@ -29,6 +29,7 @@ Related deep dives:
 Every save runs in the background service worker, so the same rules always apply:
 
 - **What gets saved.** Pinned tabs are skipped while **Protect Pinned Tabs** is on (the default). Internal pages are never saved: `chrome://`, `chrome-extension://` (including the TwoTab dashboard), `about:`, `edge:` and `data:`.
+- **Chrome tab groups.** Save Window and Save All Windows keep them apart: a group's title and color become the collection's name and color tag. A group with no title keeps its color and is named by its tabs. **Save Tab** and **Save Selected Tabs** always make one collection, because you chose exactly those tabs.
 - **What gets closed.** **Only the tabs that were saved are closed.** If nothing would be left in the window, a New Tab page is opened first.
 - **Dormant tabs** are saved with their real URL and title.
 - **Recently Closed.** Tabs closed by a save do not appear in Recently Closed.
@@ -303,7 +304,7 @@ Every mutating action reads fresh data and takes a snapshot first. Every action,
 
 **Group Intelligently** groups related tabs by topic, in the collections you choose:
 
-1. **Choose collections:** unnamed collections (saved windows and imports) are selected; collections you named are left alone unless you select them.
+1. **Choose collections:** unnamed collections (saved windows and imports) are selected; collections you named are left alone unless you select them. A collection that got its name from a Chrome tab group counts as named.
 2. **First use:** a consent dialog explains the ~23 MB download of `Xenova/all-MiniLM-L6-v2` from huggingface.co.
    There is no limit on how many tabs you choose. From 1,000 tabs the picker says the run can take several minutes.
 3. **Analysis:** tabs are embedded on your device in a Web Worker and grouped into broad topics in a second worker, so the page stays responsive. A group needs at least 3 tabs on one topic. Tab data never leaves the device. Progress is shown with an estimate of the time left, and Cancel stops the run at once; tabs analysed so far are kept, so the next run continues from there. A run that stops responding fails after 2 minutes instead of hanging.

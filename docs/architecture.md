@@ -136,7 +136,7 @@ tests/eval/                        Opt-in real-data evaluation (npm run eval)
 | `action` | Sent by | Behaviour | Response |
 |---|---|---|---|
 | `saveTabs` | Popup and dashboard "Save Window" | `saveCurrentWindowTabs()` | A `SaveReport` (`src/lib/saveReport.ts`): `status` `success` or `no_tabs`, the tabs saved, and how many stayed open and why. Or `{status:'error', message}` |
-| `saveAllWindows` | Popup and dashboard save menu | One group per browser window (`windowType: 'normal'`; pop-up and app windows are left alone) | same |
+| `saveAllWindows` | Popup and dashboard save menu | `saveAllWindowsTabs()`: `saveWindow()` for each browser window (`windowType: 'normal'`; pop-up and app windows are left alone) | same |
 | `saveActiveTab` | Popup "Save Tab" | `saveSpecificTabs([tab])` | same |
 | `restoreGroup` `{groupId}` | Popup "Restore" | `restoreSavedGroup()` → `restoreTabGroup`. Runs here because Chrome closes the popup when the new window takes focus, which would stop a restore part-way. A second request for the same collection answers `busy` | `{status:'success', result}` / `{status:'busy'}` / `{status:'error', message}` |
 | `startLinkHealthScan` | Link Health tool | Connectivity pre-flight, then a new `HealthScanController` over the unique checkable URLs of **active** groups | `{status:'started', total}` / `{status:'offline', message}` / `{status:'error', message}` |
@@ -210,8 +210,8 @@ Dormant placeholders are TwoTab's own pages, so Chrome closes them when the exte
 
 | Function | Trigger | Group name |
 |---|---|---|
-| `saveCurrentWindowTabs()` → `saveWindow()` | `saveTabs`, `save-window`, menu "Save Current Window" | None (shown by its tabs, see `collectionName()`) |
-| `saveAllWindowsTabs()` | `saveAllWindows`, `save-all-windows` | None (one per window) |
+| `saveCurrentWindowTabs()` → `saveWindow()` | `saveTabs`, `save-window`, menu "Save Current Window" | One group per Chrome tab group, with its title and color, and one for the other tabs, with no name (shown by its tabs, see `collectionName()`) |
+| `saveAllWindowsTabs()` | `saveAllWindows`, `save-all-windows` | The same, for each window |
 | `saveActiveTab()` → `saveSpecificTabs([tab])` | `saveActiveTab`, `save-active-tab` | None |
 | `saveSpecificTabs(tabs, close)` | Menus "Save Tab", "Save Selected Tabs", "Save Link to TwoTab" (`close=false`) | None |
 
@@ -220,9 +220,10 @@ Rules shared by all saves:
 - **Eligibility** (`sortOutTabs`), which also counts what stays open and why (blank pages and TwoTab's own pages are not counted):
   - A pinned tab is skipped while `protectPinnedTabs` is on.
   - Internal URLs are skipped: `chrome-extension://`, `chrome://`, `about:`, `edge:`, `data:`.
+- **Chrome tab groups:** `splitByChromeGroup()` splits a window's tabs by `tab.groupId` and reads the titles and colors from `chrome.tabGroups`. If those can't be read, the groups are still saved apart, without names.
 - **Closing:** only the tabs that were saved are closed, through `closeSavedTabs()`. A New Tab page is opened first only when nothing would remain in the window.
 - **Partial failures:** once the tabs are written the save has succeeded. If closing a tab then fails, the report says some are still open; if one window can't be saved, the others still are, and the report says how many failed.
-- **Writing:** groups are written with `appendTabGroup()`, which re-keys an id that is already taken.
+- **Writing:** all groups of a window are written in one go with `appendTabGroups()`, so either all are saved or none, and nothing is closed before that. Ids that are already taken are re-keyed.
 
 ### Context menus
 
@@ -267,7 +268,7 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | `removeTabsWithUndo(refs)` | Removes referenced tabs from either list and returns the `undo` record. Used by the cards and the Inspector |
 | `extractTabsToNewGroup(id, refs)` / `undoExtract(extracted)` | Moves tabs into a new group and back. The undo refuses, changing nothing, if the extracted tabs are no longer all in the new group |
 | `updateGroups(transform)` | Atomic read-modify-write of the active list |
-| `appendTabGroup` / `generateUniqueGroupId` | Collision-free group ids |
+| `appendTabGroup` / `appendTabGroups` / `generateUniqueGroupId` | Add one or several groups in one write, with collision-free ids |
 | `changeLibrary(reason, transform)` | `updateLibrary` for actions the user can take back: snapshots first, and adds the `undo` record to the result |
 | `deleteGroupFromAnyList(id)`, `archiveGroup(id)`, `unarchiveGroup(id)` | Delete or move a group, wherever it is, and return the `undo` record |
 
@@ -277,7 +278,7 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 
 | Writer | Mechanism |
 |---|---|
-| Background saves | `appendTabGroup` (under the lock) |
+| Background saves | `appendTabGroups` (under the lock) |
 | Popup | Saves through the background; deletes with `deleteGroupFromAnyList` |
 | Dashboard CRUD | The group helpers above, `archiveGroup`/`unarchiveGroup` (both lists in one `set`), `deleteGroupFromAnyList` |
 | Inspector | `reorderTabsInGroup`, `addTabToGroup`, `removeTabsWithUndo`, `extractTabsToNewGroup`, with `restoreRemovedTabs` and `undoExtract` for undo |

@@ -116,6 +116,7 @@ Bring your whole library across. Each OneTab group becomes a TwoTab collection, 
 
 ### Saving and restoring
 - **Save Window**, **Save All Windows** and **Save Tab** from the popup, the dashboard, the right-click **TwoTab** menu (which also saves selected tabs or a link), or keyboard shortcuts you choose.
+- Chrome tab groups stay together: saving a window makes each one its own collection, with its name and color.
 - Only the tabs that were saved are closed. Pinned tabs stay open by default, and browser pages such as `chrome://` are left alone.
 - Collections with more than 10 tabs (you can change this) reopen as lightweight placeholders that load each page only when you switch to it.
 

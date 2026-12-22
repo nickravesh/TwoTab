@@ -599,15 +599,25 @@ export async function getGroups(): Promise<TabGroup[]> {
 
 /** Prepends a group to the active list, re-keying it if its id is taken. */
 export async function appendTabGroup(newGroup: TabGroup): Promise<TabGroup> {
+  return (await appendTabGroups([newGroup]))[0];
+}
+
+/**
+ * Prepends groups to the active list in the given order, re-keying any whose id
+ * is taken. One write, so either all of them are saved or none.
+ */
+export async function appendTabGroups(newGroups: TabGroup[]): Promise<TabGroup[]> {
   return storageQueue.enqueue(async () => {
     const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
     const groups = normaliseGroupList(data.tabGroups);
     const archived = normaliseGroupList(data.archivedGroups);
     const taken = new Set([...groups, ...archived].map((g) => g.id));
-    const stored = taken.has(newGroup.id)
-      ? { ...newGroup, id: generateUniqueGroupId(taken, newGroup.id) }
-      : newGroup;
-    await safeStorageSet({ tabGroups: [stored, ...groups] });
+    const stored = newGroups.map((group) => {
+      const id = taken.has(group.id) ? generateUniqueGroupId(taken, group.id) : group.id;
+      taken.add(id);
+      return id === group.id ? group : { ...group, id };
+    });
+    await safeStorageSet({ tabGroups: [...stored, ...groups] });
     return stored;
   });
 }

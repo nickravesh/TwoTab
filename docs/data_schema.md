@@ -64,7 +64,7 @@ type TabGroupColor =
 interface TabGroup {
   id: number;            // unique across BOTH lists; ms timestamp by convention (generateUniqueGroupId)
   date: string;          // ISO-8601 save time. The only timestamp TwoTab keeps
-  name?: string;         // The user's own name. Unset = shown by its tabs, see collectionName()
+  name?: string;         // The user's own name, or a Chrome tab group's title. Unset = shown by its tabs, see collectionName()
   color?: TabGroupColor; // undefined = untagged
   tabs: Tab[];
 }
@@ -79,7 +79,8 @@ interface ClosedTabItem { id: string; title: string; url: string; timestamp: str
 
 | Origin | Name | List |
 |---|---|---|
-| Save Window / All Windows | No name | active |
+| Save Window / All Windows: tabs in a Chrome tab group | The group's title, and its color; no name when it has no title | active |
+| Save Window / All Windows: the other tabs | No name | active |
 | Save Active Tab, or a context-menu save | No name | active |
 | Inspector Extract | `<source> (Extract)` | same list as the source |
 | Text import without names | No name | active or archive (TwoTab exports keep their sections) |

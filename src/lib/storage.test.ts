@@ -16,6 +16,8 @@ import {
   clearAllData,
   runHealthCheck,
   appendTabGroup,
+  appendTabGroups,
+  getGroups,
   addRecentlyClosedItem,
   getUserPreferences,
   setUserPreferences,
@@ -1630,6 +1632,17 @@ describe('Storage integrity guarantees', () => {
       expect(res.removed).toBe(false);
       expect(mockChrome.windows.create).not.toHaveBeenCalled();
       expect(mockChrome.tabs.create).toHaveBeenCalledTimes(3);
+    });
+
+    it('appendTabGroups keeps the order and re-keys ids that are taken or repeated', async () => {
+      const make = (id: number, name: string) => ({ id, name, date: '2026-08-12', tabs: [{ title: name, url: `https://${name}.com` }] });
+      const before = (await getGroups()).length;
+      const stored = await appendTabGroups([make(2, 'a'), make(900, 'b'), make(900, 'c')]);
+      expect(stored.map((g) => g.name)).toEqual(['a', 'b', 'c']);
+      const groups = await getGroups();
+      expect(groups.slice(0, 3).map((g) => g.name)).toEqual(['a', 'b', 'c']);
+      expect(groups).toHaveLength(before + 3);
+      expect(new Set(groups.map((g) => g.id)).size).toBe(groups.length);
     });
 
     it('appendTabGroup re-keys a colliding id', async () => {

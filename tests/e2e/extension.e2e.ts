@@ -60,6 +60,37 @@ test.describe('storage write queue', () => {
   });
 });
 
+test.describe('Chrome tab groups', () => {
+  test('Save Window makes a collection of each group, with its name and colour', async ({ openExtensionPage, openWebPage }) => {
+    for (const path of ['/work-1', '/work-2', '/shop', '/loose']) await openWebPage(path);
+    const dashboard = await openExtensionPage('tabs.html');
+    await dashboard.evaluate(async (origin) => {
+      const idsOf = async (...paths: string[]) => {
+        const tabs = await chrome.tabs.query({ currentWindow: true });
+        return paths.map((path) => tabs.find((t) => t.url === origin + path)!.id!) as [number, ...number[]];
+      };
+      const work = await chrome.tabs.group({ tabIds: await idsOf('/work-1', '/work-2') });
+      await chrome.tabGroups.update(work, { title: 'Work', color: 'blue' });
+      const untitled = await chrome.tabs.group({ tabIds: await idsOf('/shop') });
+      await chrome.tabGroups.update(untitled, { color: 'pink' });
+    }, TEST_ORIGIN);
+
+    await dashboard.getByRole('button', { name: 'Save Window', exact: true }).first().click();
+    await expect(dashboard.getByText('Saved 4 tabs in 3 collections')).toBeVisible();
+    await expect(dashboard.getByRole('button', { name: /^Open Work/ })).toBeVisible();
+
+    const groups = (await dashboard.evaluate(() => chrome.storage.local.get('tabGroups'))).tabGroups as TabGroup[];
+    const saved = groups.map((g) => ({ name: g.name, color: g.color, paths: g.tabs.map((t) => t.url.replace(TEST_ORIGIN, '')) }));
+    expect(saved).toHaveLength(3);
+    expect(saved).toContainEqual({ name: 'Work', color: 'blue', paths: ['/work-1', '/work-2'] });
+    expect(saved).toContainEqual({ name: undefined, color: 'pink', paths: ['/shop'] });
+    expect(saved).toContainEqual({ name: undefined, color: undefined, paths: ['/loose'] });
+    const open = await dashboard.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.url));
+    expect(open.filter((url) => url?.startsWith(TEST_ORIGIN))).toEqual([]);
+    if (process.env.SHOT) await dashboard.screenshot({ path: process.env.SHOT });
+  });
+});
+
 test.describe('theme', () => {
   for (const page of ['tabs.html', 'popup.html']) {
     test(`${page} applies a dark theme before the first paint`, async ({ context, openExtensionPage }) => {

@@ -8,7 +8,7 @@ export interface SaveReport {
   status: 'success' | 'no_tabs';
   /** Tabs saved. */
   count: number;
-  /** Collections created: one per window with something to save. */
+  /** Collections created: one per Chrome tab group, and one per window for its other tabs. */
   collections: number;
   /** Left open because Protect Pinned Tabs is on. */
   pinned: number;
