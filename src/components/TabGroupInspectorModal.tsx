@@ -220,6 +220,13 @@ export function TabGroupInspectorModal({
     }
   }, [isOpen, group?.id, sourceRect, calculateDeltas]);
 
+  /** Back to the control that opened the Inspector or, when it is gone, to the page's search box. */
+  const returnFocus = () => {
+    const opener = returnFocusRef.current;
+    const target = opener && opener !== document.body && document.contains(opener) ? opener : document.querySelector<HTMLElement>('[data-focus-fallback]');
+    target?.focus();
+  };
+
   // Handle Smooth Collapse Dismissal Back to Source Location
   const handleClose = useCallback(() => {
     if (animationState === 'collapsing' || animationState === 'idle') return;
@@ -242,10 +249,18 @@ export function TabGroupInspectorModal({
     setTimeout(() => {
       onClose();
       // Return focus to the card / control that opened the inspector.
-      const target = returnFocusRef.current;
-      if (target && typeof target.focus === 'function' && document.contains(target)) target.focus();
+      returnFocus();
     }, reducedMotion ? 0 : 280);
   }, [animationState, group, sourceRect, calculateDeltas, onClose, reducedMotion]);
+
+  // The collection can disappear under the open dialog (its last tab was
+  // removed, or it was deleted in another window): don't drop focus on the page.
+  const isShowing = isOpen && !!group;
+  const wasShowing = useRef(false);
+  useEffect(() => {
+    if (wasShowing.current && !isShowing && document.activeElement === document.body) returnFocus();
+    wasShowing.current = isShowing;
+  }, [isShowing]);
 
   // Move focus into the dialog once it is open.
   useEffect(() => {
@@ -364,13 +379,17 @@ export function TabGroupInspectorModal({
       if (n === 0) {
         notify('Those tabs were already removed.', 'error');
       } else {
-        notify(`${n} ${n === 1 ? 'tab' : 'tabs'} removed`, 'success', {
+        // The collection went with its last tab: close, and leave Undo in the toast.
+        const emptied = !!group && removed.prunedGroupIds.includes(group.id);
+        const what = n === 1 ? 'Tab' : `${n} tabs`;
+        notify(emptied ? `${what} removed, and the empty collection with ${n === 1 ? 'it' : 'them'}` : `${n} ${n === 1 ? 'tab' : 'tabs'} removed`, 'success', {
           undo: async () => {
             await restoreRemovedTabs(removed.undo);
             onGroupUpdated();
-            return n === 1 ? 'Tab restored' : `${n} tabs restored`;
+            return emptied ? 'Collection restored' : n === 1 ? 'Tab restored' : `${n} tabs restored`;
           },
         });
+        if (emptied) handleClose();
       }
     } catch (e: any) {
       console.error('[TwoTab] Removing tabs failed:', e);

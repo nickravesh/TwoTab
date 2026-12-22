@@ -3224,6 +3224,7 @@ function AppContent() {
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground transition-colors group-focus-within:text-primary pointer-events-none" />
                 <Input 
                   ref={searchInputRef}
+                  data-focus-fallback=""
                   placeholder={activeTab === 'closed' ? "Search closed tabs..." : meaningSearchOn ? "Search by words or meaning..." : "Search saved tabs..."} 
                   aria-label={activeTab === 'closed' ? 'Search closed tabs' : 'Search saved tabs'}
                   className={`pl-9 ${activeTab === 'closed' ? 'pr-11' : 'pr-16'} bg-background/90 dark:bg-background/80 border-border/80 text-foreground placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary focus:border-primary h-9 text-xs shadow-[inset_0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] rounded-lg transition-all`}

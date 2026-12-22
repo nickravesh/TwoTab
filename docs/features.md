@@ -168,6 +168,7 @@ One pill per website, with a count. Click a pill to filter; click it again to sh
 ### Batch bar
 
 - **Open**, **Extract** (to `<name> (Extract)`), **Copy**, **Delete**.
+- Deleting a collection's last tab deletes the collection too: the Inspector closes and the message offers **Undo**.
 - Deletes and extracts can be undone for 10 seconds with the **Undo** button or **⌘/Ctrl+Z**, even after closing the Inspector. Undo puts those tabs back and keeps anything you changed since. Undoing an extract also removes the collection it created.
 
 ### Footer

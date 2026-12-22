@@ -368,6 +368,27 @@ describe('<App /> dashboard', () => {
       within(dialog).getByText('Google Search');
       within(dialog).getByText('GitHub Repository');
     });
+
+    it('removing the last tab in the Inspector closes it, says so, and Undo brings the collection back', async () => {
+      render(<App />);
+      const beta = await groupCard('Beta Secondary Group');
+      fireEvent.click(within(beta).getByTitle('Open collection'));
+      const dialog = await screen.findByRole('dialog');
+
+      fireEvent.click(within(dialog).getByRole('button', { name: `Delete ${BETA.tabs[0].title}` }));
+
+      const toast = await screen.findByRole('status');
+      expect(toast.textContent).toContain('Tab removed, and the empty collection with it');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(ids(mock.local.tabGroups)).toEqual([1]);
+      // Focus goes somewhere useful, not to the page body.
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Search saved tabs')));
+
+      fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+      await screen.findByText('Collection restored');
+      expect(mock.local.tabGroups.find((g) => g.id === 2)).toEqual(BETA);
+      await screen.findByText('Beta Secondary Group');
+    });
   });
 
   // ===========================================================================
