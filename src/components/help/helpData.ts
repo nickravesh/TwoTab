@@ -496,7 +496,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'JSON (.json): full-fidelity TwoTab backup (collections, names, colors, dates, archive).',
       'Markdown (.md): headings per collection with clickable links, for Obsidian or Notion.',
       'HTML Bookmarks (.html): import into Chrome, Firefox, Safari or Edge.',
-      'CSV (.csv): columns Section, Group Name, Tab Title, URL, Saved Date.',
+      'CSV (.csv): columns Section, Collection, Tab Title, URL, Saved Date.',
       'OneTab (.txt): "URL | Title" lines, one blank line between collections.',
       'Import: choose a file or paste text. Merge (default) adds to your library; Replace All asks first, snapshots, then replaces everything.',
     ],
