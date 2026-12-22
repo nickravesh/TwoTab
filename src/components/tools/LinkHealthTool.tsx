@@ -20,6 +20,7 @@ import {
 } from '@/lib/linkHealth';
 import { useToast } from '@/components/Toaster';
 import { collectionName } from '@/lib/collectionName';
+import { createMatcher } from '@/lib/textSearch';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { LinkReviewDialog, type ReviewLink } from './LinkReviewDialog';
 import { Button } from '@/components/ui/button';
@@ -328,15 +329,11 @@ export function LinkHealthTool({ tabGroups, onDataMutated }: LinkHealthToolProps
     }
 
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(
-        (item) =>
-          item.url.toLowerCase().includes(q) ||
-          libraryTab.get(item.url)!.title.toLowerCase().includes(q) ||
-          libraryTab.get(item.url)!.collections.some((c) => c.toLowerCase().includes(q)) ||
-          (item.finalUrl && item.finalUrl.toLowerCase().includes(q)) ||
-          (item.error && item.error.toLowerCase().includes(q))
-      );
+      const matches = createMatcher(searchQuery);
+      list = list.filter((item) => {
+        const saved = libraryTab.get(item.url)!;
+        return matches(saved.title, item.url, item.finalUrl, item.error, ...saved.collections);
+      });
     }
 
     // Sort priority: Broken (1) -> Redirects (2) -> Unreachable (3) -> Protected (4) -> Healthy (5)

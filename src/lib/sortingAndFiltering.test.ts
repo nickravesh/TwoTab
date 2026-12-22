@@ -276,6 +276,35 @@ describe('Dashboard Filtering & Sorting Engine Unit Tests', () => {
       });
     });
 
+    describe('words', () => {
+      const docs: TabGroup = {
+        id: 900,
+        date: '2026-01-01T00:00:00.000Z',
+        name: 'Kyoto in April',
+        tabs: [
+          { title: 'Hooks in React – docs', url: 'https://react.dev/reference' },
+          { title: 'Ryokan list', url: 'https://stay.example/ryokan' },
+          { title: 'Café guide', url: 'https://fa.wikipedia.org/wiki/%D9%82%D9%87%D9%88%D9%87' },
+        ],
+      };
+      const titles = (query: string) => filterAndSortTabGroups([docs], [], query)[0]?.tabs.map((t) => t.title);
+
+      it('match in any order', () => {
+        expect(titles('react hooks')).toEqual(['Hooks in React – docs']);
+        expect(titles('react svelte')).toBeUndefined();
+      });
+
+      it('can be split between a tab and its collection name', () => {
+        expect(titles('kyoto ryokan')).toEqual(['Ryokan list']);
+        expect(titles('kyoto april')).toHaveLength(3); // the name alone: the whole collection
+      });
+
+      it('match without accents, and inside encoded addresses', () => {
+        expect(titles('cafe')).toEqual(['Café guide']);
+        expect(titles('قهوه')).toEqual(['Café guide']);
+      });
+    });
+
     describe('search scope inside groups', () => {
       it('a tab match narrows the tabs shown inside the matching group', () => {
         const result = filterAndSortTabGroups(mockGroups, new Set(), 'tailwind', 'date-desc');

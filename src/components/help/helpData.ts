@@ -1,3 +1,5 @@
+import { createMatcher } from '@/lib/textSearch';
+
 // =============================================================================
 // TwoTab Knowledge Center Data Model & Content
 // =============================================================================
@@ -837,71 +839,29 @@ export interface SearchResult {
   totalMatches: number;
 }
 
+/** Words of a question that say nothing about its topic. */
+const FILLER_WORDS = new Set('a an and are can do does for from how i if in is it my of on or the there to what when where which why with you'.split(' '));
+
+/** Every topic word has to appear somewhere in an entry: "how do I restore a backup" → restore, backup. */
+function helpMatcher(query: string) {
+  const words = query.split(/\s+/).filter((w) => !FILLER_WORDS.has(w.toLowerCase().replace(/[?!.,]+$/, '')));
+  return createMatcher((words.length > 0 ? words.join(' ') : query).replace(/[?!]+/g, ''));
+}
+
 export function searchHelpContent(query: string, category: HelpCategoryKey): SearchResult {
-  const cleanQuery = query.trim().toLowerCase();
+  const matches = helpMatcher(query);
+  const inGettingStarted = category === 'all' || category === 'getting-started';
 
-  // Filter guides
-  const guides = HELP_GUIDES.filter((guide) => {
-    const matchesCategory = category === 'all' || guide.category === category;
-    if (!matchesCategory) return false;
-
-    if (!cleanQuery) return true;
-
-    return (
-      guide.title.toLowerCase().includes(cleanQuery) ||
-      guide.summary.toLowerCase().includes(cleanQuery) ||
-      guide.whatItDoes.toLowerCase().includes(cleanQuery) ||
-      guide.howItWorks.toLowerCase().includes(cleanQuery) ||
-      guide.whatToExpect.toLowerCase().includes(cleanQuery) ||
-      (guide.steps || []).some((step) => step.toLowerCase().includes(cleanQuery)) ||
-      (guide.proTip || '').toLowerCase().includes(cleanQuery) ||
-      guide.keywords.some((k) => k.toLowerCase().includes(cleanQuery))
-    );
-  });
-
-  // Filter shortcuts
-  const shortcuts = KEYBOARD_SHORTCUTS.filter((shortcut) => {
-    const matchesCategory = category === 'all' || category === 'getting-started';
-    if (!matchesCategory) return false;
-
-    if (!cleanQuery) return true;
-
-    return (
-      shortcut.action.toLowerCase().includes(cleanQuery) ||
-      shortcut.macKey.toLowerCase().includes(cleanQuery) ||
-      shortcut.winKey.toLowerCase().includes(cleanQuery) ||
-      shortcut.description.toLowerCase().includes(cleanQuery)
-    );
-  });
-
-  // Filter context menus
-  const contextMenus = CONTEXT_MENU_GUIDES.filter((ctx) => {
-    const matchesCategory = category === 'all' || category === 'getting-started';
-    if (!matchesCategory) return false;
-
-    if (!cleanQuery) return true;
-
-    return (
-      ctx.title.toLowerCase().includes(cleanQuery) ||
-      ctx.trigger.toLowerCase().includes(cleanQuery) ||
-      ctx.behavior.toLowerCase().includes(cleanQuery) ||
-      ctx.benefit.toLowerCase().includes(cleanQuery)
-    );
-  });
-
-  // Filter FAQs
-  const faqs = FAQ_ITEMS.filter((faq) => {
-    const matchesCategory = category === 'all' || category === 'faq' || faq.category === category;
-    if (!matchesCategory) return false;
-
-    if (!cleanQuery) return true;
-
-    return (
-      faq.question.toLowerCase().includes(cleanQuery) ||
-      faq.answer.toLowerCase().includes(cleanQuery) ||
-      faq.keywords.some((k) => k.toLowerCase().includes(cleanQuery))
-    );
-  });
+  const guides = HELP_GUIDES.filter(
+    (g) =>
+      (category === 'all' || g.category === category) &&
+      matches(g.title, g.summary, g.whatItDoes, g.howItWorks, g.whatToExpect, ...(g.steps ?? []), g.proTip, ...g.keywords)
+  );
+  const shortcuts = KEYBOARD_SHORTCUTS.filter((s) => inGettingStarted && matches(s.action, s.macKey, s.winKey, s.description));
+  const contextMenus = CONTEXT_MENU_GUIDES.filter((c) => inGettingStarted && matches(c.title, c.trigger, c.behavior, c.benefit));
+  const faqs = FAQ_ITEMS.filter(
+    (f) => (category === 'all' || category === 'faq' || f.category === category) && matches(f.question, f.answer, ...(f.steps ?? []), ...f.keywords)
+  );
 
   const totalMatches = guides.length + shortcuts.length + contextMenus.length + faqs.length;
 

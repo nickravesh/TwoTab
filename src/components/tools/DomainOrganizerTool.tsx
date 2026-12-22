@@ -3,6 +3,7 @@ import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe } from '@/lib/storage';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { collectionName } from '@/lib/collectionName';
+import { createMatcher } from '@/lib/textSearch';
 import { useToast } from '@/components/Toaster';
 import {
   getLibraryDomainClusters,
@@ -118,14 +119,8 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
     }
 
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter((c) => {
-        return (
-          c.rootDomain.toLowerCase().includes(q) ||
-          c.displayName.toLowerCase().includes(q) ||
-          c.instances.some((inst) => inst.title.toLowerCase().includes(q) || inst.url.toLowerCase().includes(q))
-        );
-      });
+      const matches = createMatcher(searchQuery);
+      list = list.filter((c) => c.instances.some((inst) => matches(c.rootDomain, c.displayName, inst.title, inst.url)));
     }
 
     return [...list].sort((a, b) => {

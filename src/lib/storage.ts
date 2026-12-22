@@ -14,6 +14,7 @@
 import { parseTextImport, type TextImportFormat } from './importParsers';
 import { TAB_GROUP_COLORS } from './colors';
 import { collectionName, hasAutomaticName } from './collectionName';
+import { foldText, queryTerms } from './textSearch';
 import { clearEmbeddingStore } from './semantic/embeddingStore';
 
 export const CURRENT_SCHEMA_VERSION = 1;
@@ -62,6 +63,20 @@ export const COLOR_FILTER_ITEMS: ColorFilterItem[] = [
   { id: 'none', label: 'Untagged', colorStyle: 'hsl(var(--muted-foreground) / 0.3)', borderStyle: 'hsl(var(--border))' },
 ];
 
+const searchableTexts = new WeakMap<Tab, string>();
+
+/** A tab's title and address as search compares them (worked out once per tab). */
+function searchableText(tab: Tab): string {
+  let text = searchableTexts.get(tab);
+  if (text === undefined) {
+    const url = tab.url ?? '';
+    // Also the readable form of an encoded address, so words in it are found.
+    text = foldText([tab.title, url, url.includes('%') ? formatDisplayUrl(url) : ''].filter(Boolean).join('\n'));
+    searchableTexts.set(tab, text);
+  }
+  return text;
+}
+
 /**
  * Filters by colour and search query, then sorts.
  *
@@ -90,12 +105,19 @@ export function filterAndSortTabGroups(
   // 2. Search Query Filtering
   const relevance = new Map<TabGroup, number>();
   if (searchQuery && searchQuery.trim() !== '') {
-    const lower = searchQuery.toLowerCase().trim();
-    const byWords = (t: Tab) =>
-      !!((t.title && t.title.toLowerCase().includes(lower)) || (t.url && t.url.toLowerCase().includes(lower)));
+    // A tab matches when every word is in its title, address or collection name,
+    // and at least one word is in the tab itself.
+    const terms = queryTerms(searchQuery);
     result = result
       .map((g) => {
         let best = 0;
+        const name = hasAutomaticName(g) ? '' : foldText(g.name!);
+        const inTab = terms.filter((term) => !name.includes(term));
+        const nameMatches = inTab.length === 0;
+        const byWords = (t: Tab) => {
+          const text = searchableText(t);
+          return inTab.every((term) => text.includes(term)) && terms.some((term) => text.includes(term));
+        };
         const tabs = g.tabs.filter((t) => {
           if (byWords(t)) {
             best = 1;
@@ -106,7 +128,6 @@ export function filterAndSortTabGroups(
           best = Math.max(best, score);
           return true;
         });
-        const nameMatches = !hasAutomaticName(g) && g.name!.toLowerCase().includes(lower);
         if (tabs.length === 0 && !nameMatches) return null;
         // The copy keeps the name of the whole collection, not of the matching tabs.
         const filtered = { ...g, name: collectionName(g), tabs: tabs.length > 0 ? tabs : g.tabs };

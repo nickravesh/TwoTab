@@ -3,6 +3,7 @@ import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain } from '@/lib/storage';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { collectionName } from '@/lib/collectionName';
+import { createMatcher } from '@/lib/textSearch';
 import { useToast } from '@/components/Toaster';
 import {
   calculateAgeInDays,
@@ -131,15 +132,8 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
     let list = matchingInactiveGroups;
 
     if (searchQuery.trim() !== '') {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter((g) => {
-        const matchesName = g.name.toLowerCase().includes(q);
-        const matchesDomain = g.topDomains.some((d) => d.domain.toLowerCase().includes(q));
-        const matchesTabs = g.tabs.some(
-          (t) => (t.title && t.title.toLowerCase().includes(q)) || (t.url && t.url.toLowerCase().includes(q))
-        );
-        return matchesName || matchesDomain || matchesTabs;
-      });
+      const matches = createMatcher(searchQuery);
+      list = list.filter((g) => matches(g.name) || g.tabs.some((t) => matches(g.name, t.title, t.url)));
     }
 
     return [...list].sort((a, b) => {

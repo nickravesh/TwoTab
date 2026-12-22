@@ -54,6 +54,7 @@ import {
   Plus,
 } from 'lucide-react';
 import type { Tab, TabGroupColor } from '@/lib/storage';
+import { createMatcher } from '@/lib/textSearch';
 import type { ClusterGroup, TopicSuggestion } from '@/lib/semantic/types';
 import { clusterTabsInBackground, ClusteringCancelledError } from '@/lib/semantic/clusteringClient';
 import { DEFAULT_SIMILARITY_THRESHOLD, GRANULARITY_LEVELS } from '@/lib/semantic/constants';
@@ -366,28 +367,13 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
     editedClusters.reduce((sum, c) => sum + c.tabs.length, 0) + editedUngrouped.length;
 
   // Search filtering
-  const cleanSearch = searchQuery.trim().toLowerCase();
-  const filteredClusters = useMemo(() => {
-    if (!cleanSearch) return editedClusters;
-    return editedClusters.filter((c) => {
-      const matchesName = c.name.toLowerCase().includes(cleanSearch);
-      const matchesTab = c.tabs.some(
-        (t) =>
-          (t.title && t.title.toLowerCase().includes(cleanSearch)) ||
-          t.url.toLowerCase().includes(cleanSearch)
-      );
-      return matchesName || matchesTab;
-    });
-  }, [editedClusters, cleanSearch]);
-
-  const filteredUngrouped = useMemo(() => {
-    if (!cleanSearch) return editedUngrouped;
-    return editedUngrouped.filter(
-      (t) =>
-        (t.title && t.title.toLowerCase().includes(cleanSearch)) ||
-        t.url.toLowerCase().includes(cleanSearch)
-    );
-  }, [editedUngrouped, cleanSearch]);
+  const cleanSearch = searchQuery.trim();
+  const matches = useMemo(() => createMatcher(cleanSearch), [cleanSearch]);
+  const filteredClusters = useMemo(
+    () => editedClusters.filter((c) => matches(c.name) || c.tabs.some((t) => matches(t.title, t.url))),
+    [editedClusters, matches]
+  );
+  const filteredUngrouped = useMemo(() => editedUngrouped.filter((t) => matches(t.title, t.url)), [editedUngrouped, matches]);
 
   // "Needs a look": ungrouped tabs with a suggested group that still exists.
   const suggestedGroup = useMemo(() => {
@@ -718,13 +704,7 @@ export const GroupingPreviewDialog: React.FC<GroupingPreviewDialogProps> = ({
                   .slice(0, 3);
 
                 // In-card search filtering: show matching tabs or full list if group name matched
-                const displayTabs = cleanSearch
-                  ? cluster.tabs.filter(
-                      (t) =>
-                        (t.title && t.title.toLowerCase().includes(cleanSearch)) ||
-                        t.url.toLowerCase().includes(cleanSearch)
-                    )
-                  : cluster.tabs;
+                const displayTabs = cluster.tabs.filter((t) => matches(t.title, t.url));
                 const visibleTabs = displayTabs.length > 0 ? displayTabs : cluster.tabs;
                 const kept = !skippedIds.has(cluster.id);
 

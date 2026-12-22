@@ -35,6 +35,8 @@ import { normaliseImportedUrl } from '@/lib/importParsers';
 import { TAB_GROUP_COLORS } from '@/lib/colors';
 import { collectionName } from '@/lib/collectionName';
 import { useToast } from '@/components/Toaster';
+import { HighlightedText } from '@/components/HighlightedText';
+import { createMatcher } from '@/lib/textSearch';
 import {
   Search,
   X,
@@ -297,7 +299,7 @@ export function TabGroupInspectorModal({
   // Compute Filtered Tabs with original index mapping
   const filteredIndexedTabs = useMemo(() => {
     if (!group) return [];
-    const q = searchQuery.toLowerCase().trim();
+    const matches = createMatcher(searchQuery);
     return group.tabs
       .map((tab, originalIndex) => ({ tab, originalIndex }))
       .filter(({ tab }) => {
@@ -305,10 +307,7 @@ export function TabGroupInspectorModal({
           const domain = getSafeDomain(tab.url)?.trim().toLowerCase();
           if (domain !== activeDomainFilter) return false;
         }
-        if (!q) return true;
-        const titleMatch = (tab.title || '').toLowerCase().includes(q);
-        const urlMatch = (tab.url || '').toLowerCase().includes(q);
-        return titleMatch || urlMatch;
+        return matches(tab.title, tab.url);
       });
   }, [group?.tabs, searchQuery, activeDomainFilter]);
 
@@ -323,25 +322,6 @@ export function TabGroupInspectorModal({
     setFocusedIndex(NO_ROW);
     // Only when the filter changes: after a removal the positions are shifted separately.
   }, [searchQuery, activeDomainFilter]);
-
-  // Highlight matching text in search
-  const highlightMatches = useCallback((text: string, query: string) => {
-    if (!query.trim()) return text;
-    const parts = text.split(new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'));
-    return (
-      <>
-        {parts.map((part, i) =>
-          part.toLowerCase() === query.toLowerCase() ? (
-            <mark key={i} className="bg-primary/20 text-primary font-semibold rounded-xs px-0.5">
-              {part}
-            </mark>
-          ) : (
-            part
-          )
-        )}
-      </>
-    );
-  }, []);
 
   // Handle Save Title
   const handleSaveTitle = async () => {
@@ -1086,10 +1066,10 @@ export function TabGroupInspectorModal({
                     {/* Title & Domain Typography */}
                     <div className="flex flex-col min-w-0 flex-1">
                       <span className="text-xs font-medium text-foreground truncate">
-                        {highlightMatches(tab.title || tab.url, searchQuery)}
+                        <HighlightedText text={tab.title || tab.url} query={searchQuery} />
                       </span>
                       <span className="text-[11px] text-muted-foreground/75 truncate font-mono">
-                        {highlightMatches(formatDisplayUrl(tab.url), searchQuery)}
+                        <HighlightedText text={formatDisplayUrl(tab.url)} query={searchQuery} />
                       </span>
                     </div>
                   </div>

@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup } from '@/lib/storage';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
+import { createMatcher } from '@/lib/textSearch';
 import { useToast } from '@/components/Toaster';
 import {
   findDuplicateClusters,
@@ -110,14 +111,8 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
 
     if (!searchQuery.trim()) return list;
 
-    const q = searchQuery.toLowerCase().trim();
-    return list.filter((c) => {
-      return (
-        c.representativeTitle.toLowerCase().includes(q) ||
-        c.canonicalUrl.toLowerCase().includes(q) ||
-        c.instances.some((inst) => inst.groupName.toLowerCase().includes(q))
-      );
-    });
+    const matches = createMatcher(searchQuery);
+    return list.filter((c) => matches(c.representativeTitle, c.canonicalUrl, ...c.instances.map((inst) => inst.groupName)));
   }, [clusters, activeFilter, searchQuery]);
 
   /**

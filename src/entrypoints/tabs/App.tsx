@@ -64,6 +64,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { HighlightedText } from '@/components/HighlightedText';
 import { ToastProvider, useToast } from '@/components/Toaster';
 import { undoOption, undoRemovalOption } from '@/components/undoOption';
 import { LARGE_RESTORE, RestoreConfirmDialog } from '@/components/RestoreConfirmDialog';
@@ -71,6 +72,7 @@ import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
 import { getAppVersion } from '@/lib/version';
+import { createMatcher } from '@/lib/textSearch';
 import { IMPORT_HASH } from '@/lib/dashboardTab';
 import { collectionName } from '@/lib/collectionName';
 import { describeSave, requestSave } from '@/lib/saveReport';
@@ -358,29 +360,6 @@ interface VirtualizedCardGridProps {
 /** Memory one open tab is assumed to use, for the rough "RAM saved" figure. */
 const ESTIMATED_MB_PER_TAB = 35;
 const RAM_ESTIMATE_NOTE = `A rough estimate: about ${ESTIMATED_MB_PER_TAB} MB for each saved tab you no longer keep open. Real savings depend on the sites.`;
-
-/** Wraps each case-insensitive occurrence of `query` in a <mark>. */
-function HighlightedText({ text, query }: { text: string; query?: string }) {
-  const q = query?.trim().toLowerCase();
-  if (!q || q.length < 1) return <>{text}</>;
-  const lower = text.toLowerCase();
-  const parts: React.ReactNode[] = [];
-  let from = 0;
-  let at = lower.indexOf(q);
-  while (at !== -1) {
-    if (at > from) parts.push(text.slice(from, at));
-    parts.push(
-      <mark key={at} className="bg-primary/25 text-foreground rounded-[2px]">
-        {text.slice(at, at + q.length)}
-      </mark>
-    );
-    from = at + q.length;
-    at = lower.indexOf(q, from);
-  }
-  if (parts.length === 0) return <>{text}</>;
-  if (from < text.length) parts.push(text.slice(from));
-  return <>{parts}</>;
-}
 
 /** "1 line was" / "3 lines were", for what a text import left out. */
 function skippedLinesLabel(count: number): string {
@@ -2583,11 +2562,8 @@ function AppContent() {
 
   const filteredRecentlyClosed = useMemo(() => {
     if (!deferredSearch) return recentlyClosed;
-    const lower = deferredSearch.toLowerCase();
-    return recentlyClosed.filter(item =>
-      (item.title && item.title.toLowerCase().includes(lower)) ||
-      (item.url && item.url.toLowerCase().includes(lower))
-    );
+    const matches = createMatcher(deferredSearch);
+    return recentlyClosed.filter((item) => matches(item.title, item.url));
   }, [recentlyClosed, deferredSearch]);
 
   const totalSavedTabs = useMemo(() => {

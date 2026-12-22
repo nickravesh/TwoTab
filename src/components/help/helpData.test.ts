@@ -146,6 +146,18 @@ describe('Help Center Data Model & Search Indexing (helpData.ts)', () => {
       expect(result.faqs.some((f) => f.id === 'faq-migrate-from-onetab')).toBe(true);
     });
 
+    it.each([
+      ['restore backup', 'automatic-rolling-backups'],
+      ['remove duplicates', 'duplicate-cleaner'],
+      ['how do I find broken links?', 'link-health-inspector'],
+    ])('finds the guide for the question "%s"', (query, id) => {
+      expect(searchHelpContent(query, 'all').guides.map((g) => g.id)).toContain(id);
+    });
+
+    it('finds the OneTab import by the words a new user types', () => {
+      expect(searchHelpContent('import onetab', 'all').faqs.map((f) => f.id)).toContain('faq-migrate-from-onetab');
+    });
+
     it('returns totalMatches: 0 for nonsensical query', () => {
       const result = searchHelpContent('xyznonexistentquery999', 'all');
       expect(result.totalMatches).toBe(0);

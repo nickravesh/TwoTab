@@ -98,6 +98,7 @@ src/
 │   ├── importParsers.ts           Pure parsers for HTML bookmarks, CSV, Markdown, OneTab/plain text
 │   ├── colors.ts                  The single group colour palette
 │   ├── theme.ts                   Theme registry and persistence
+│   ├── textSearch.ts                Word search and highlighting, shared by every search box
 │   ├── collectionName.ts · siteInfo.ts   Names for unnamed collections, and which website an address belongs to
 │   ├── saveReport.ts · notices.ts · placeholders.ts · dashboardTab.ts   Save results, popup notices, placeholder recovery, opening the dashboard
 │   ├── deduplication.ts · domainOrganizer.ts · linkHealth.ts · staleTabs.ts   Tool engines

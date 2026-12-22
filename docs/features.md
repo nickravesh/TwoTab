@@ -215,7 +215,7 @@ Edits work the same for archived collections.
 ## 6. Color tags, search and sorting
 
 - **Color tags.** There are 9 tags, set from the Inspector: Slate, Blue, Purple, Pink, Red, Orange, Amber, Emerald and Cyan. The color filter can combine several tags and adds an **Untagged** option.
-- **Search.** Case-insensitive; matches tab titles, URLs and collection names.
+- **Search.** Finds tabs that contain every word you type, in any order, in the title, the address or the collection's name: "react hooks" finds "Hooks in React". Put words in quotes to keep them together. Case, accents and the Persian and Arabic forms of a letter don't matter. The Inspector, Recently Closed, the Tools and the Help Center search the same way.
 - **Sorting.** Newest First (default) · Oldest First · Most Tabs · Fewest Tabs · Name (A → Z) · Name (Z → A) · Color Tag.
 
 ---
