@@ -505,7 +505,7 @@ export async function clearRecentlyClosedItems(): Promise<void> {
 // Tab Groups — Shared Helpers
 // =============================================================================
 
-type GroupListKey = 'tabGroups' | 'archivedGroups';
+export type GroupListKey = 'tabGroups' | 'archivedGroups';
 
 function normaliseGroupList(raw: unknown): TabGroup[] {
   if (!Array.isArray(raw)) return [];
@@ -529,13 +529,12 @@ export function generateUniqueGroupId(taken: Iterable<number>, seed: number = Da
 
 /**
  * Applies `mutate` to the group with `id`, wherever it lives (active list or
- * archive), inside the storage queue. Empty groups are pruned when
- * `pruneEmpty` is set. Returns `true` when a group was found and written.
+ * archive), inside the storage queue. Returns `true` when a group was found
+ * and written.
  */
 async function mutateGroupById(
   id: number,
-  mutate: (group: TabGroup) => TabGroup,
-  options: { pruneEmpty?: boolean } = {}
+  mutate: (group: TabGroup) => TabGroup
 ): Promise<boolean> {
   return storageQueue.enqueue(async () => {
     const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
@@ -544,13 +543,8 @@ async function mutateGroupById(
       const index = list.findIndex((g) => g.id === id);
       if (index === -1) continue;
 
-      const updated = mutate({ ...list[index], tabs: [...list[index].tabs] });
       const next = [...list];
-      if (options.pruneEmpty && updated.tabs.length === 0) {
-        next.splice(index, 1);
-      } else {
-        next[index] = updated;
-      }
+      next[index] = mutate({ ...list[index], tabs: [...list[index].tabs] });
       await safeStorageSet({ [key]: next });
       return true;
     }
@@ -686,7 +680,9 @@ export interface TabRef {
  */
 export function removeTabsByRef(
   groups: TabGroup[],
-  refs: TabRef[]
+  refs: TabRef[],
+  /** Which list `groups` is, so a pruned group is recreated in the right one. */
+  list: GroupListKey = 'tabGroups'
 ): { groups: TabGroup[]; removedCount: number; prunedGroupIds: number[]; undo: RemovedTabsUndo } {
   const marked = new Map<number, Set<number>>();
   let removedCount = 0;
@@ -721,6 +717,7 @@ export function removeTabsByRef(
     undo.groups.push({
       group: meta,
       position,
+      ...(list === 'archivedGroups' ? { list } : {}),
       removed: [...taken].sort((a, b) => a - b).map((index) => ({ index, tab: group.tabs[index] })),
     });
     const tabs = group.tabs.filter((_, i) => !taken.has(i));
@@ -739,11 +736,31 @@ export interface RemovedTabsUndo {
   groups: Array<{
     /** The group as it was, without its tabs (to recreate it if it is gone). */
     group: Omit<TabGroup, 'tabs'>;
-    /** Its position in the active list at the time. */
+    /** Its position in its list at the time. */
     position: number;
+    /** The list it was in; the active list when not set. */
+    list?: GroupListKey;
     /** Removed tabs with their original indices, ascending. */
     removed: Array<{ index: number; tab: Tab }>;
   }>;
+}
+
+/** Pure core of restoreRemovedTabs: the library with the removed tabs back in place. */
+function putTabsBack(state: LibraryState, undo: RemovedTabsUndo): LibraryState {
+  const lists: LibraryState = { tabGroups: [...state.tabGroups], archivedGroups: [...state.archivedGroups] };
+  for (const entry of undo.groups) {
+    const key = (['tabGroups', 'archivedGroups'] as GroupListKey[]).find((k) => lists[k].some((g) => g.id === entry.group.id));
+    if (key) {
+      const i = lists[key].findIndex((g) => g.id === entry.group.id);
+      const merged = [...lists[key][i].tabs];
+      for (const { index, tab } of entry.removed) merged.splice(Math.min(index, merged.length), 0, tab);
+      lists[key][i] = { ...lists[key][i], tabs: merged };
+    } else {
+      const home = lists[entry.list ?? 'tabGroups'];
+      home.splice(Math.min(entry.position, home.length), 0, { ...entry.group, tabs: entry.removed.map((r) => r.tab) });
+    }
+  }
+  return lists;
 }
 
 /**
@@ -753,47 +770,43 @@ export interface RemovedTabsUndo {
  * because removing its last tab deleted it, is recreated at its old position.
  */
 export async function restoreRemovedTabs(undo: RemovedTabsUndo): Promise<{ restoredCount: number }> {
-  const total = undo.groups.reduce((n, g) => n + g.removed.length, 0);
-  if (total === 0) return { restoredCount: 0 };
+  const restoredCount = undo.groups.reduce((n, g) => n + g.removed.length, 0);
+  if (restoredCount === 0) return { restoredCount: 0 };
+  await updateLibrary((state) => ({ next: putTabsBack(state, undo), result: true }));
+  return { restoredCount };
+}
 
-  const outcome = await updateLibrary(({ tabGroups, archivedGroups }) => {
-    const active = [...tabGroups];
-    const archived = [...archivedGroups];
-    let archivedChanged = false;
-    let restoredCount = 0;
+export interface RemovedTabs {
+  removedCount: number;
+  /** Collections deleted because their last tab was removed. */
+  prunedGroupIds: number[];
+  /** Pass to restoreRemovedTabs() to put the tabs back. */
+  undo: RemovedTabsUndo;
+}
 
-    for (const entry of undo.groups) {
-      const tabs = entry.removed.map((r) => r.tab);
-      const insertInto = (list: TabGroup[], i: number) => {
-        const merged = [...list[i].tabs];
-        for (const { index, tab } of entry.removed) {
-          merged.splice(Math.min(index, merged.length), 0, tab);
-        }
-        list[i] = { ...list[i], tabs: merged };
-        restoredCount += tabs.length;
-      };
-
-      const activeIndex = active.findIndex((g) => g.id === entry.group.id);
-      if (activeIndex !== -1) {
-        insertInto(active, activeIndex);
-        continue;
-      }
-      const archivedIndex = archived.findIndex((g) => g.id === entry.group.id);
-      if (archivedIndex !== -1) {
-        insertInto(archived, archivedIndex);
-        archivedChanged = true;
-        continue;
-      }
-      active.splice(Math.min(entry.position, active.length), 0, { ...entry.group, tabs });
-      restoredCount += tabs.length;
-    }
-
+/**
+ * Removes the referenced tabs from the library, active or archived. The refs
+ * are checked against storage (see removeTabsByRef), so a stale page can't
+ * remove the wrong tab. Collections left empty are deleted.
+ */
+export async function removeTabsWithUndo(refs: TabRef[]): Promise<RemovedTabs> {
+  const outcome = await updateLibrary<RemovedTabs>(({ tabGroups, archivedGroups }) => {
+    const active = removeTabsByRef(tabGroups, refs);
+    const archived = removeTabsByRef(archivedGroups, refs, 'archivedGroups');
+    if (active.removedCount + archived.removedCount === 0) return null;
     return {
-      next: archivedChanged ? { tabGroups: active, archivedGroups: archived } : { tabGroups: active },
-      result: { restoredCount },
+      next: {
+        ...(active.removedCount > 0 ? { tabGroups: active.groups } : {}),
+        ...(archived.removedCount > 0 ? { archivedGroups: archived.groups } : {}),
+      },
+      result: {
+        removedCount: active.removedCount + archived.removedCount,
+        prunedGroupIds: [...active.prunedGroupIds, ...archived.prunedGroupIds],
+        undo: { groups: [...active.undo.groups, ...archived.undo.groups] },
+      },
     };
   });
-  return outcome ?? { restoredCount: 0 };
+  return outcome ?? { removedCount: 0, prunedGroupIds: [], undo: { groups: [] } };
 }
 
 /** Removes a group from the active list only. */
@@ -823,106 +836,6 @@ export async function deleteGroupFromAnyList(id: number): Promise<boolean> {
   });
 }
 
-/**
- * Removes ONE tab from a group (active or archived). When `tabIndex` points at
- * a tab with the same URL that exact tab is removed; otherwise the first tab
- * with `tabUrl` is removed. Groups left empty are deleted.
- */
-export async function deleteTabFromGroup(groupId: number, tabUrl: string, tabIndex?: number): Promise<void> {
-  await mutateGroupById(
-    groupId,
-    (group) => {
-      const index =
-        typeof tabIndex === 'number' && group.tabs[tabIndex]?.url === tabUrl
-          ? tabIndex
-          : group.tabs.findIndex((t) => t.url === tabUrl);
-      if (index === -1) return group;
-      const tabs = [...group.tabs];
-      tabs.splice(index, 1);
-      return { ...group, tabs };
-    },
-    { pruneEmpty: true }
-  );
-}
-
-/** What `removeTabWithUndo` removed, so `restoreRemovedTab` can put it back. */
-export interface RemovedTab {
-  groupId: number;
-  list: 'tabGroups' | 'archivedGroups';
-  tab: Tab;
-  index: number;
-  /** The whole collection, when removing its last tab removed it, with its place in the list. */
-  removedGroup?: { group: TabGroup; position: number };
-}
-
-/**
- * Removes one tab (found at `tabIndex` if it is still there, otherwise by URL)
- * and returns what is needed to undo it. A collection left empty is removed.
- * Returns null when the collection or tab no longer exists.
- */
-export async function removeTabWithUndo(groupId: number, tabUrl: string, tabIndex?: number): Promise<RemovedTab | null> {
-  return storageQueue.enqueue(async () => {
-    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
-    for (const key of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
-      const list = normaliseGroupList(data[key]);
-      const position = list.findIndex((g) => g.id === groupId);
-      if (position === -1) continue;
-      const group = list[position];
-      const index =
-        typeof tabIndex === 'number' && group.tabs[tabIndex]?.url === tabUrl
-          ? tabIndex
-          : group.tabs.findIndex((t) => t.url === tabUrl);
-      if (index === -1) return null;
-
-      const tabs = [...group.tabs];
-      const [tab] = tabs.splice(index, 1);
-      const next = [...list];
-      const removed: RemovedTab = { groupId, list: key, tab, index };
-      if (tabs.length === 0) {
-        next.splice(position, 1);
-        removed.removedGroup = { group, position };
-      } else {
-        next[position] = { ...group, tabs };
-      }
-      await safeStorageSet({ [key]: next });
-      return removed;
-    }
-    return null;
-  });
-}
-
-/**
- * Undoes `removeTabWithUndo`: puts the tab back at its place, or the whole
- * collection back if it was removed. Returns false when the collection was
- * deleted since (and was not removed by this tab).
- */
-export async function restoreRemovedTab(removed: RemovedTab): Promise<boolean> {
-  return storageQueue.enqueue(async () => {
-    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
-    const lists: Record<GroupListKey, TabGroup[]> = {
-      tabGroups: normaliseGroupList(data.tabGroups),
-      archivedGroups: normaliseGroupList(data.archivedGroups),
-    };
-    for (const key of ['tabGroups', 'archivedGroups'] as GroupListKey[]) {
-      const position = lists[key].findIndex((g) => g.id === removed.groupId);
-      if (position === -1) continue;
-      // The collection exists (it may have moved to the other list): put the tab back.
-      const group = lists[key][position];
-      const tabs = [...group.tabs];
-      tabs.splice(Math.min(removed.index, tabs.length), 0, removed.tab);
-      const next = [...lists[key]];
-      next[position] = { ...group, tabs };
-      await safeStorageSet({ [key]: next });
-      return true;
-    }
-    if (!removed.removedGroup) return false;
-    const next = [...lists[removed.list]];
-    next.splice(Math.min(removed.removedGroup.position, next.length), 0, removed.removedGroup.group);
-    await safeStorageSet({ [removed.list]: next });
-    return true;
-  });
-}
-
 export async function renameGroup(id: number, newName: string): Promise<void> {
   const trimmed = newName.trim();
   if (!trimmed) return;
@@ -944,20 +857,6 @@ export async function reorderTabsInGroup(groupId: number, fromIndex: number, toI
   });
 }
 
-export async function deleteMultipleTabsFromGroup(groupId: number, tabIndices: number[]): Promise<void> {
-  const indexSet = new Set(tabIndices);
-  await mutateGroupById(
-    groupId,
-    (g) => ({ ...g, tabs: g.tabs.filter((_, idx) => !indexSet.has(idx)) }),
-    { pruneEmpty: true }
-  );
-}
-
-/** Replaces the tab list of a group (active or archived). Used by undo. */
-export async function setGroupTabs(groupId: number, tabs: Tab[]): Promise<boolean> {
-  return mutateGroupById(groupId, (g) => ({ ...g, tabs: tabs.map((t) => ({ title: t.title, url: t.url })) }));
-}
-
 export async function addTabToGroup(groupId: number, tab: Tab): Promise<void> {
   if (!tab.url || !tab.url.trim()) return;
   const url = tab.url.trim();
@@ -965,49 +864,58 @@ export async function addTabToGroup(groupId: number, tab: Tab): Promise<void> {
   await mutateGroupById(groupId, (g) => ({ ...g, tabs: [...g.tabs, { title, url }] }));
 }
 
+export interface ExtractedTabs {
+  newGroupId: number;
+  /** Pass to undoExtract() to move the tabs back. */
+  undo: RemovedTabsUndo;
+}
+
 /**
- * Moves the tabs at `tabIndices` out of the source group into a new group that
- * is placed in the same list (active or archive) as the source.
+ * Moves the referenced tabs out of the source group into a new group that is
+ * placed in the same list (active or archive) as the source.
  */
 export async function extractTabsToNewGroup(
   sourceGroupId: number,
-  tabIndices: number[],
+  refs: Array<Omit<TabRef, 'groupId'>>,
   newGroupName?: string
-): Promise<number | null> {
-  const indexSet = new Set(tabIndices);
-
-  return storageQueue.enqueue(async () => {
-    const data = await chrome.storage.local.get(['tabGroups', 'archivedGroups']);
-    const lists: Record<GroupListKey, TabGroup[]> = {
-      tabGroups: normaliseGroupList(data.tabGroups),
-      archivedGroups: normaliseGroupList(data.archivedGroups),
-    };
-    const key = (['tabGroups', 'archivedGroups'] as GroupListKey[]).find((k) =>
-      lists[k].some((g) => g.id === sourceGroupId)
-    );
+): Promise<ExtractedTabs | null> {
+  return updateLibrary((state) => {
+    const key = (['tabGroups', 'archivedGroups'] as GroupListKey[]).find((k) => state[k].some((g) => g.id === sourceGroupId));
     if (!key) return null;
+    const source = state[key].find((g) => g.id === sourceGroupId)!;
+    const removed = removeTabsByRef(state[key], refs.map((r) => ({ ...r, groupId: sourceGroupId })), key);
+    if (removed.removedCount === 0) return null;
 
-    const sourceGroup = lists[key].find((g) => g.id === sourceGroupId)!;
-    const extractedTabs = sourceGroup.tabs.filter((_, idx) => indexSet.has(idx));
-    if (extractedTabs.length === 0) return null;
-
-    const taken = new Set([...lists.tabGroups, ...lists.archivedGroups].map((g) => g.id));
-    const newGroupId = generateUniqueGroupId(taken);
+    const newGroupId = generateUniqueGroupId([...state.tabGroups, ...state.archivedGroups].map((g) => g.id));
     const newGroup: TabGroup = {
       id: newGroupId,
       date: new Date().toISOString(),
-      name: (newGroupName || `${sourceGroup.name || 'Saved Collection'} (Extract)`).trim(),
-      tabs: extractedTabs,
-      color: sourceGroup.color,
+      name: (newGroupName || `${source.name || 'Saved Collection'} (Extract)`).trim(),
+      tabs: removed.undo.groups.flatMap((g) => g.removed.map((r) => r.tab)),
+      color: source.color,
     };
-
-    const updatedList = lists[key]
-      .map((g) => (g.id === sourceGroupId ? { ...g, tabs: g.tabs.filter((_, idx) => !indexSet.has(idx)) } : g))
-      .filter((g) => g.tabs.length > 0);
-
-    await safeStorageSet({ [key]: [newGroup, ...updatedList] });
-    return newGroupId;
+    return { next: { [key]: [newGroup, ...removed.groups] }, result: { newGroupId, undo: removed.undo } };
   });
+}
+
+/**
+ * Moves extracted tabs back where they came from and deletes the new group if
+ * nothing else was put in it. Rejects, changing nothing, when the extracted
+ * tabs are no longer all in that group (moving them back would duplicate them).
+ */
+export async function undoExtract({ newGroupId, undo }: ExtractedTabs): Promise<{ restoredCount: number }> {
+  const refs = undo.groups.flatMap((g) => g.removed.map((r) => ({ groupId: newGroupId, url: r.tab.url })));
+  const outcome = await updateLibrary((state) => {
+    const active = removeTabsByRef(state.tabGroups, refs);
+    const archived = removeTabsByRef(state.archivedGroups, refs, 'archivedGroups');
+    if (active.removedCount + archived.removedCount !== refs.length) return null;
+    return {
+      next: putTabsBack({ tabGroups: active.groups, archivedGroups: archived.groups }, undo),
+      result: { restoredCount: refs.length },
+    };
+  });
+  if (!outcome) throw new Error('the extracted collection was changed since');
+  return outcome;
 }
 
 export function exportSingleGroupAsMarkdown(group: TabGroup): string {

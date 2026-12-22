@@ -113,7 +113,7 @@ When the header is narrower than 900 px, Color, Sort, **Restore All** and **Grou
 - **Name.** Long names scroll on hover; with reduced motion they are truncated instead, and the full name appears in the tooltip.
   - Rename with the pencil icon: **Enter** saves, **Esc** cancels.
 - **Color dot.** Shown in both grid and list layouts.
-- **Tab rows.** Each row shows the favicon (following *Favicon Style*) and a link. **✕** removes **that one tab** at once, and the toast offers **Undo** for 10 seconds, which puts it back in the same place. Removing the last tab removes the collection too; Undo brings it back where it was.
+- **Tab rows.** Each row shows the favicon (following *Favicon Style*) and a link. **✕** removes **that one tab** at once, and the message offers **Undo** for 10 seconds (⌘/Ctrl+Z works too), which puts it back in the same place. Remove several and one Undo brings them all back. Removing the last tab removes the collection too; Undo brings it back where it was.
 - **Keyboard.** The ✕ and the rename pencil appear on hover, and also when they receive keyboard focus; every card control shows a focus ring.
 
 ### Card actions
@@ -168,7 +168,7 @@ One pill per website, with a count. Click a pill to filter; click it again to sh
 ### Batch bar
 
 - **Open**, **Extract** (to `<name> (Extract)`), **Copy**, **Delete**.
-- Deletes and extracts can be undone for 6 seconds with the **Undo** button or **⌘/Ctrl+Z**. Undoing an extract also removes the collection it created.
+- Deletes and extracts can be undone for 10 seconds with the **Undo** button or **⌘/Ctrl+Z**, even after closing the Inspector. Undo puts those tabs back and keeps anything you changed since. Undoing an extract also removes the collection it created.
 
 ### Footer
 
@@ -260,7 +260,7 @@ Every on/off setting (Protect Pinned Tabs, Keyboard Shortcuts, OLED True Black, 
 
 ## 10. Tools hub
 
-Every mutating action reads fresh data and takes a snapshot first. Removing a single tab in a tool shows a toast with **Undo** for 10 seconds. Details are in [tools.md](tools.md).
+Every mutating action reads fresh data and takes a snapshot first. Removing a single tab in a tool shows a message with **Undo** for 10 seconds, which stays when you switch tools. Details are in [tools.md](tools.md).
 
 | Tool | Summary |
 |---|---|

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe, getSafeDomain, restoreRemovedTabs } from '@/lib/storage';
-import { ToolToast, useToolToast } from './ToolToast';
+import { useToast } from '@/components/Toaster';
 import {
   calculateAgeInDays,
   formatAgeLabel,
@@ -68,7 +68,7 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
 
   // Loading & status feedback
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const { toast, show: showFeedback, dismiss: dismissToast } = useToolToast();
+  const { show: showFeedback } = useToast();
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   // Modals state
@@ -569,7 +569,6 @@ export function StaleTabsTool({ tabGroups, onDataMutated }: StaleTabsToolProps) 
       {/* ========================================================================= */}
       {/* 3. Feedback notification toast                                            */}
       {/* ========================================================================= */}
-      <ToolToast toast={toast} onDismiss={dismissToast} onUndoResult={showFeedback} />
 
       {/* ========================================================================= */}
       {/* 4. Action Ribbon & Selection Bar                                          */}

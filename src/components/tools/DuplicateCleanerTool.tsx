@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, restoreRemovedTabs, type RemovedTabsUndo } from '@/lib/storage';
-import { ToolToast, useToolToast } from './ToolToast';
+import { useToast } from '@/components/Toaster';
 import {
   findDuplicateClusters,
   findDuplicateGroups,
@@ -70,7 +70,7 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
   const [expandedGroupPairs, setExpandedGroupPairs] = useState<Record<number, boolean>>({});
   const [confirmCleanAllModalOpen, setConfirmCleanAllModalOpen] = useState(false);
   const [confirmMergePair, setConfirmMergePair] = useState<DuplicateGroupPair | null>(null);
-  const { toast, show: flashStatus, dismiss: dismissToast } = useToolToast();
+  const { show: flashStatus } = useToast();
   const [mergeSwapped, setMergeSwapped] = useState(false);
 
   // Run duplicate analysis
@@ -257,7 +257,6 @@ export function DuplicateCleanerTool({ tabGroups, onDataMutated }: DuplicateClea
 
   return (
     <div className="flex flex-col h-full space-y-4">
-      <ToolToast toast={toast} onDismiss={dismissToast} onUndoResult={flashStatus} />
 
       {/* Overview & Quick Clean Card */}
       <Card className="shrink-0 border border-border bg-card/90 shadow-sm overflow-hidden rounded-xl">

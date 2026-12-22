@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { render as renderUi, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { TabGroupInspectorModal } from './TabGroupInspectorModal';
+import { ToastProvider } from './Toaster';
 import * as storage from '@/lib/storage';
 import { installChromeMock } from '../../tests/helpers/chromeMock';
 
@@ -23,35 +24,10 @@ vi.mock('@/lib/storage', async (importOriginal) => {
       if (g) g.color = color;
       return Promise.resolve();
     }),
-    deleteMultipleTabsFromGroup: vi.fn((id: number, indices: number[]) => {
-      const g = mockGroups.find((x) => x.id === id);
-      if (g) {
-        const set = new Set(indices);
-        g.tabs = g.tabs.filter((_, i) => !set.has(i));
-      }
-      return Promise.resolve();
-    }),
     addTabToGroup: vi.fn((groupId: number, tab: storage.Tab) => {
       const g = mockGroups.find((x) => x.id === groupId);
       if (g) g.tabs.push(tab);
       return Promise.resolve();
-    }),
-    extractTabsToNewGroup: vi.fn((sourceGroupId: number, tabIndices: number[], newGroupName?: string) => {
-      const source = mockGroups.find((x) => x.id === sourceGroupId);
-      if (source) {
-        const set = new Set(tabIndices);
-        const extracted = source.tabs.filter((_, i) => set.has(i));
-        source.tabs = source.tabs.filter((_, i) => !set.has(i));
-        const newG: storage.TabGroup = {
-          id: Date.now(),
-          name: newGroupName || 'Extracted Group',
-          date: new Date().toISOString(),
-          tabs: extracted,
-        };
-        mockGroups.push(newG);
-        return Promise.resolve(newG.id);
-      }
-      return Promise.resolve(null);
     }),
     restoreTabsAsChromeGroup: vi.fn(() => Promise.resolve({ count: 2 })),
     restoreTabGroup: vi.fn(() => Promise.resolve({ count: 3, skipped: 0, groupsCount: 1, removed: false })),
@@ -63,19 +39,12 @@ vi.mock('@/lib/storage', async (importOriginal) => {
       }
       return Promise.resolve();
     }),
-    setGroupTabs: vi.fn((id: number, tabs: storage.Tab[]) => {
-      const g = mockGroups.find((x) => x.id === id);
-      if (g) g.tabs = [...tabs];
-      return Promise.resolve(!!g);
-    }),
-    deleteGroupFromAnyList: vi.fn((id: number) => {
-      const before = mockGroups.length;
-      mockGroups = mockGroups.filter((g) => g.id !== id);
-      return Promise.resolve(mockGroups.length !== before);
-    }),
     copyToClipboardSafe: vi.fn(() => Promise.resolve(true)),
   };
 });
+
+/** The Inspector reports through the dashboard's toast host. */
+const render = (ui: React.ReactElement) => renderUi(ui, { wrapper: ToastProvider });
 
 describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
   const mockOnClose = vi.fn();
@@ -101,8 +70,11 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     vi.clearAllMocks();
     mockGroups = [JSON.parse(JSON.stringify(testGroup))];
     // Gives favicons a real chrome-extension:// URL and lets tests add chrome.tabs.
-    chromeMock = installChromeMock();
+    // Removing and extracting run the real storage code against this library.
+    chromeMock = installChromeMock({ local: { tabGroups: [testGroup] } });
   });
+
+  const storedTabs = (index = 0) => chromeMock.local.tabGroups[index].tabs.map((t) => t.title);
 
   afterEach(() => {
     vi.useRealTimers();
@@ -267,7 +239,7 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     fireEvent.click(deleteBatchBtn);
 
     await waitFor(() => {
-      expect(storage.deleteMultipleTabsFromGroup).toHaveBeenCalledWith(101, expect.arrayContaining([0, 1]));
+      expect(storedTabs()).toEqual(['React GitHub Repo']);
       expect(mockOnGroupUpdated).toHaveBeenCalled();
     });
   });
@@ -290,7 +262,10 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     fireEvent.click(extractBtn);
 
     await waitFor(() => {
-      expect(storage.extractTabsToNewGroup).toHaveBeenCalledWith(101, [0]);
+      expect(chromeMock.local.tabGroups.map((g) => [g.name, g.tabs.map((t) => t.title)])).toEqual([
+        ['Frontend Frameworks (Extract)', ['React Documentation']],
+        ['Frontend Frameworks', ['Vue.js Official Guide', 'React GitHub Repo']],
+      ]);
       expect(mockOnGroupUpdated).toHaveBeenCalled();
     });
   });
@@ -496,29 +471,39 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
       fireEvent.click(screen.getByRole('button', { name: /Extract/i }));
 
-      await waitFor(() => expect(storage.extractTabsToNewGroup).toHaveBeenCalled());
-      const extractedId = mockGroups[1].id;
+      await waitFor(() => expect(chromeMock.local.tabGroups).toHaveLength(2));
 
       fireEvent.click(await screen.findByRole('button', { name: /Undo/i }));
 
-      await waitFor(() => {
-        expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs);
-        expect(storage.deleteGroupFromAnyList).toHaveBeenCalledWith(extractedId);
-      });
-      expect(mockGroups).toHaveLength(1);
-      expect(mockGroups[0].tabs).toHaveLength(3);
+      await waitFor(() => expect(chromeMock.local.tabGroups).toEqual([testGroup]));
+      await screen.findByText('Tab moved back');
+    });
+
+    it('undo after Extract changes nothing when the extracted tabs moved on', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderInspector();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Select React Documentation/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Extract/i }));
+      const undo = await screen.findByRole('button', { name: /Undo/i });
+
+      // The new collection is deleted in another window.
+      chromeMock.local.seed({ tabGroups: [chromeMock.local.tabGroups[1]] });
+      fireEvent.click(undo);
+
+      expect((await screen.findByRole('alert')).textContent).toContain('the extracted collection was changed since');
+      expect(storedTabs()).toEqual(['Vue.js Official Guide', 'React GitHub Repo']);
     });
 
     it('keeps the remaining selection pointed at the same tabs after a single delete', async () => {
       const { rerender } = renderInspector();
       fireEvent.click(screen.getByRole('checkbox', { name: /Select React GitHub Repo/i }));
       fireEvent.click(screen.getByRole('button', { name: /Delete React Documentation/i }));
-      await waitFor(() => expect(storage.deleteMultipleTabsFromGroup).toHaveBeenCalledWith(101, [0]));
+      await waitFor(() => expect(storedTabs()).toEqual(['Vue.js Official Guide', 'React GitHub Repo']));
 
       rerender(
         <TabGroupInspectorModal
           isOpen={true}
-          group={{ ...mockGroups[0] }}
+          group={chromeMock.local.tabGroups[0]}
           onClose={mockOnClose}
           onGroupUpdated={mockOnGroupUpdated}
           onDeleteGroup={mockOnDeleteGroup}
@@ -530,16 +515,15 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     });
 
     it('restores with the user preferences and reports the result', async () => {
-      const onNotify = vi.fn();
       const prefs = { ...storage.DEFAULT_USER_PREFERENCES, lazyLoadRestoration: 'always' as const };
-      renderInspector({ userPreferences: prefs, onNotify });
+      renderInspector({ userPreferences: prefs });
 
       fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
 
       await waitFor(() => {
         expect(storage.restoreTabGroup).toHaveBeenCalledWith(mockGroups[0], prefs, { destination: 'current_window', behavior: 'keep' });
-        expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs', 'success');
       });
+      expect((await screen.findByRole('status')).textContent).toContain('Restored 3 tabs');
     });
 
     it('Space on a focused button keeps its native action instead of toggling selection', () => {
@@ -570,19 +554,30 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
     // -------------------------------------------------------------------------
     // Undo
     // -------------------------------------------------------------------------
-    it('Undo after a single delete puts the original tabs back', async () => {
+    it('Undo after a single delete puts the tab back, and keeps a link added meanwhile', async () => {
       renderInspector();
       fireEvent.click(screen.getByRole('button', { name: 'Delete React Documentation' }));
-      await waitFor(() => expect(storage.deleteMultipleTabsFromGroup).toHaveBeenCalledWith(101, [0]));
-      expect(mockGroups[0].tabs.map((t) => t.title)).toEqual(['Vue.js Official Guide', 'React GitHub Repo']);
+      const toast = await screen.findByRole('status');
+      expect(toast.textContent).toContain('1 tab removed');
+      expect(storedTabs()).toEqual(['Vue.js Official Guide', 'React GitHub Repo']);
 
-      const notice = await screen.findByText('Removed 1 tab');
-      fireEvent.click(within(notice.closest('[role="status"]') as HTMLElement).getByRole('button', { name: /Undo/ }));
+      const stored = chromeMock.local.tabGroups[0];
+      chromeMock.local.seed({ tabGroups: [{ ...stored, tabs: [...stored.tabs, { title: 'Added', url: 'https://added.dev' }] }] });
+      fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
 
-      await waitFor(() => expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs));
-      expect(mockGroups[0].tabs).toEqual(testGroup.tabs);
-      expect(storage.deleteGroupFromAnyList).not.toHaveBeenCalled();
-      await waitFor(() => expect(screen.queryByText('Removed 1 tab')).toBeNull());
+      await screen.findByText('Tab restored');
+      expect(storedTabs()).toEqual(['React Documentation', 'Vue.js Official Guide', 'React GitHub Repo', 'Added']);
+    });
+
+    it('Undo still works after the Inspector is closed', async () => {
+      const { rerender } = renderInspector();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete React Documentation' }));
+      const undo = await screen.findByRole('button', { name: 'Undo' });
+      rerender(<TabGroupInspectorModal isOpen={false} group={null} onClose={mockOnClose} onGroupUpdated={mockOnGroupUpdated} onDeleteGroup={mockOnDeleteGroup} />);
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      fireEvent.click(undo);
+      await waitFor(() => expect(chromeMock.local.tabGroups).toEqual([testGroup]));
     });
 
     it('Cmd+Z after a batch delete puts the original tabs back', async () => {
@@ -591,62 +586,65 @@ describe('TabGroupInspectorModal Interactive Component Test Suite', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: /Select Vue.js Official Guide/i }));
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-      await waitFor(() => expect(storage.deleteMultipleTabsFromGroup).toHaveBeenCalledWith(101, [0, 1]));
-      expect(await screen.findByText('Removed 2 tabs')).toBeTruthy();
-      expect(mockGroups[0].tabs).toHaveLength(1);
+      expect(await screen.findByText('2 tabs removed')).toBeTruthy();
+      expect(storedTabs()).toEqual(['React GitHub Repo']);
 
       fireEvent.keyDown(window, { key: 'z', metaKey: true });
 
-      await waitFor(() => expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs));
-      expect(mockGroups[0].tabs).toEqual(testGroup.tabs);
-      await waitFor(() => expect(screen.queryByText('Removed 2 tabs')).toBeNull());
+      await waitFor(() => expect(chromeMock.local.tabGroups).toEqual([testGroup]));
+      await waitFor(() => expect(screen.queryByText('2 tabs removed')).toBeNull());
     });
 
     it('Cmd+Z does nothing when there is nothing to undo', () => {
       renderInspector();
+      const writes = chromeMock.local.writeCount;
       fireEvent.keyDown(window, { key: 'z', metaKey: true });
-      expect(storage.setGroupTabs).not.toHaveBeenCalled();
+      expect(chromeMock.local.writeCount).toBe(writes);
     });
 
-    it('reports an error when the group no longer exists on undo', async () => {
-      const onNotify = vi.fn();
-      renderInspector({ onNotify });
+    it('removes tabs of an archived collection, and Undo returns them to the Archive', async () => {
+      const one = { ...testGroup, tabs: [testGroup.tabs[0]] };
+      chromeMock.local.seed({ tabGroups: [], archivedGroups: [one] });
+      renderInspector({ group: one, isArchived: true });
       fireEvent.click(screen.getByRole('button', { name: 'Delete React Documentation' }));
-      await screen.findByText('Removed 1 tab');
+      await waitFor(() => expect(chromeMock.local.archivedGroups).toEqual([]));
 
-      vi.mocked(storage.setGroupTabs).mockResolvedValueOnce(false);
-      fireEvent.click(screen.getByRole('button', { name: /Undo/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(chromeMock.local.archivedGroups).toEqual([one]));
+      expect(chromeMock.local.tabGroups).toEqual([]);
+    });
 
-      await waitFor(() =>
-        expect(onNotify).toHaveBeenCalledWith('This collection no longer exists, so the change could not be undone.', 'error')
-      );
-      expect(storage.setGroupTabs).toHaveBeenCalledWith(101, testGroup.tabs);
+    it('reports an error when the tabs cannot be removed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderInspector();
+      chromeMock.local.failWritesWith = 'QUOTA_BYTES quota exceeded';
+      fireEvent.click(screen.getByRole('button', { name: 'Delete React Documentation' }));
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not remove the tabs');
+      expect(chromeMock.local.tabGroups).toEqual([testGroup]);
     });
 
     // -------------------------------------------------------------------------
     // Restore failures
     // -------------------------------------------------------------------------
     it('reports a rejected restore as an error', async () => {
-      const onNotify = vi.fn();
       vi.mocked(storage.restoreTabGroup).mockRejectedValueOnce(new Error('Window was closed'));
-      renderInspector({ onNotify });
+      renderInspector();
 
       fireEvent.click(screen.getByRole('button', { name: /^Restore$/ }));
 
-      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Could not restore: Window was closed', 'error'));
-      expect(onNotify).toHaveBeenCalledTimes(1);
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not restore: Window was closed');
     });
 
     it('restores in a new window from the restore menu', async () => {
-      const onNotify = vi.fn();
-      renderInspector({ onNotify });
+      renderInspector();
       fireEvent.pointerDown(screen.getByTitle('More restore options'), { button: 0, ctrlKey: false });
       fireEvent.click(await screen.findByText(/new window/i));
 
       await waitFor(() =>
         expect(storage.restoreTabGroup).toHaveBeenCalledWith(mockGroups[0], undefined, { destination: 'new_window', behavior: 'keep' })
       );
-      await waitFor(() => expect(onNotify).toHaveBeenCalledWith('Restored 3 tabs', 'success'));
+      expect((await screen.findByRole('status')).textContent).toContain('Restored 3 tabs');
     });
 
     // -------------------------------------------------------------------------

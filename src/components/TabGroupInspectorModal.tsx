@@ -10,21 +10,20 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   type TabGroup,
-  type Tab,
   type TabGroupColor,
   reorderTabsInGroup,
-  deleteMultipleTabsFromGroup,
+  removeTabsWithUndo,
+  restoreRemovedTabs,
   addTabToGroup,
   setGroupColor,
   extractTabsToNewGroup,
+  undoExtract,
   exportSingleGroupAsMarkdown,
   exportSingleGroupAsPlainText,
   restoreTabsAsChromeGroup,
   restoreTabGroup,
   describeRestore,
   renameGroup,
-  setGroupTabs,
-  deleteGroupFromAnyList,
   copyToClipboardSafe,
   getSafeDomain,
   formatDisplayUrl,
@@ -34,6 +33,7 @@ import {
 } from '@/lib/storage';
 import { normaliseImportedUrl } from '@/lib/importParsers';
 import { TAB_GROUP_COLORS } from '@/lib/colors';
+import { useToast } from '@/components/Toaster';
 import {
   Search,
   X,
@@ -49,7 +49,6 @@ import {
   Layers,
   FolderPlus,
   FileText,
-  Undo2,
   ChevronDown,
   Globe,
   Share2,
@@ -68,8 +67,6 @@ export interface TabGroupInspectorModalProps {
   faviconStyle?: 'color' | 'monochrome' | 'hidden';
   /** Used for restores (lazy loading, threshold). Destination is chosen per action. */
   userPreferences?: UserPreferences;
-  /** Shows feedback in the host page's toast. */
-  onNotify?: (text: string, type?: 'success' | 'error') => void;
 }
 
 /** Selection indices after removing the tab at `removed`. */
@@ -119,8 +116,9 @@ export function TabGroupInspectorModal({
   isArchived = false,
   faviconStyle = 'color',
   userPreferences,
-  onNotify,
 }: TabGroupInspectorModalProps) {
+  // Undo lives in the dashboard's toast host, so it outlasts this dialog.
+  const { show: notify } = useToast();
   const reducedMotion = useMemo(() => prefersReducedMotion(), []);
   const titleId = useMemo(() => `inspector-title-${Math.random().toString(36).slice(2, 8)}`, []);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -157,10 +155,6 @@ export function TabGroupInspectorModal({
   // Drag & Drop State
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
-
-  // Undo Toast State. `extractedGroupId` lets undo remove a group created by Extract.
-  const [undoSnapshot, setUndoSnapshot] = useState<{ tabs: Tab[]; description: string; extractedGroupId?: number } | null>(null);
-  const undoTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Copy Feedback State
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -199,7 +193,6 @@ export function TabGroupInspectorModal({
       setSearchQuery('');
       setActiveDomainFilter(null);
       setIsAddingTab(false);
-      setUndoSnapshot(null);
       setIsEditingTitle(false);
       setShowDeleteConfirm(false);
 
@@ -354,53 +347,47 @@ export function TabGroupInspectorModal({
     setLastSelectedIndex(index);
   };
 
-  // Trigger non-destructive undo
-  const showUndo = (snapshot: { tabs: Tab[]; description: string; extractedGroupId?: number }) => {
-    setUndoSnapshot(snapshot);
-    if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
-    undoTimeoutRef.current = setTimeout(() => setUndoSnapshot(null), 6000);
-  };
+  /** Refs for stored positions, checked by URL when storage is written. */
+  const refsFor = (indices: Iterable<number>) =>
+    group
+      ? Array.from(indices)
+          .filter((i) => group.tabs[i])
+          .sort((a, b) => a - b)
+          .map((tabIndex) => ({ groupId: group.id, tabIndex, url: group.tabs[tabIndex].url }))
+      : [];
 
-  const triggerUndoSnapshot = (description: string) => {
-    if (!group) return;
-    showUndo({ tabs: [...group.tabs], description });
-  };
-
-  useEffect(() => () => {
-    if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
-  }, []);
-
-  const handleRestoreUndo = async () => {
-    if (!undoSnapshot || !group) return;
-    const snapshot = undoSnapshot;
-    setUndoSnapshot(null);
-    // Works for active and archived groups; also removes a group created by Extract.
-    const restored = await setGroupTabs(group.id, snapshot.tabs);
-    if (snapshot.extractedGroupId !== undefined) {
-      await deleteGroupFromAnyList(snapshot.extractedGroupId);
+  /** Removes the tabs at these stored positions and offers Undo. */
+  const removeTabs = async (indices: number[]) => {
+    try {
+      const removed = await removeTabsWithUndo(refsFor(indices));
+      const n = removed.removedCount;
+      if (n === 0) {
+        notify('Those tabs were already removed.', 'error');
+      } else {
+        notify(`${n} ${n === 1 ? 'tab' : 'tabs'} removed`, 'success', {
+          undo: async () => {
+            await restoreRemovedTabs(removed.undo);
+            onGroupUpdated();
+            return n === 1 ? 'Tab restored' : `${n} tabs restored`;
+          },
+        });
+      }
+    } catch (e: any) {
+      console.error('[TwoTab] Removing tabs failed:', e);
+      notify(`Could not remove the tabs: ${e?.message || 'unknown error'}`, 'error');
+      return;
     }
-    setSelectedIndices(new Set());
-    if (!restored) onNotify?.('This collection no longer exists, so the change could not be undone.', 'error');
+    // Positions after the removed tabs shift down, last one first.
+    setSelectedIndices((prev) => [...indices].sort((a, b) => b - a).reduce(shiftSelectionAfterRemoval, prev));
     onGroupUpdated();
   };
 
   // Delete Individual Tab
-  const handleDeleteTab = async (originalIndex: number) => {
-    if (!group) return;
-    triggerUndoSnapshot('Removed 1 tab');
-    await deleteMultipleTabsFromGroup(group.id, [originalIndex]);
-    setSelectedIndices((prev) => shiftSelectionAfterRemoval(prev, originalIndex));
-    onGroupUpdated();
-  };
+  const handleDeleteTab = (originalIndex: number) => removeTabs([originalIndex]);
 
   // Batch Delete Selected Tabs
-  const handleDeleteSelected = async () => {
-    if (!group || selectedIndices.size === 0) return;
-    const count = selectedIndices.size;
-    triggerUndoSnapshot(`Removed ${count} ${count === 1 ? 'tab' : 'tabs'}`);
-    await deleteMultipleTabsFromGroup(group.id, Array.from(selectedIndices));
-    setSelectedIndices(new Set());
-    onGroupUpdated();
+  const handleDeleteSelected = () => {
+    if (selectedIndices.size > 0) return removeTabs(Array.from(selectedIndices));
   };
 
   // Batch Open Selected Tabs
@@ -420,12 +407,22 @@ export function TabGroupInspectorModal({
   // Batch Extract to New Group
   const handleExtractToNewGroup = async () => {
     if (!group || selectedIndices.size === 0) return;
-    const count = selectedIndices.size;
-    const previousTabs = [...group.tabs];
-    const newGroupId = await extractTabsToNewGroup(group.id, Array.from(selectedIndices));
-    if (newGroupId !== null) {
-      // Undo restores the pre-extraction tabs and removes the new group.
-      showUndo({ tabs: previousTabs, description: `Extracted ${count} ${count === 1 ? 'tab' : 'tabs'}`, extractedGroupId: newGroupId });
+    try {
+      const extracted = await extractTabsToNewGroup(group.id, refsFor(selectedIndices));
+      if (extracted) {
+        const count = extracted.undo.groups.reduce((n, g) => n + g.removed.length, 0);
+        notify(`Extracted ${count} ${count === 1 ? 'tab' : 'tabs'} to a new collection`, 'success', {
+          undo: async () => {
+            await undoExtract(extracted);
+            onGroupUpdated();
+            return count === 1 ? 'Tab moved back' : `${count} tabs moved back`;
+          },
+        });
+      }
+    } catch (e: any) {
+      console.error('[TwoTab] Extracting tabs failed:', e);
+      notify(`Could not extract the tabs: ${e?.message || 'unknown error'}`, 'error');
+      return;
     }
     setSelectedIndices(new Set());
     onGroupUpdated();
@@ -518,9 +515,9 @@ export function TabGroupInspectorModal({
     try {
       const res = await restoreTabGroup(group, userPreferences, { destination, behavior: 'keep' });
       const { text, type } = describeRestore(res);
-      onNotify?.(text, type);
+      notify(text, type);
     } catch (e: any) {
-      onNotify?.(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
+      notify(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
     }
   };
 
@@ -531,9 +528,9 @@ export function TabGroupInspectorModal({
     if (!group) return;
     try {
       const res = await restoreTabsAsChromeGroup(group.name || 'TwoTab Group', group.tabs, group.color, 'current_window', userPreferences);
-      onNotify?.(`Restored ${res.count} ${res.count === 1 ? 'tab' : 'tabs'} as a Chrome tab group`);
+      notify(`Restored ${res.count} ${res.count === 1 ? 'tab' : 'tabs'} as a Chrome tab group`);
     } catch (e: any) {
-      onNotify?.(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
+      notify(`Could not restore: ${e?.message || 'unknown error'}`, 'error');
     }
   };
 
@@ -597,11 +594,6 @@ export function TabGroupInspectorModal({
       if (isCmd && (e.key === 'f' || e.key === 'F')) {
         e.preventDefault();
         searchInputRef.current?.focus();
-      } else if (isCmd && (e.key === 'z' || e.key === 'Z')) {
-        if (undoSnapshot) {
-          e.preventDefault();
-          handleRestoreUndo();
-        }
       } else if (e.key === 'Escape') {
         e.preventDefault();
         handleClose();
@@ -641,7 +633,7 @@ export function TabGroupInspectorModal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, animationState, focusedIndex, filteredIndexedTabs, selectedIndices, undoSnapshot, handleClose, showDeleteConfirm]);
+  }, [isOpen, animationState, focusedIndex, filteredIndexedTabs, selectedIndices, handleClose, showDeleteConfirm]);
 
   if (!isOpen && animationState === 'idle') return null;
   if (!group) return null;
@@ -1079,7 +1071,7 @@ export function TabGroupInspectorModal({
           <div className="h-8 shrink-0 pointer-events-none" />
         </div>
 
-        {/* Floating notices: stacked so batch bar, undo and copy feedback never overlap */}
+        {/* Floating notices: stacked so the batch bar and copy feedback never overlap */}
         <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-30 flex flex-col-reverse items-center gap-2 pointer-events-none">
           {selectedIndices.size > 0 && (
             <div className="pointer-events-auto px-3 py-1.5 rounded-full bg-card/95 backdrop-blur-xl border border-primary/40 shadow-2xl flex items-center gap-2 animate-in fade-in-50 zoom-in-95" role="toolbar" aria-label="Selected tabs actions">
@@ -1106,18 +1098,6 @@ export function TabGroupInspectorModal({
               <Button size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-foreground rounded-full" onClick={() => setSelectedIndices(new Set())} aria-label="Clear selection">
                 <X className="w-3 h-3" />
               </Button>
-            </div>
-          )}
-
-          {undoSnapshot && (
-            <div role="status" className="pointer-events-auto px-4 py-2 rounded-full bg-foreground text-background text-xs flex items-center gap-3 shadow-2xl animate-in fade-in-50 zoom-in-95">
-              <span>{undoSnapshot.description}</span>
-              <button
-                onClick={handleRestoreUndo}
-                className="flex items-center gap-1 font-bold text-primary-foreground bg-primary px-2.5 py-0.5 rounded-full hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                <Undo2 className="w-3 h-3" /> Undo (⌘Z)
-              </button>
             </div>
           )}
 

@@ -3,8 +3,8 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { 
   getGroups, 
   deleteGroupFromAnyList, 
-  removeTabWithUndo,
-  restoreRemovedTab, 
+  removeTabsWithUndo,
+  restoreRemovedTabs,
   getRelativeTime, 
   type Tab,
   type TabGroup, 
@@ -64,6 +64,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ToastProvider, useToast } from '@/components/Toaster';
 import { TabGroupInspectorModal } from '@/components/TabGroupInspectorModal';
 import { ToolsView } from '@/components/tools/ToolsView';
 import { HelpCenterView } from '@/components/help/HelpCenterView';
@@ -1347,12 +1348,7 @@ function AppContent() {
   const [isSaving, setIsSaving] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [editingName, setEditingName] = useState('');
-  const [message, setMessage] = useState<{
-    type: 'success' | 'error';
-    text: string;
-    action?: { label: string; onClick: () => void };
-  } | null>(null);
-  const messageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { show: showMessage } = useToast();
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirmState | null>(null);
   const [restoreAllConfirm, setRestoreAllConfirm] = useState(false);
   const [clearAllConfirm, setClearAllConfirm] = useState(false);
@@ -1682,11 +1678,10 @@ function AppContent() {
         'success',
         undoAt
           ? {
-              label: 'Undo',
-              onClick: async () => {
-                const ok = await rollbackReorganization(undoAt);
+              undo: async () => {
+                if (!(await rollbackReorganization(undoAt))) throw new Error('the snapshot is gone');
                 await loadData();
-                showMessage(ok ? 'Tabs are back where they were.' : 'Could not undo. Use Settings → Rolling Backups.', ok ? 'success' : 'error');
+                return 'Tabs are back where they were.';
               },
             }
           : undefined
@@ -1729,11 +1724,10 @@ function AppContent() {
         'success',
         snapshotTimestamp
           ? {
-              label: 'Undo',
-              onClick: async () => {
-                const ok = await rollbackReorganization(snapshotTimestamp);
+              undo: async () => {
+                if (!(await rollbackReorganization(snapshotTimestamp))) throw new Error('the snapshot is gone');
                 await loadData();
-                showMessage(ok ? 'Grouping undone. Your previous groups are back.' : 'Could not undo. Use Settings → Rolling Backups.', ok ? 'success' : 'error');
+                return 'Grouping undone. Your previous collections are back.';
               },
             }
           : undefined
@@ -1744,8 +1738,7 @@ function AppContent() {
     if (result.conflict) {
       setAiPreviewOpen(false);
       showMessage(result.error || 'Your saved tabs changed since this scan.', 'error', {
-        label: 'Re-scan',
-        onClick: () => openGroupingScope(),
+        action: { label: 'Re-scan', onClick: () => openGroupingScope() },
       });
       return false;
     }
@@ -1819,21 +1812,6 @@ function AppContent() {
       document.documentElement.setAttribute('data-ui-scale', userPreferences.uiScale || 'standard');
     }
   }, [userPreferences.oledBlack, userPreferences.uiScale]);
-
-  const showMessage = (
-    text: string,
-    type: 'success' | 'error' = 'success',
-    action?: { label: string; onClick: () => void }
-  ) => {
-    if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
-    setMessage({ type, text, action });
-    // Toasts with an action (e.g. Undo) stay long enough to be used.
-    messageTimerRef.current = setTimeout(() => setMessage(null), action ? 10000 : type === 'error' ? 5000 : 3000);
-  };
-
-  useEffect(() => () => {
-    if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
-  }, []);
 
   const handleUpdatePreference = async <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => {
     try {
@@ -2149,22 +2127,22 @@ function AppContent() {
    */
   const handleRemoveTab = async (groupId: number, tab: Tab) => {
     try {
-      const removed = await removeTabWithUndo(groupId, tab.url);
+      const removed = await removeTabsWithUndo([{ groupId, url: tab.url }]);
       await loadData();
-      if (!removed) {
+      if (removed.removedCount === 0) {
         showMessage('That tab was already removed.', 'error');
         return;
       }
-      showMessage(removed.removedGroup ? 'Tab removed, and its empty collection with it' : 'Tab removed', 'success', {
-        label: 'Undo',
-        onClick: async () => {
-          try {
-            const ok = await restoreRemovedTab(removed);
-            await loadData();
-            showMessage(ok ? 'Tab restored' : 'Could not undo: the collection was deleted since.', ok ? 'success' : 'error');
-          } catch (e: any) {
-            showMessage(`Could not undo: ${e?.message || 'unknown error'}`, 'error');
-          }
+      showMessage(removed.prunedGroupIds.length > 0 ? 'Tab removed, and its empty collection with it' : 'Tab removed', 'success', {
+        undo: async () => {
+          await restoreRemovedTabs(removed.undo);
+          await loadData();
+          return 'Tab restored';
+        },
+        merge: {
+          key: 'remove-tabs',
+          text: (n) => `${n} tabs removed`,
+          undone: (n) => `${n} tabs restored`,
         },
       });
     } catch (e: any) {
@@ -2412,8 +2390,7 @@ function AppContent() {
       setSkippedImport(res.skipped);
       if (res.skipped.length > 0) {
         showMessage(`${summary}. ${skippedLinesLabel(res.skipped.length)} not imported.`, 'success', {
-          label: 'Show',
-          onClick: () => setSkippedImportOpen(true),
+          action: { label: 'Show', onClick: () => setSkippedImportOpen(true) },
         });
       } else {
         showMessage(`${summary}!`);
@@ -2734,34 +2711,6 @@ function AppContent() {
         <div className="bg-noise-grain" aria-hidden="true" />
       )}
 
-      {/* Toast Notification */}
-      {message && (
-        <div
-          role={message.type === 'error' ? 'alert' : 'status'}
-          aria-live={message.type === 'error' ? 'assertive' : 'polite'}
-          className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl shadow-2xl backdrop-blur-2xl border animate-toast flex items-center gap-2.5 ${message.type === 'success' ? 'bg-card/95 border-primary/40 text-foreground shadow-primary/10' : 'bg-card/95 border-destructive/40 text-destructive shadow-destructive/10'}`}>
-          <div className={`w-5 h-5 rounded-full flex items-center justify-center ${message.type === 'success' ? 'bg-primary/15 text-primary' : 'bg-destructive/15 text-destructive'}`}>
-            {message.type === 'success' ? <Sparkles className="w-3 h-3" /> : <Info className="w-3 h-3" />}
-          </div>
-          <p className="text-xs font-semibold tracking-wide">
-            {message.text}
-          </p>
-          {message.action && (
-            <button
-              type="button"
-              onClick={() => {
-                const run = message.action!.onClick;
-                setMessage(null);
-                run();
-              }}
-              className="ml-1 text-xs font-bold text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-            >
-              {message.action.label}
-            </button>
-          )}
-        </div>
-      )}
-
       {/* Delete Confirmation Alert Dialog */}
       <AlertDialog open={!!deleteConfirm} onOpenChange={(open) => !open && setDeleteConfirm(null)}>
         <AlertDialogContent className="border-border bg-card shadow-apple-popover max-w-md">
@@ -2990,7 +2939,6 @@ function AppContent() {
         onUnarchiveGroup={inspectedGroupIsArchived ? handleUnarchiveGroup : undefined}
         isArchived={inspectedGroupIsArchived}
         userPreferences={userPreferences}
-        onNotify={showMessage}
         faviconStyle={userPreferences.faviconStyle}
       />
 
@@ -4967,7 +4915,9 @@ function AppContent() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppContent />
+      <ToastProvider>
+        <AppContent />
+      </ToastProvider>
     </ErrorBoundary>
   );
 }

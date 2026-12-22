@@ -247,7 +247,8 @@ Because `AGENTS.md` is untracked, contributors who clone the repo do not get it.
   - For bulk changes use `updateLibrary(transform, { snapshot: true })`. It reads the current lists inside the lock, so never build a write from a UI copy.
   - To remove tabs the UI saw, use `removeTabsByRef()`, which verifies each tab by URL.
   - Never call `storageQueue.enqueue()` from inside a queued operation. Tests fail if you do (`StorageQueueReentrancyError`).
-  - To make a single removal undoable, keep the `undo` record from `removeTabsByRef()` and pass it to `restoreRemovedTabs()`. The Tools show it with the shared `useToolToast()` / `<ToolToast>`.
+  - To make a removal undoable, keep the `undo` record from `removeTabsByRef()` / `removeTabsWithUndo()` and pass it to `restoreRemovedTabs()`.
+- **Feedback.** Everything on the dashboard reports through one host: `const { show } = useToast()` (`src/components/Toaster.tsx`). Pass `{ undo }` for a step that can be undone and `{ action }` for any other button. A component that calls it needs a `<ToastProvider>` above it, also in tests.
 - **Write helper.** Use `safeStorageSet`, not raw `chrome.storage.local.set`, so write failures reject.
 - **Snapshots.** Bulk or destructive mutations must snapshot first (`updateLibrary`'s `snapshot` option does it in the same locked operation).
 - **Group ids.** Use `generateUniqueGroupId()` or `appendTabGroup()`; never assume `Date.now()` is unique.

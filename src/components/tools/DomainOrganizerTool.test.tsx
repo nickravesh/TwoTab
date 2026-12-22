@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render as renderUi, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { ToastProvider } from '@/components/Toaster';
 import { DomainOrganizerTool } from './DomainOrganizerTool';
 import { type TabGroup } from '@/lib/storage';
 import * as domainOrganizerLib from '@/lib/domainOrganizer';
@@ -21,6 +22,9 @@ function domainCard(rootDomain: string): HTMLElement {
   if (!header?.parentElement) throw new Error(`No domain card for ${rootDomain}`);
   return header.parentElement;
 }
+
+/** Tools report through the dashboard's toast host. */
+const render = (ui: React.ReactElement) => renderUi(ui, { wrapper: ToastProvider });
 
 describe('<DomainOrganizerTool /> Power Tool Component Suite', () => {
   const mockTabGroups: TabGroup[] = [

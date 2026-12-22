@@ -1696,7 +1696,7 @@ describe('<App /> dashboard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
 
-      await screen.findByText('Grouping undone. Your previous groups are back.');
+      await screen.findByText('Grouping undone. Your previous collections are back.');
       expect(mock.local.tabGroups).toEqual(AI_GROUPS);
       await groupCard('Morning Tabs');
       await groupCard('Evening Tabs');

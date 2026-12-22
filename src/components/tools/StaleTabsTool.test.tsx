@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render as renderUi, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { ToastProvider } from '@/components/Toaster';
 import { StaleTabsTool } from './StaleTabsTool';
 import { type TabGroup } from '@/lib/storage';
 import * as staleTabsLib from '@/lib/staleTabs';
@@ -26,6 +27,9 @@ function collectionCard(name: string): HTMLElement {
   if (!el?.parentElement) throw new Error(`No card for ${name}`);
   return el.parentElement;
 }
+
+/** Tools report through the dashboard's toast host. */
+const render = (ui: React.ReactElement) => renderUi(ui, { wrapper: ToastProvider });
 
 describe('<StaleTabsTool /> Power Tool Component Suite', () => {
   const oneHundredDaysAgo = new Date(Date.now() - 100 * DAY).toISOString();

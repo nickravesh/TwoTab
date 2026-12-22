@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react';
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HSL } from '@/lib/colors';
 import { type TabGroup, type TabGroupColor, copyToClipboardSafe, restoreRemovedTabs } from '@/lib/storage';
-import { ToolToast, useToolToast } from './ToolToast';
+import { useToast } from '@/components/Toaster';
 import {
   getLibraryDomainClusters,
   getDomainOrganizerSummary,
@@ -80,7 +80,7 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
   const [copiedTabUrl, setCopiedTabUrl] = useState<string | null>(null);
 
   const [isPerformingAction, setIsPerformingAction] = useState(false);
-  const { toast, show: flashStatus, dismiss: dismissToast } = useToolToast();
+  const { show: flashStatus } = useToast();
 
   // Compute domain clusters
   const clusters = useMemo(() => {
@@ -319,7 +319,6 @@ export function DomainOrganizerTool({ tabGroups, onDataMutated }: DomainOrganize
 
   return (
     <div className="flex flex-col h-full space-y-4">
-      <ToolToast toast={toast} onDismiss={dismissToast} onUndoResult={flashStatus} />
 
       {/* Sleek, Non-Overwhelming Header */}
       <div className="shrink-0 bg-card border border-border/70 p-4 rounded-xl space-y-3 shadow-2xs">

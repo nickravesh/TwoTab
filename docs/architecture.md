@@ -249,17 +249,14 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | `updateLibrary(transform, { snapshot })` | **The bulk-mutation primitive.** Inside the lock it reads the current active and archived lists, runs `transform`, optionally writes a rolling snapshot, and writes the changed lists in one `set`. If `transform` returns `null`, nothing is written. Used by all four tools and by the semantic reorganiser |
 | `removeTabsByRef(groups, refs)` | Pure helper. Removes the referenced tabs, verifying each one by URL (the index is a hint), skips references that no longer match, and prunes empty groups. Also returns an `undo` record: each affected group's metadata and position, and each removed tab with its index |
 | `restoreRemovedTabs(undo)` | Targeted undo for `removeTabsByRef`. Inside the lock it puts each tab back at its index (or at the end if the group is now shorter), recreates a pruned group at its old position, restores into the Archive if the group moved there, and leaves every other change untouched |
-| `mutateGroupById(id, fn)` (internal) | Finds a group in **either** list and updates it. Used by rename, colour, tab delete, reorder, add, batch delete and `setGroupTabs` (undo) |
+| `mutateGroupById(id, fn)` (internal) | Finds a group in **either** list and updates it. Used by rename, colour, reorder and add |
+| `removeTabsWithUndo(refs)` | Removes referenced tabs from either list and returns the `undo` record. Used by the cards and the Inspector |
+| `extractTabsToNewGroup(id, refs)` / `undoExtract(extracted)` | Moves tabs into a new group and back. The undo refuses, changing nothing, if the extracted tabs are no longer all in the new group |
 | `updateGroups(transform)` | Atomic read-modify-write of the active list |
 | `appendTabGroup` / `generateUniqueGroupId` | Collision-free group ids |
 | `deleteGroupFromAnyList(id)` | Deletes a group from whichever list holds it |
 
 `extractTabsToNewGroup` places the new group in the **same list** as its source.
-
-`deleteTabFromGroup(groupId, url, index?)` removes **one** tab:
-
-- the tab at `index`, if its URL still matches;
-- otherwise the first tab with that URL.
 
 ### 6.3 Who writes what
 
@@ -268,7 +265,7 @@ Where `navigator.locks` is missing (tests), only the chain applies.
 | Background saves | `appendTabGroup` (under the lock) |
 | Popup | Saves through the background; deletes with `deleteGroup` |
 | Dashboard CRUD | The group helpers above, `archiveGroup`/`unarchiveGroup` (both lists in one `set`), `deleteGroupFromAnyList` |
-| Inspector | `reorderTabsInGroup`, `addTabToGroup`, `deleteMultipleTabsFromGroup`, `extractTabsToNewGroup`, and `setGroupTabs` + `deleteGroupFromAnyList` for undo |
+| Inspector | `reorderTabsInGroup`, `addTabToGroup`, `removeTabsWithUndo`, `extractTabsToNewGroup`, with `restoreRemovedTabs` and `undoExtract` for undo |
 | Tools | `updateLibrary(…, { snapshot: true })` (see [tools.md](tools.md)) |
 | Intelligent Grouping | `applyReorganization()` → `updateLibrary` (see [semantic_grouping.md](semantic_grouping.md)) |
 | Imports / Clear All / Restore snapshot | Inside the lock, with a snapshot written first |
@@ -332,7 +329,12 @@ Destructive actions use `AlertDialog` confirmations:
 - **Clear All**
 - **Clear History**
 
-Toasts use `role="status"` or `"alert"` with `aria-live`, and can carry one action button (for example, Undo after Intelligent Grouping).
+Feedback goes through one toast host (`src/components/Toaster.tsx`, `useToast()`), shared by the dashboard, the Inspector and the Tools:
+
+- each toast has `role="status"` or `"alert"`, and is shown above open dialogs;
+- a plain message replaces the last plain one, while messages with an action (Undo, Show, Re-scan) stack, up to 3;
+- similar undoable steps merge ("3 tabs removed"), and one Undo reverses them all;
+- timers pause on hover and focus, and ⌘/Ctrl+Z runs the newest Undo unless the user is typing.
 
 ---
 

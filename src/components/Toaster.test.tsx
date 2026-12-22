@@ -1,14 +1,15 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { ToolToast, useToolToast, TOAST_MS, ERROR_TOAST_MS, UNDO_TOAST_MS, type ToolToastState } from './ToolToast';
+import { ToastProvider, useToast, TOAST_MS, ERROR_TOAST_MS, UNDO_TOAST_MS, MAX_ACTION_TOASTS, type ShowToast } from './Toaster';
 
-let api: ReturnType<typeof useToolToast>;
+let api: { show: ShowToast };
 function Harness() {
-  api = useToolToast();
-  return <ToolToast toast={api.toast} onDismiss={api.dismiss} onUndoResult={api.show} />;
+  api = useToast();
+  return <input aria-label="A text field" />;
 }
+const renderHost = () => render(<Harness />, { wrapper: ToastProvider });
 
-const show = (...args: Parameters<ReturnType<typeof useToolToast>['show']>) =>
+const show = (...args: Parameters<ShowToast>) =>
   act(() => {
     api.show(...args);
   });
@@ -17,7 +18,7 @@ const advance = (ms: number) =>
     vi.advanceTimersByTime(ms);
   });
 
-describe('ToolToast', () => {
+describe('Toaster', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -25,7 +26,7 @@ describe('ToolToast', () => {
 
   it('announces success as status and errors as alert, and hides after their timeouts', () => {
     vi.useFakeTimers();
-    render(<Harness />);
+    renderHost();
 
     show('Saved');
     expect(screen.getByRole('status').textContent).toContain('Saved');
@@ -43,7 +44,7 @@ describe('ToolToast', () => {
   });
 
   it('can be dismissed with its close button', () => {
-    render(<Harness />);
+    renderHost();
     show('Saved');
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByRole('status')).toBeNull();
@@ -51,9 +52,9 @@ describe('ToolToast', () => {
 
   it('keeps an Undo toast up longer and pauses its timer while hovered or focused', () => {
     vi.useFakeTimers();
-    render(<Harness />);
+    renderHost();
     show('Removed 1 tab', 'success', { undo: async () => 'Restored' });
-    const toast = screen.getByRole('status');
+    const toast = document.querySelector('[data-toaster]')!;
 
     advance(UNDO_TOAST_MS - 2000);
     fireEvent.mouseEnter(toast);
@@ -76,7 +77,7 @@ describe('ToolToast', () => {
   it('runs Undo once and shows its result', async () => {
     let resolveUndo!: (text: string) => void;
     const undo = vi.fn(() => new Promise<string>((r) => (resolveUndo = r)));
-    render(<Harness />);
+    renderHost();
     show('Removed 1 tab', 'success', { undo });
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
@@ -92,7 +93,7 @@ describe('ToolToast', () => {
 
   it('reports a failed Undo as an alert pointing to the backups', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(<Harness />);
+    renderHost();
     show('Removed 1 tab', 'success', { undo: () => Promise.reject(new Error('disk full')) });
 
     await act(async () => {
@@ -104,8 +105,70 @@ describe('ToolToast', () => {
     expect(alert.textContent).toContain('Rolling Backups');
   });
 
-  it('renders nothing without a toast', () => {
-    const { container } = render(<ToolToast toast={null as ToolToastState | null} onDismiss={() => {}} onUndoResult={() => {}} />);
-    expect(container.innerHTML).toBe('');
+  it('a plain message replaces the last plain message but never an Undo', () => {
+    renderHost();
+    show('Tab removed', 'success', { undo: async () => 'Tab restored' });
+    show('Setting updated');
+    show('Copied');
+    expect(screen.getAllByRole('status').map((t) => t.textContent)).toEqual([
+      expect.stringContaining('Tab removed'),
+      expect.stringContaining('Copied'),
+    ]);
+    screen.getByRole('button', { name: 'Undo' });
+  });
+
+  it('keeps only the newest messages with an action', () => {
+    renderHost();
+    for (let i = 1; i <= MAX_ACTION_TOASTS + 1; i++) show(`Step ${i}`, 'success', { undo: async () => 'Undone' });
+    expect(screen.queryByText('Step 1')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(MAX_ACTION_TOASTS);
+  });
+
+  it('merges similar steps, and one Undo reverses them all, newest first', async () => {
+    renderHost();
+    const order: number[] = [];
+    const merge = { key: 'remove', text: (n: number) => `${n} tabs removed`, undone: (n: number) => `${n} tabs restored` };
+    for (const i of [1, 2, 3]) {
+      show('Tab removed', 'success', {
+        merge,
+        undo: async () => {
+          order.push(i);
+          return 'Tab restored';
+        },
+      });
+    }
+    screen.getByText('3 tabs removed');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    });
+    expect(order).toEqual([3, 2, 1]);
+    screen.getByText('3 tabs restored');
+  });
+
+  it('Ctrl/Cmd+Z runs the newest Undo, except while typing', async () => {
+    renderHost();
+    const first = vi.fn(async () => 'First undone');
+    const second = vi.fn(async () => 'Second undone');
+    show('First', 'success', { undo: first });
+    show('Second', 'success', { undo: second });
+
+    fireEvent.keyDown(screen.getByLabelText('A text field'), { key: 'z', ctrlKey: true });
+    expect(second).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    });
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+    screen.getByText('Second undone');
+  });
+
+  it('runs another action once and closes the message', () => {
+    renderHost();
+    const onClick = vi.fn();
+    show('3 lines were not imported', 'success', { action: { label: 'Show', onClick } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

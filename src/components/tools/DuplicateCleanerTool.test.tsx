@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render as renderUi, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { ToastProvider } from '@/components/Toaster';
 import { DuplicateCleanerTool } from './DuplicateCleanerTool';
 import { type TabGroup } from '@/lib/storage';
 import * as deduplicationLib from '@/lib/deduplication';
@@ -32,6 +33,9 @@ function instanceRow(title: string, groupName: string): HTMLElement {
   if (!el) throw new Error(`No instance row for ${groupName}`);
   return el;
 }
+
+/** Tools report through the dashboard's toast host. */
+const render = (ui: React.ReactElement) => renderUi(ui, { wrapper: ToastProvider });
 
 describe('<DuplicateCleanerTool /> Power Tool Component Suite', () => {
   const mockTabGroups: TabGroup[] = [

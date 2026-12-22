@@ -197,7 +197,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       'Reorder: drag a tab by its handle, or focus a row and press Alt+↑ / Alt+↓.',
       'Add Link: type or paste an address in the header to add it to the collection.',
       'Export: copy the collection as Markdown or as a "URL | Title" text list.',
-      'Undo: deletes and extracts can be undone for 6 seconds (⌘Z / Ctrl+Z).',
+      'Undo: deletes and extracts can be undone for 10 seconds (⌘Z / Ctrl+Z), even after closing the Inspector.',
     ],
     proTip: 'Keyboard: ⌘F filters, ↑/↓ move, Space selects, Enter opens, Delete removes, Esc closes.',
     actionLabel: 'Open Dashboard',
@@ -598,7 +598,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutItem[] = [
     action: 'Delete Tabs',
     macKey: 'Delete',
     winKey: 'Delete',
-    description: 'Deletes the selected tabs (or the focused tab). Undo is available for 6 seconds.',
+    description: 'Deletes the selected tabs (or the focused tab). Undo is available for 10 seconds.',
   },
   {
     id: 'inspector-undo',
